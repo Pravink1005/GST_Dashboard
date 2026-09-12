@@ -1,5 +1,8 @@
 .env
 downloads/
+downloads_1/
 __pycache__/
 *.csv
 *.png
+*.txt
+debug_screenshots/

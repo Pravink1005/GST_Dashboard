@@ -73,6 +73,8 @@ CSV_FIELDS = [
     "Status",
     "PDF_Downloaded",
     "PDF_Files",
+    "Needs_Manual_Review",
+    "Docs_Not_Found_On_Portal",
 ]
 
 PDF_ROOT = "downloads"
@@ -215,9 +217,26 @@ def set_page_size_100(page, required=False):
 # Table helpers
 # ---------------------------------------------------------------------------
 
+def get_column_header_cells(table):
+    """Return cells from the real header row, not a merged caption row."""
+    header_rows = table.locator("thead tr")
+    if header_rows.count() == 0:
+        return table.locator("thead th")
+
+    best_row = header_rows.nth(0)
+    best_count = 0
+    for row_index in range(header_rows.count()):
+        row = header_rows.nth(row_index)
+        cell_count = row.locator("th, td").count()
+        if cell_count > best_count:
+            best_row = row
+            best_count = cell_count
+    return best_row.locator("th, td")
+
+
 def get_header_index_map(table, expected_headers):
-    """Map header names to column indices."""
-    header_cells = table.locator("thead th")
+    """Map header names to column indices in the real header row."""
+    header_cells = get_column_header_cells(table)
     count = header_cells.count()
     index_map = {}
     for i in range(count):
@@ -487,8 +506,8 @@ def get_available_tabs(page):
     except Exception:
         pass
     
-    # Fallback: common GST portal tabs (use spaces, not underscores)
-    return ["INTIMATIONS", "NOTICES", "REPLIES", "ORDERS", "PAYMENT DETAILS", "ACKNOWLEDGEMENT"]
+    # Do not invent tabs when the portal has not rendered its case folder.
+    return []
 
 
 def has_visible_no_records(page):
@@ -511,6 +530,57 @@ def case_folder_tabs(page):
     )
 
 
+def wait_for_case_folder(page, notice_id, timeout_ms=30000):
+    """Wait for tabs and reload once when a case view renders too slowly."""
+    tabs = case_folder_tabs(page)
+    try:
+        tabs.first.wait_for(state="visible", timeout=timeout_ms)
+        return tabs
+    except PWTimeout:
+        print("  (!) Case tabs still loading; reloading case view once...")
+        try:
+            page.reload(wait_until="domcontentloaded", timeout=30000)
+            tabs.first.wait_for(state="visible", timeout=timeout_ms)
+            return tabs
+        except Exception:
+            debug_dir = "debug_screenshots"
+            os.makedirs(debug_dir, exist_ok=True)
+            screenshot_path = os.path.join(debug_dir, f"{notice_id}_no_tabs.png")
+            html_path = os.path.join(debug_dir, f"{notice_id}_no_tabs.html")
+            try:
+                page.screenshot(path=screenshot_path, full_page=True)
+                with open(html_path, "w", encoding="utf-8") as f:
+                    f.write(page.content())
+                print(
+                    f"  (!) Saved diagnostic screenshot/HTML for {notice_id} "
+                    f"to {debug_dir}/"
+                )
+            except Exception as error:
+                print(f"  (!) Could not save diagnostics for {notice_id}: {error}")
+            return tabs
+
+
+def wait_for_case_detail_page(page, timeout_ms=10000):
+    """Confirm that the View click opened a case-detail page."""
+    list_title = page.get_by_text(
+        "List of Notices & Orders issued by Authorities", exact=True
+    )
+    try:
+        if list_title.is_visible(timeout=500):
+            return False
+    except Exception:
+        pass
+    try:
+        page.wait_for_selector(
+            "yellowbar:visible, gst-case-management:visible, "
+            ".panel-body:visible:has-text('Case ID')",
+            timeout=timeout_ms,
+        )
+        return True
+    except PWTimeout:
+        return False
+
+
 def document_identity(label, href):
     """Return a stable filename identity when the portal exposes one."""
     for value in (label, href):
@@ -520,7 +590,129 @@ def document_identity(label, href):
     return ""
 
 
-def download_tab_pdfs(page, reference_number, tab_name):
+DOWNLOAD_CONTROL_SELECTOR = (
+    "a, button, [role='button'], [download-doc-secure], [ng-click], "
+    "[data-ng-click], [onclick], [title], [aria-label], "
+    ".cursor, [class*='download'], [class*='attachment']"
+)
+
+
+def find_document_table(page):
+    """Find the visible tab table containing document controls or data."""
+    tables = page.locator("gst-case-management table")
+    if tables.count() == 0:
+        tables = page.locator("table")
+    best_table = None
+    best_score = -1
+    best_attachment_index = None
+    for table_index in range(tables.count()):
+        candidate_table = tables.nth(table_index)
+        if not candidate_table.is_visible():
+            continue
+        headers = get_column_header_cells(candidate_table)
+        attachment_index = None
+        for header_index in range(headers.count()):
+            header = re.sub(
+                r"\s+", " ", headers.nth(header_index).inner_text()
+            ).strip().lower()
+            if header in (
+                "attachment",
+                "attachments",
+                "document",
+                "documents",
+                "view document",
+                "view documents",
+            ):
+                attachment_index = header_index
+                break
+        row_count = candidate_table.locator("tbody tr").count()
+        control_count = candidate_table.locator(DOWNLOAD_CONTROL_SELECTOR).count()
+        score = (100000 if attachment_index is not None else 0) + row_count * 100 + control_count
+        if score > best_score:
+            best_table = candidate_table
+            best_score = score
+            best_attachment_index = attachment_index
+    return best_table, best_attachment_index
+
+
+def click_and_capture(page, candidate, context, folder, base_filename):
+    """Click a GST document control and save either a download or PDF viewer."""
+    os.makedirs(folder, exist_ok=True)
+    before_pages = set(context.pages)
+    captured_responses = []
+
+    def capture_response(response):
+        content_type = response.headers.get("content-type", "").lower()
+        if "pdf" in content_type or "/download" in response.url.lower():
+            captured_responses.append(response)
+
+    page.on("response", capture_response)
+    try:
+        with page.expect_download(timeout=15000) as download_info:
+            candidate.click(timeout=5000, force=True)
+        download = download_info.value
+        filename = download.suggested_filename or base_filename
+        path = os.path.join(folder, re.sub(r"[^A-Za-z0-9_.-]", "_", filename))
+        download.save_as(path)
+        return path
+    except PWTimeout:
+        if captured_responses:
+            response = captured_responses[-1]
+            response_type = response.headers.get("content-type", "").lower()
+            if not response.ok:
+                return None
+            response_body = response.body()
+            if "REQUESTED DOCUMENT NOT FOUND" in response_body.decode(
+                "utf-8", errors="ignore"
+            ).upper():
+                return "NOT_FOUND_ON_PORTAL"
+            if "pdf" not in response_type and not response.url.lower().endswith(".pdf"):
+                return None
+            filename = re.sub(r"[^A-Za-z0-9_.-]", "_", base_filename)
+            path = os.path.join(folder, filename)
+            if not path.lower().endswith(".pdf"):
+                path += ".pdf"
+            with open(path, "wb") as output:
+                output.write(response_body)
+            return path
+        new_pages = [item for item in context.pages if item not in before_pages]
+        viewer = new_pages[-1] if new_pages else page
+        try:
+            viewer.wait_for_load_state("domcontentloaded", timeout=10000)
+        except Exception:
+            pass
+        viewer_url = viewer.url
+        if not viewer_url or viewer_url == "about:blank":
+            return None
+        try:
+            page_text = viewer.locator("body").inner_text(timeout=3000)
+        except Exception:
+            page_text = ""
+        if "REQUESTED DOCUMENT NOT FOUND" in page_text.upper():
+            if viewer is not page:
+                viewer.close()
+            return "NOT_FOUND_ON_PORTAL"
+        response = context.request.get(viewer_url, timeout=15000)
+        if not response.ok or "pdf" not in response.headers.get("content-type", "").lower():
+            if viewer is not page:
+                viewer.close()
+            return None
+        filename = re.sub(r"[^A-Za-z0-9_.-]", "_", base_filename)
+        path = os.path.join(folder, filename)
+        if not path.lower().endswith(".pdf"):
+            path += ".pdf"
+        with open(path, "wb") as output:
+            output.write(response.body())
+        if viewer is not page:
+            viewer.close()
+        return path
+    except Exception:
+        return None
+    finally:
+        page.remove_listener("response", capture_response)
+
+
+def download_tab_pdfs(page, reference_number, tab_name, context):
     """
     Download all PDFs from the current tab.
     Creates: downloads/[Reference_Number]/[TAB_NAME]/
@@ -530,46 +722,38 @@ def download_tab_pdfs(page, reference_number, tab_name):
     seen = set()
     document_seen = set()
     total_pdf_count = 0
+    not_found_count = 0
     
     # Check if tab has no data
     # Prefer the table that owns the attachment/document column. The case
     # page can contain other tables before the active tab's data table.
-    tables = page.locator("table")
-    table = None
-    attachment_index = None
-    for table_index in range(tables.count()):
-        candidate_table = tables.nth(table_index)
-        if not candidate_table.is_visible():
-            continue
-        headers = candidate_table.locator("thead th, thead td")
-        for header_index in range(headers.count()):
-            header = re.sub(r"\s+", " ", headers.nth(header_index).inner_text()).strip().lower()
-            if header in ("attachment", "attachments", "document"):
-                table = candidate_table
-                attachment_index = header_index
-                break
-        if table is not None:
-            break
+    table, attachment_index = find_document_table(page)
 
     if table is None:
         # Keep a fallback for tabs whose portal markup has no table headers.
-        visible_tables = [
-            tables.nth(i) for i in range(tables.count())
-            if tables.nth(i).is_visible()
-        ]
-        if not visible_tables:
-            return saved
-        table = visible_tables[0]
+        if table is None:
+            return saved, not_found_count
 
-    body_rows = table.locator("tbody tr")
-    n = body_rows.count()
+    n = None
+    i = 0
     
-    if n == 0:
-        return saved
+    if table.locator("tbody tr").count() == 0:
+        return saved, not_found_count
     
-    for i in range(n):
+    while True:
+        current_table, current_attachment_index = find_document_table(page)
+        if current_table is None:
+            current_table = table
+        else:
+            attachment_index = current_attachment_index
+        table = current_table
+        body_rows = table.locator("tbody tr")
+        current_count = body_rows.count()
+        if n is None:
+            n = current_count
+        if i >= n:
+            break
         row = body_rows.nth(i)
-        
         # Create folder
         folder = os.path.join(
             PDF_ROOT,
@@ -580,21 +764,50 @@ def download_tab_pdfs(page, reference_number, tab_name):
         if attachment_index is not None:
             cells = row.locator("td")
             if cells.count() <= attachment_index:
+                i += 1
                 continue
             candidates = cells.nth(attachment_index).locator(
-                "a, button, [role='button'], [ng-click], [onclick]"
+                DOWNLOAD_CONTROL_SELECTOR
             )
         else:
-            candidates = row.locator(
-                "a, button, [role='button'], [ng-click], [onclick]"
-            )
+            candidates = row.locator(DOWNLOAD_CONTROL_SELECTOR)
+
+        # Some GST templates render the document control outside the named
+        # column. Fall back to the whole row when the attachment cell is empty.
+        if attachment_index is not None and candidates.count() == 0:
+            candidates = row.locator(DOWNLOAD_CONTROL_SELECTOR)
 
         candidate_count = candidates.count()
         if candidate_count == 0:
             print(f"      (!) [{tab_name}] No download control in row {i + 1}")
         
         row_pdf_count = 0
-        for j in range(candidate_count):
+        j = 0
+        while j < candidate_count:
+            # Download directives can re-render the row. Re-query before
+            # every click so this never uses a detached element.
+            live_table, live_attachment_index = find_document_table(page)
+            if live_table is not None:
+                table = live_table
+                attachment_index = live_attachment_index
+                live_body_rows = table.locator("tbody tr")
+                if i >= live_body_rows.count():
+                    break
+                row = live_body_rows.nth(i)
+            if attachment_index is not None:
+                cells = row.locator("td")
+                if cells.count() <= attachment_index:
+                    break
+                candidates = cells.nth(attachment_index).locator(
+                    DOWNLOAD_CONTROL_SELECTOR
+                )
+            else:
+                candidates = row.locator(DOWNLOAD_CONTROL_SELECTOR)
+            if attachment_index is not None and candidates.count() == 0:
+                candidates = row.locator(DOWNLOAD_CONTROL_SELECTOR)
+            candidate_count = candidates.count()
+            if j >= candidate_count:
+                break
             candidate = candidates.nth(j)
             try:
                 label = candidate.inner_text().strip()
@@ -605,9 +818,22 @@ def download_tab_pdfs(page, reference_number, tab_name):
                 aria_label = candidate.get_attribute("aria-label") or ""
                 hashkey = candidate.get_attribute("hashkey") or ""
                 ekey = candidate.get_attribute("ekey") or ""
+                has_download_directive = (
+                    candidate.get_attribute("download-doc-secure") is not None
+                )
                 
                 # Skip empty elements
-                if not label and not href and not ng_click and not onclick:
+                if not any((
+                    label,
+                    href,
+                    ng_click,
+                    onclick,
+                    title,
+                    aria_label,
+                    hashkey,
+                    ekey,
+                    has_download_directive,
+                )):
                     continue
                 
                 # Build metadata for detection
@@ -619,6 +845,7 @@ def download_tab_pdfs(page, reference_number, tab_name):
                     "download", "view", "attachment", "file", "document",
                     "pdf", "annexure", "schedule", "letter"
                 ])
+                is_likely_doc = is_likely_doc or has_download_directive
                 
                 # Attachment/document cells can contain icon-only links.
                 if attachment_index is None and not (is_pdf or is_likely_doc):
@@ -642,24 +869,17 @@ def download_tab_pdfs(page, reference_number, tab_name):
                 display_label = label[:40] if label else "Attachment"
                 print(f"      [{tab_name}] Downloading: {display_label}")
                 
-                # Set up download intercept and click
-                with page.expect_download(timeout=15000) as download_info:
-                    candidate.click(timeout=3000, force=True)
-                
-                download = download_info.value
-                os.makedirs(folder, exist_ok=True)
-                filename = re.sub(
-                    r"[^A-Za-z0-9_.-]", "_",
-                    download.suggested_filename or f"attachment_{total_pdf_count + 1}.pdf"
+                filename_hint = display_label or f"attachment_{total_pdf_count + 1}.pdf"
+                path = click_and_capture(
+                    page, candidate, context, folder, filename_hint
                 )
-                path = os.path.join(folder, filename)
-                if os.path.exists(path):
-                    stem, extension = os.path.splitext(filename)
-                    suffix = 2
-                    while os.path.exists(path):
-                        path = os.path.join(folder, f"{stem}_{suffix}{extension}")
-                        suffix += 1
-                download.save_as(path)
+                if path == "NOT_FOUND_ON_PORTAL":
+                    print(f"      ⊘ [{tab_name}] Document not found on portal: {display_label}")
+                    not_found_count += 1
+                    continue
+                if path is None:
+                    print(f"      (!) [{tab_name}] Download failed: {display_label}")
+                    continue
                 saved.append(os.path.relpath(path))
                 total_pdf_count += 1
                 row_pdf_count += 1
@@ -673,17 +893,64 @@ def download_tab_pdfs(page, reference_number, tab_name):
                     f"{type(error).__name__}: {str(error)[:100]}"
                 )
                 continue
+            finally:
+                j += 1
         
         if row_pdf_count > 0:
             print(f"      ✓ [{tab_name}] Downloaded {row_pdf_count} PDF(s) from row {i+1}")
+        i += 1
     
     if total_pdf_count > 0:
         print(f"      ✓ [{tab_name}] Total: {total_pdf_count} PDF(s)")
+    if not_found_count > 0:
+        print(f"      ⊘ [{tab_name}] Documents not found on portal: {not_found_count}")
     
-    return saved
+    return saved, not_found_count
 
 
-def scrape_case_details(page, notice_id):
+def download_support_documents(page, row, notice_id, context):
+    """Download PDF/support-document links shown on the main list row."""
+    saved = []
+    not_found_count = 0
+    folder = os.path.join(
+        PDF_ROOT,
+        re.sub(r"[^A-Za-z0-9_.-]", "_", notice_id),
+        "SUPPORT_DOCS",
+    )
+    candidates = row.locator("a, button, [role='button'], [download-doc-secure]")
+    for index in range(candidates.count()):
+        candidate = candidates.nth(index)
+        label = candidate.inner_text().strip()
+        href = candidate.get_attribute("href") or ""
+        metadata = f"{label} {href}".lower()
+        if "support doc" not in metadata and ".pdf" not in metadata:
+            continue
+        try:
+            path = click_and_capture(
+                page,
+                candidate,
+                context,
+                folder,
+                label or f"support_document_{index + 1}.pdf",
+            )
+            if path == "NOT_FOUND_ON_PORTAL":
+                print("      ⊘ [SUPPORT_DOCS] Document not found on portal")
+                not_found_count += 1
+                continue
+            if path is None:
+                print(f"      (!) [SUPPORT_DOCS] Download failed: {label}")
+                continue
+            saved.append(os.path.relpath(path))
+            print(f"      [SUPPORT_DOCS] Downloaded: {os.path.basename(path)}")
+        except Exception as error:
+            print(
+                f"      (!) [SUPPORT_DOCS] Download failed: "
+                f"{type(error).__name__}: {str(error)[:100]}"
+            )
+    return saved, not_found_count
+
+
+def scrape_case_details(page, notice_id, context):
     """
     Scrape case details: banner + all available tabs + PDFs.
     Gracefully handles missing tabs and "No Records Found" cases.
@@ -691,19 +958,17 @@ def scrape_case_details(page, notice_id):
     banner = parse_banner(page)
     tabs_data = {}
     pdf_files = []
+    not_found_count = 0
     reference_number = banner.get("Case_ID", notice_id)
 
-    try:
-        case_folder_tabs(page).filter(
-            has_text=re.compile(r"\S")
-        ).first.wait_for(state="visible", timeout=15000)
-    except PWTimeout:
-        print("  (!) Case folder tabs did not finish loading")
+    wait_for_case_folder(page, notice_id)
     
     available_tabs = get_available_tabs(page)
     for wanted in ("NOTICES", "REPLIES"):
         if not any(tab.strip().upper() == wanted for tab in available_tabs):
-            if page.get_by_text(wanted, exact=True).count() > 0:
+            if case_folder_tabs(page).filter(
+                has_text=re.compile(rf"^\s*{wanted}\s*$", re.IGNORECASE)
+            ).count() > 0:
                 available_tabs.append(wanted)
     # Download the requested document tabs first, then continue scraping any
     # additional tabs that are present on this case.
@@ -758,6 +1023,13 @@ def scrape_case_details(page, notice_id):
             
             page.wait_for_timeout(1200)  # Increased wait after tab click
             dismiss_popups(page)
+            if tab.strip().upper() == "REPLIES":
+                try:
+                    page.locator("gst-reply-folder table").first.wait_for(
+                        state="visible", timeout=10000
+                    )
+                except PWTimeout:
+                    pass
             
             # Check if the active tab has data, ignoring hidden tab panels.
             if has_visible_no_records(page):
@@ -769,7 +1041,7 @@ def scrape_case_details(page, notice_id):
             tables = page.locator("table")
             if tables.count() > 0:
                 table = tables.first
-                header_cells = table.locator("thead th, thead td")
+                header_cells = get_column_header_cells(table)
                 headers = []
                 for i in range(header_cells.count()):
                     try:
@@ -794,8 +1066,11 @@ def scrape_case_details(page, notice_id):
                 tabs_data[tab] = []
             
             # Download PDFs from this tab
-            tab_pdfs = download_tab_pdfs(page, reference_number, tab)
+            tab_pdfs, tab_not_found_count = download_tab_pdfs(
+                page, reference_number, tab, context
+            )
             pdf_files.extend(tab_pdfs)
+            not_found_count += tab_not_found_count
             if len(tab_pdfs) == 0:
                 print(f"    ✓ [{tab}] No PDFs in this tab (data exists but no files)")
             
@@ -807,7 +1082,7 @@ def scrape_case_details(page, notice_id):
                 print(f"    ⊘ Skipped tab '{tab}': {error_str}")
             tabs_data[tab] = []
     
-    return banner, tabs_data, pdf_files
+    return banner, tabs_data, pdf_files, not_found_count
 
 
 # ---------------------------------------------------------------------------
@@ -816,6 +1091,7 @@ def scrape_case_details(page, notice_id):
 
 def main():
     enriched_rows = []
+    unresolved_notice_ids = []
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=False, slow_mo=100)
@@ -850,6 +1126,8 @@ def main():
                 "Status": "",
                 "PDF_Downloaded": "No",
                 "PDF_Files": "",
+                "Needs_Manual_Review": "No",
+                "Docs_Not_Found_On_Portal": "0",
             }
             opened_detail = False
 
@@ -867,19 +1145,72 @@ def main():
                     target_row = body_rows.filter(
                         has_text=row["Notice_Demand_Order_Id"]
                     ).first
-                target_row.get_by_text("View", exact=True).click(timeout=5000)
+                support_files, support_not_found_count = download_support_documents(
+                    page, target_row, row["Notice_Demand_Order_Id"], context
+                )
+                # A support-document download can refresh the Angular row.
+                # Resolve the row again before opening the case details.
+                table = find_main_table(page)
+                body_rows = table.locator("tbody tr")
+                if body_rows.count() > row["row_index"]:
+                    target_row = body_rows.nth(row["row_index"])
+                else:
+                    target_row = body_rows.filter(
+                        has_text=row["Notice_Demand_Order_Id"]
+                    ).first
+                target_row.locator("a[role='button'], a").filter(
+                    has_text=re.compile(r"^\s*View\s*$", re.IGNORECASE)
+                ).first.click(timeout=5000)
                 opened_detail = True
                 page.wait_for_load_state("networkidle")
                 dismiss_popups(page)
+                if not wait_for_case_detail_page(page):
+                    print(
+                        f"    (!) 'View' click did not open case detail for "
+                        f"{row['Notice_Demand_Order_Id']}, retrying..."
+                    )
+                    go_to_page_number(
+                        page,
+                        row["page_number"],
+                        expected_row_index=row["row_index"],
+                    )
+                    table = find_main_table(page)
+                    body_rows = table.locator("tbody tr")
+                    retry_row = (
+                        body_rows.nth(row["row_index"])
+                        if body_rows.count() > row["row_index"]
+                        else body_rows.filter(
+                            has_text=row["Notice_Demand_Order_Id"]
+                        ).first
+                    )
+                    retry_row.locator("a[role='button'], a").filter(
+                        has_text=re.compile(r"^\s*View\s*$", re.IGNORECASE)
+                    ).first.click(timeout=5000, force=True)
+                    page.wait_for_load_state("networkidle")
+                    dismiss_popups(page)
+                    if not wait_for_case_detail_page(page, timeout_ms=15000):
+                        raise RuntimeError(
+                            f"Could not open case detail page for "
+                            f"{row['Notice_Demand_Order_Id']} after retry"
+                        )
                 page.wait_for_timeout(1000)
-                detail_banner, tabs_data, pdf_files = scrape_case_details(
-                    page, row["Notice_Demand_Order_Id"]
+                detail_banner, tabs_data, pdf_files, detail_not_found_count = scrape_case_details(
+                    page, row["Notice_Demand_Order_Id"], context
                 )
+                pdf_files = support_files + pdf_files
+                detail_not_found_count += support_not_found_count
+                if not tabs_data:
+                    unresolved_notice_ids.append(row["Notice_Demand_Order_Id"])
+                    detail["Needs_Manual_Review"] = "Yes"
                 detail.update(detail_banner)
                 detail["PDF_Downloaded"] = "Yes" if pdf_files else "No"
                 detail["PDF_Files"] = " | ".join(pdf_files)
+                detail["Docs_Not_Found_On_Portal"] = str(detail_not_found_count)
             except Exception as error:
                 print(f"    (!) Could not extract case details: {error}")
+                if row["Notice_Demand_Order_Id"] not in unresolved_notice_ids:
+                    unresolved_notice_ids.append(row["Notice_Demand_Order_Id"])
+                detail["Needs_Manual_Review"] = "Yes"
             finally:
                 # Summary for this case
                 if detail.get("PDF_Downloaded") == "Yes":
@@ -895,6 +1226,14 @@ def main():
         writer = csv.DictWriter(f, fieldnames=CSV_FIELDS, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(enriched_rows)
+
+    if unresolved_notice_ids:
+        with open("needs_manual_review.txt", "w", encoding="utf-8") as f:
+            f.write("\n".join(unresolved_notice_ids) + "\n")
+        print(
+            f"⚠ {len(unresolved_notice_ids)} case(s) could not be read automatically "
+            "— see needs_manual_review.txt"
+        )
 
     # Summary
     pdf_downloaded_count = sum(1 for row in enriched_rows if row.get("PDF_Downloaded") == "Yes")
