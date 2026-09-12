@@ -416,7 +416,13 @@ def parse_banner(page):
                     "Case_ID": details.get("Case ID", ""),
                     "GSTIN": details.get("GSTIN/UIN/Temporary ID", ""),
                     "Date_of_Application": details.get("Date Of Application/Case Creation", ""),
-                    "Tax_Periods": details.get("Tax Periods(s)", ""),
+                    "Tax_Periods": (
+                        details.get("Tax Periods(s)")
+                        or details.get("Tax Period(s)")
+                        or details.get("Tax Periods")
+                        or details.get("Tax Period")
+                        or ""
+                    ),
                     "Status": details.get("Status", ""),
                 })
                 return values
@@ -437,6 +443,9 @@ def parse_banner(page):
         "case creation date": "Date_of_Application",
         "date of application/case creation": "Date_of_Application",
         "tax periods(s)": "Tax_Periods",
+        "tax period(s)": "Tax_Periods",
+        "tax periods": "Tax_Periods",
+        "tax period": "Tax_Periods",
         "status": "Status",
     }
     normalized = lambda text: re.sub(r"\s+", " ", text.strip().lower())
@@ -654,6 +663,9 @@ def click_and_capture(page, candidate, context, folder, base_filename):
         filename = download.suggested_filename or base_filename
         path = os.path.join(folder, re.sub(r"[^A-Za-z0-9_.-]", "_", filename))
         download.save_as(path)
+        if not os.path.isfile(path) or os.path.getsize(path) == 0:
+            return None
+        print(f"      Stored: {path}")
         return path
     except PWTimeout:
         if captured_responses:
@@ -674,6 +686,9 @@ def click_and_capture(page, candidate, context, folder, base_filename):
                 path += ".pdf"
             with open(path, "wb") as output:
                 output.write(response_body)
+            if not os.path.isfile(path) or os.path.getsize(path) == 0:
+                return None
+            print(f"      Stored: {path}")
             return path
         new_pages = [item for item in context.pages if item not in before_pages]
         viewer = new_pages[-1] if new_pages else page
@@ -705,6 +720,9 @@ def click_and_capture(page, candidate, context, folder, base_filename):
             output.write(response.body())
         if viewer is not page:
             viewer.close()
+        if not os.path.isfile(path) or os.path.getsize(path) == 0:
+            return None
+        print(f"      Stored: {path}")
         return path
     except Exception:
         return None
@@ -917,7 +935,7 @@ def download_support_documents(page, row, notice_id, context):
         re.sub(r"[^A-Za-z0-9_.-]", "_", notice_id),
         "SUPPORT_DOCS",
     )
-    candidates = row.locator("a, button, [role='button'], [download-doc-secure]")
+    candidates = row.locator(DOWNLOAD_CONTROL_SELECTOR)
     for index in range(candidates.count()):
         candidate = candidates.nth(index)
         label = candidate.inner_text().strip()
@@ -1148,6 +1166,7 @@ def main():
                 support_files, support_not_found_count = download_support_documents(
                     page, target_row, row["Notice_Demand_Order_Id"], context
                 )
+                detail["Docs_Not_Found_On_Portal"] = str(support_not_found_count)
                 # A support-document download can refresh the Angular row.
                 # Resolve the row again before opening the case details.
                 table = find_main_table(page)
@@ -1161,7 +1180,6 @@ def main():
                 target_row.locator("a[role='button'], a").filter(
                     has_text=re.compile(r"^\s*View\s*$", re.IGNORECASE)
                 ).first.click(timeout=5000)
-                opened_detail = True
                 page.wait_for_load_state("networkidle")
                 dismiss_popups(page)
                 if not wait_for_case_detail_page(page):
@@ -1169,6 +1187,9 @@ def main():
                         f"    (!) 'View' click did not open case detail for "
                         f"{row['Notice_Demand_Order_Id']}, retrying..."
                     )
+                    page.reload(wait_until="domcontentloaded", timeout=30000)
+                    page.wait_for_load_state("networkidle")
+                    dismiss_popups(page)
                     go_to_page_number(
                         page,
                         row["page_number"],
@@ -1193,6 +1214,7 @@ def main():
                             f"Could not open case detail page for "
                             f"{row['Notice_Demand_Order_Id']} after retry"
                         )
+                opened_detail = True
                 page.wait_for_timeout(1000)
                 detail_banner, tabs_data, pdf_files, detail_not_found_count = scrape_case_details(
                     page, row["Notice_Demand_Order_Id"], context
