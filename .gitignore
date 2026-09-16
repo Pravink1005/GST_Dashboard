@@ -1,6 +1,6 @@
 .env
+downloads_2/
 downloads/
-downloads_1/
 __pycache__/
 *.csv
 *.png
