@@ -191,6 +191,42 @@ def dismiss_popups(page, max_attempts=6, pause_ms=500):
     """Best-effort popup dismissal."""
     for _ in range(max_attempts):
         clicked_this_round = False
+
+        # The GST Aadhaar prompt uses a custom dialog and may keep the label
+        # in an attribute instead of the button text.
+        try:
+            aadhaar_modal = page.locator(
+                "#adhrtableV, adhr-table [role='dialog']"
+            ).filter(has_text=re.compile(r"Aadhaar|E-KYC|Authenticate", re.IGNORECASE)).last
+            if aadhaar_modal.count() > 0 and aadhaar_modal.is_visible(timeout=300):
+                controls = aadhaar_modal.locator(
+                    "[ng-click*='rmdLtr'], [data-ng-click*='rmdLtr'], "
+                    "button, a, input[type='button'], input[type='submit']"
+                )
+                for index in range(controls.count()):
+                    control = controls.nth(index)
+                    try:
+                        label = " ".join(filter(None, (
+                            control.inner_text().strip(),
+                            control.get_attribute("title"),
+                            control.get_attribute("value"),
+                            control.get_attribute("aria-label"),
+                        )))
+                        handler = control.get_attribute("ng-click") or ""
+                        if re.search(
+                            r"REMIND\s*ME\s*LATER|rmdLtr",
+                            f"{label} {handler}",
+                            re.IGNORECASE,
+                        ):
+                            control.click(timeout=1500, force=True)
+                            clicked_this_round = True
+                            page.wait_for_timeout(pause_ms)
+                            break
+                    except Exception:
+                        continue
+        except Exception:
+            pass
+
         for text in POPUP_CANDIDATE_TEXTS:
             try:
                 btn = page.locator("button, a").filter(
@@ -212,6 +248,7 @@ def dismiss_popups(page, max_attempts=6, pause_ms=500):
 
 def _click_portal_link(page, label, timeout_ms=5000):
     """Reveal and click a visible portal anchor by its text."""
+    dismiss_popups(page, max_attempts=2)
     links = page.locator("a").filter(
         has_text=re.compile(rf"^\s*{re.escape(label)}\s*$", re.IGNORECASE)
     )
@@ -229,8 +266,29 @@ def _click_portal_link(page, label, timeout_ms=5000):
     link = visible_link()
     if link is None:
         # User Services is commonly rendered inside a collapsed Services
-        # dropdown. Hover its menu item to expose the submenu before retrying.
+        # dropdown. Hover the visible parent menu before retrying the child.
+        if label.casefold() != "services":
+            services_links = page.locator("a").filter(
+                has_text=re.compile(r"^\s*Services\s*$", re.IGNORECASE)
+            )
+            for index in range(services_links.count()):
+                try:
+                    services_link = services_links.nth(index)
+                    if services_link.is_visible():
+                        services_link.locator("xpath=ancestor::li[1]").hover(
+                            timeout=timeout_ms
+                        )
+                        page.wait_for_timeout(500)
+                        link = visible_link()
+                        if link is not None:
+                            break
+                except Exception:
+                    continue
+
+        # Some portal versions need the matching item's parent hovered too.
         for index in range(links.count()):
+            if link is not None:
+                break
             try:
                 links.nth(index).locator("xpath=ancestor::li[1]").hover(
                     timeout=timeout_ms
@@ -669,6 +727,59 @@ def parse_banner(page):
         if raw_lines:
             details["__rendered_text__"] = raw_lines
 
+            # Older audit pages render all banner labels separately from their
+            # values. Recover the stable fields directly from the rendered
+            # values instead of pairing labels by position.
+            gstin_match = next(
+                (
+                    line for line in raw_lines
+                    if re.fullmatch(
+                        r"[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9]Z[A-Z0-9]",
+                        line,
+                        re.IGNORECASE,
+                    )
+                ),
+                "",
+            )
+            case_id_match = next(
+                (
+                    line for line in raw_lines
+                    if re.fullmatch(
+                        r"(?:AD|AA|ZA|ZD)\d+[A-Z0-9]*",
+                        line,
+                        re.IGNORECASE,
+                    )
+                ),
+                "",
+            )
+            date_matches = [
+                line for line in raw_lines
+                if re.fullmatch(r"\d{2}/\d{2}/\d{4}", line)
+            ]
+            if gstin_match:
+                details["GSTIN/UIN"] = gstin_match
+            if case_id_match:
+                details["Case ID"] = case_id_match
+            if date_matches:
+                details["Case Creation Date"] = date_matches[0]
+            status_match = next(
+                (
+                    line for line in raw_lines
+                    if re.search(
+                        r"\b(?:issued|order|pending|closed|disposed|audit)\b",
+                        line,
+                        re.IGNORECASE,
+                    )
+                    and line.casefold() not in {
+                        "status",
+                        "audit type",
+                    }
+                ),
+                "",
+            )
+            if status_match:
+                details["Status"] = status_match
+
     def normalized(text):
         return re.sub(r"[^a-z0-9]+", " ", str(text).lower()).strip()
 
@@ -1010,6 +1121,17 @@ def unique_download_path(folder, filename):
     return path
 
 
+def is_valid_pdf_file(path):
+    """Return true only when a downloaded file contains a PDF payload."""
+    try:
+        if not os.path.isfile(path) or os.path.getsize(path) == 0:
+            return False
+        with open(path, "rb") as source:
+            return source.read(5) == b"%PDF-"
+    except OSError:
+        return False
+
+
 DOWNLOAD_CONTROL_SELECTOR = (
     "a, button, [role='button'], [download-doc-secure], [ng-click], "
     "[data-ng-click], [onclick], [title], [aria-label], "
@@ -1061,6 +1183,35 @@ def click_and_capture(page, candidate, context, folder, base_filename):
     before_pages = set(context.pages)
     captured_responses = []
 
+    def save_response_pdf(response):
+        """Save a captured attachment response when browser download fails."""
+        if not response.ok:
+            return None
+        try:
+            response_body = response.body()
+        except Exception:
+            return None
+        if "REQUESTED DOCUMENT NOT FOUND" in response_body.decode(
+            "utf-8", errors="ignore"
+        ).upper():
+            return "NOT_FOUND_ON_PORTAL"
+        if not response_body.startswith(b"%PDF-"):
+            return None
+        filename = re.sub(r"[^A-Za-z0-9_.-]", "_", base_filename)
+        if not filename.lower().endswith(".pdf"):
+            filename += ".pdf"
+        path = unique_download_path(folder, filename)
+        with open(path, "wb") as output:
+            output.write(response_body)
+        if not is_valid_pdf_file(path):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            return None
+        print(f"      Stored: {path}")
+        return path
+
     href = candidate.get_attribute("href") or ""
     if href and href not in ("#", "javascript:void(0)"):
         from urllib.parse import urljoin
@@ -1081,15 +1232,30 @@ def click_and_capture(page, candidate, context, folder, base_filename):
                     path = unique_download_path(folder, filename)
                     with open(path, "wb") as output:
                         output.write(direct_body)
+                    if not is_valid_pdf_file(path):
+                        try:
+                            os.remove(path)
+                        except OSError:
+                            pass
+                        return None
                     print(f"      Stored: {path}")
                     return path
             except Exception:
                 pass
 
     def capture_response(response):
-        content_type = response.headers.get("content-type", "").lower()
-        if "pdf" in content_type or "/download" in response.url.lower():
-            captured_responses.append(response)
+        captured_responses.append(response)
+        headers = response.headers
+        content_type = headers.get("content-type", "").lower()
+        disposition = headers.get("content-disposition", "").lower()
+        if not (
+            "pdf" in content_type
+            or "octet-stream" in content_type
+            or "/download" in response.url.lower()
+            or "attachment" in disposition
+            or ".pdf" in disposition
+        ):
+            return
 
     page.on("response", capture_response)
     try:
@@ -1099,40 +1265,19 @@ def click_and_capture(page, candidate, context, folder, base_filename):
         filename = download.suggested_filename or base_filename
         path = unique_download_path(folder, filename)
         download.save_as(path)
-        if not os.path.isfile(path) or os.path.getsize(path) == 0:
+        if not is_valid_pdf_file(path):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
             return None
         print(f"      Stored: {path}")
         return path
     except PWTimeout:
-        if captured_responses:
-            response = captured_responses[-1]
-            response_type = response.headers.get("content-type", "").lower()
-            if not response.ok:
-                return None
-            response_body = response.body()
-            if "REQUESTED DOCUMENT NOT FOUND" in response_body.decode(
-                "utf-8", errors="ignore"
-            ).upper():
-                return "NOT_FOUND_ON_PORTAL"
-            is_pdf = (
-                "pdf" in response_type
-                or response.url.lower().endswith(".pdf")
-                or response_body.startswith(b"%PDF")
-            )
-            if not is_pdf:
-                return None
-                return None
-            filename = re.sub(r"[^A-Za-z0-9_.-]", "_", base_filename)
-            path = os.path.join(folder, filename)
-            if not path.lower().endswith(".pdf"):
-                path += ".pdf"
-            path = unique_download_path(folder, os.path.basename(path))
-            with open(path, "wb") as output:
-                output.write(response_body)
-            if not os.path.isfile(path) or os.path.getsize(path) == 0:
-                return None
-            print(f"      Stored: {path}")
-            return path
+        for response in reversed(captured_responses):
+            saved_path = save_response_pdf(response)
+            if saved_path is not None:
+                return saved_path
         new_pages = [item for item in context.pages if item not in before_pages]
         viewer = new_pages[-1] if new_pages else page
         try:
@@ -1168,11 +1313,19 @@ def click_and_capture(page, candidate, context, folder, base_filename):
             output.write(response_body)
         if viewer is not page:
             viewer.close()
-        if not os.path.isfile(path) or os.path.getsize(path) == 0:
+        if not is_valid_pdf_file(path):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
             return None
         print(f"      Stored: {path}")
         return path
     except Exception:
+        for response in reversed(captured_responses):
+            saved_path = save_response_pdf(response)
+            if saved_path is not None:
+                return saved_path
         return None
     finally:
         page.remove_listener("response", capture_response)
@@ -1337,7 +1490,31 @@ def download_tab_pdfs(page, reference_number, tab_name, context):
                 
                 filename_hint = display_label or f"attachment_{total_pdf_count + 1}.pdf"
                 path = None
-                for download_attempt in range(2):
+                for download_attempt in range(3):
+                    # The portal often rerenders the row after a failed click.
+                    # Resolve the control again before every retry.
+                    live_table, live_attachment_index = find_document_table(page)
+                    if live_table is not None:
+                        table = live_table
+                        attachment_index = live_attachment_index
+                        live_body_rows = table.locator("tbody tr")
+                        if i >= live_body_rows.count():
+                            break
+                        row = live_body_rows.nth(i)
+                    if attachment_index is not None:
+                        cells = row.locator("td")
+                        if cells.count() <= attachment_index:
+                            break
+                        candidates = cells.nth(attachment_index).locator(
+                            DOWNLOAD_CONTROL_SELECTOR
+                        )
+                    else:
+                        candidates = row.locator(DOWNLOAD_CONTROL_SELECTOR)
+                    if attachment_index is not None and candidates.count() == 0:
+                        candidates = row.locator(DOWNLOAD_CONTROL_SELECTOR)
+                    if j >= candidates.count():
+                        break
+                    candidate = candidates.nth(j)
                     path = click_and_capture(
                         page, candidate, context, folder, filename_hint
                     )
