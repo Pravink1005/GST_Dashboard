@@ -1,8 +1,10 @@
 .env
-downloads_2/
+.venv/
+downloads_1/
 downloads/
 __pycache__/
 *.csv
 *.png
 *.txt
 debug_screenshots/
+test_fixed.py

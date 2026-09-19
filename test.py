@@ -478,8 +478,13 @@ def return_to_notices_list(page):
         dismiss_popups(page)
     
     try:
-        page.go_back()
-        page.wait_for_load_state("domcontentloaded", timeout=10000)
+        page.go_back(wait_until="commit", timeout=10000)
+        try:
+            page.wait_for_load_state("domcontentloaded", timeout=10000)
+        except PWTimeout:
+            # Angular can keep background requests open after the list is
+            # already usable. The table selector below is the real signal.
+            pass
         dismiss_popups(page)
         page.wait_for_selector(
             "table:has-text('Notice/Demand Order Id') tbody", timeout=8000
@@ -1700,8 +1705,11 @@ def main():
                             wait_for_manual_login(page)
                         else:
                             page = open_pages[-1]
-                    page.reload(wait_until="domcontentloaded", timeout=30000)
-                    page.wait_for_load_state("networkidle")
+                    page.reload(wait_until="commit", timeout=30000)
+                    try:
+                        page.wait_for_load_state("domcontentloaded", timeout=10000)
+                    except PWTimeout:
+                        pass
                     dismiss_popups(page)
                     go_to_page_number(
                         page,
