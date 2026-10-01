@@ -2,6 +2,7 @@
 .venv/
 downloads_1/
 downloads/
+downloads_2/
 __pycache__/
 *.csv
 *.png
