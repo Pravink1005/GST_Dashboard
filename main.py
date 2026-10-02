@@ -31,6 +31,7 @@ import os
 import re
 import sys
 import time
+from datetime import datetime
 
 from dotenv import load_dotenv
 from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
@@ -42,6 +43,7 @@ PASSWORD = os.getenv("GST_PASSWORD")
 
 LOGIN_URL = "https://services.gst.gov.in/services/login"
 OUTPUT_CSV = "gst_notices_orders.csv"
+DATE_OUTPUT_CSV = "gst_notices_orders_dates.csv"
 
 MAIN_TABLE_HEADERS = [
     "Notice/Demand Order Id",
@@ -81,6 +83,24 @@ CSV_FIELDS = [
     "Notice_Extraction_Time_Seconds",
     "Tab_Extraction_Times",
 ]
+
+DATE_OUTPUT_EXCLUDED_FIELDS = {
+    "PDF_Downloaded",
+    "PDF_Files",
+    "Needs_Manual_Review",
+    "Docs_Not_Found_On_Portal",
+    "Tab_CSV_Files",
+    "Notice_Extraction_Time_Seconds",
+    "Tab_Extraction_Times",
+    "Banner_Details",
+    "Additional_Banner_Data",
+    "Additional_Banner_Case_ID",
+    "Additional_Banner_GSTIN_UIN_Temporary_ID",
+    "Additional_Banner_Date_Of_Application_Case_Creation",
+    "Additional_Banner_Tax_Periods_s",
+    "Additional_Banner_Status",
+    "Additional_Banner_GSTIN_UIN",
+}
 
 
 def normalize_csv_field_name(name):
@@ -523,7 +543,7 @@ def collect_all_main_rows(page):
     return all_rows
 
 
-def return_to_notices_list(page):
+def return_to_notices_list(page, list_url=None):
     """Return to the main Notices list. Handles session expiration."""
     dismiss_popups(page)
     
@@ -553,6 +573,18 @@ def return_to_notices_list(page):
     except Exception:
         pass
 
+    if list_url:
+        try:
+            page.goto(list_url, wait_until="domcontentloaded", timeout=30000)
+            dismiss_popups(page)
+            page.wait_for_selector(
+                "table:has-text('Notice/Demand Order Id') tbody",
+                timeout=15000,
+            )
+            return page
+        except Exception:
+            pass
+
     try:
         notice_links = page.locator("a").filter(
             has_text=re.compile(
@@ -580,16 +612,23 @@ def return_to_notices_list(page):
 
     try:
         go_to_notices_and_orders(page)
+        page.wait_for_selector(
+            "table:has-text('Notice/Demand Order Id') tbody", timeout=15000
+        )
         return page
     except Exception as error:
         print(f"  ⚠ Failed to return to list: {str(error)[:80]}")
-        return page
+        raise RuntimeError(
+            "Could not recover the Notices and Orders list"
+        ) from error
 
 
-def go_to_page_number(page, target_page_number, expected_row_index=None):
+def go_to_page_number(
+    page, target_page_number, expected_row_index=None, list_url=None
+):
     """Navigate to a specific page number."""
     if find_main_table(page).count() == 0:
-        return_to_notices_list(page)
+        page = return_to_notices_list(page, list_url)
 
     page.wait_for_selector("table:has-text('Notice/Demand Order Id') tbody", timeout=10000)
     if expected_row_index is not None:
@@ -819,12 +858,119 @@ def parse_banner(page):
     return values
 
 
-def safe_case_reference(banner, notice_id):
-    """Use a real portal case ID, never a banner label as a folder name."""
-    candidate = str(banner.get("Case_ID", "")).strip()
-    if re.fullmatch(r"(?:AD|AA|ZA|ZD)\d+[A-Z0-9]*", candidate, re.IGNORECASE):
-        return candidate
-    return notice_id
+def notice_folder_name(notice_id, notice_type=""):
+    """Build a filesystem-safe folder name from the notice ID and type."""
+    safe_notice_id = re.sub(
+        r"[^A-Za-z0-9_.-]+", "_", str(notice_id or "")
+    ).strip("._")
+    safe_notice_type = re.sub(
+        r"[^A-Za-z0-9_.-]+", "_", str(notice_type or "")
+    ).strip("._")
+    if safe_notice_type:
+        return f"{safe_notice_id}__{safe_notice_type}"
+    return safe_notice_id or "unknown_notice"
+
+
+def attachment_filename_timestamps(value):
+    """Return readable timestamps encoded in attachment filenames."""
+    timestamps = []
+    for match in re.finditer(r"20\d{6}(?:\d{6})?", str(value or "")):
+        encoded = match.group(0)
+        try:
+            date = datetime.strptime(encoded[:8], "%Y%m%d")
+            if len(encoded) == 14:
+                date = date.replace(
+                    hour=int(encoded[8:10]),
+                    minute=int(encoded[10:12]),
+                    second=int(encoded[12:14]),
+                )
+        except ValueError:
+            continue
+        display = date.strftime("%d/%m/%Y")
+        if len(encoded) == 14:
+            display += date.strftime(" %H:%M:%S")
+        if display not in timestamps:
+            timestamps.append(display)
+    return timestamps
+
+
+def write_date_details_csv(rows, path=DATE_OUTPUT_CSV):
+    """Write source rows with date fields collected from downloaded tab CSVs."""
+    flattened_columns = collect_extra_banner_columns(rows)
+    fieldnames = [
+        field for field in CSV_FIELDS + flattened_columns
+        if field not in DATE_OUTPUT_EXCLUDED_FIELDS
+    ]
+    date_fieldnames = ["Attachment_Filename_Timestamps"]
+    prepared_rows = []
+
+    for row in rows:
+        prepared = {
+            field: row.get(field, "")
+            for field in fieldnames
+        }
+        for key, value in flatten_additional_banner_data(row).items():
+            if key not in DATE_OUTPUT_EXCLUDED_FIELDS:
+                prepared[key] = value
+                if key not in fieldnames:
+                    fieldnames.append(key)
+
+        date_details = {}
+        notice_folder = notice_folder_name(
+            row.get("Notice_Demand_Order_Id", ""),
+            row.get("Type", ""),
+        )
+        tab_data_folder = os.path.join(
+            PDF_ROOT, notice_folder, "tab_data"
+        )
+        if os.path.isdir(tab_data_folder):
+            for filename in sorted(os.listdir(tab_data_folder)):
+                if not filename.lower().endswith(".csv"):
+                    continue
+                tab_name = os.path.splitext(filename)[0]
+                csv_path = os.path.join(tab_data_folder, filename)
+                with open(csv_path, newline="", encoding="utf-8-sig") as source:
+                    reader = csv.DictReader(source)
+                    for tab_row in reader:
+                        for header, value in tab_row.items():
+                            text = str(value or "").strip()
+                            if not text:
+                                continue
+                            header_text = str(header or "")
+                            if "date" in header_text.lower():
+                                output_header = (
+                                    f"{normalize_csv_field_name(tab_name)}_"
+                                    f"{normalize_csv_field_name(header_text)}"
+                                )
+                                values = date_details.setdefault(output_header, [])
+                                if text not in values:
+                                    values.append(text)
+                            if any(
+                                marker in header_text.lower()
+                                for marker in ("attachment", "document", "file")
+                            ):
+                                timestamps = date_details.setdefault(
+                                    "Attachment_Filename_Timestamps", []
+                                )
+                                for timestamp in attachment_filename_timestamps(text):
+                                    if timestamp not in timestamps:
+                                        timestamps.append(timestamp)
+
+        for header, values in date_details.items():
+            prepared[header] = " | ".join(values)
+            if header not in date_fieldnames:
+                date_fieldnames.append(header)
+        prepared_rows.append(prepared)
+
+    fieldnames.extend(
+        field for field in date_fieldnames if field not in fieldnames
+    )
+    with open(path, "w", newline="", encoding="utf-8-sig") as output:
+        writer = csv.DictWriter(
+            output, fieldnames=fieldnames, extrasaction="ignore"
+        )
+        writer.writeheader()
+        writer.writerows(prepared_rows)
 
 
 def sanitize_csv_header(header, index):
@@ -1100,6 +1246,33 @@ def open_case_detail(page, target_row, notice_label, context):
     raise RuntimeError(
         f"View control did not open case detail for {notice_label}"
     )
+
+
+def reopen_notice_detail(page, row, notice_label, context, list_url=None):
+    """Return to the notice list and reopen the same notice row."""
+    if page.is_closed():
+        open_pages = [candidate for candidate in context.pages if not candidate.is_closed()]
+        if open_pages:
+            page = open_pages[-1]
+        else:
+            page = context.new_page()
+            page.goto(LOGIN_URL)
+            wait_for_manual_login(page)
+            go_to_notices_and_orders(page)
+    else:
+        page = return_to_notices_list(page, list_url)
+
+    page.wait_for_selector(
+        "table:has-text('Notice/Demand Order Id') tbody", timeout=10000
+    )
+    go_to_page_number(
+        page,
+        row["page_number"],
+        expected_row_index=row["row_index"],
+        list_url=list_url,
+    )
+    target_row = find_main_row(page, row)
+    return open_case_detail(page, target_row, notice_label, context)
 
 
 def document_identity(label, href):
@@ -1566,7 +1739,7 @@ def download_support_documents(page, row, notice_id, context, notice_type=""):
     """Download PDF/support-document links shown on the main list row."""
     saved = []
     not_found_count = 0
-    folder_identity = f"{notice_id}_{notice_type}" if notice_type else notice_id
+    folder_identity = notice_folder_name(notice_id, notice_type)
     folder = os.path.join(
         PDF_ROOT,
         re.sub(r"[^A-Za-z0-9_.-]", "_", folder_identity),
@@ -1622,7 +1795,7 @@ def download_view_documents(page, row, notice_id, notice_type, context):
     """Try row-level View controls as PDFs after case-detail navigation fails."""
     saved = []
     not_found_count = 0
-    folder_identity = f"{notice_id}_{notice_type}" if notice_type else notice_id
+    folder_identity = notice_folder_name(notice_id, notice_type)
     folder = os.path.join(
         PDF_ROOT,
         re.sub(r"[^A-Za-z0-9_.-]", "_", folder_identity),
@@ -1672,18 +1845,30 @@ def download_view_documents(page, row, notice_id, notice_type, context):
     return saved, not_found_count
 
 
-def scrape_case_details(page, notice_id, context):
+def scrape_case_details(page, notice_id, context, notice_type="", resume_state=None):
     """
     Scrape case details: banner + all available tabs + PDFs.
     Gracefully handles missing tabs and "No Records Found" cases.
     """
     banner = parse_banner(page)
-    tabs_data = {}
-    tab_csv_files = []
-    pdf_files = []
-    tab_extraction_times = {}
-    not_found_count = 0
-    reference_number = safe_case_reference(banner, notice_id)
+    if resume_state is None:
+        resume_state = {
+            "completed_tabs": set(),
+            "failed_tabs": {},
+            "tabs_data": {},
+            "tab_csv_files": [],
+            "pdf_files": [],
+            "tab_extraction_times": {},
+            "not_found_count": 0,
+        }
+    completed_tabs = resume_state["completed_tabs"]
+    failed_tabs = resume_state["failed_tabs"]
+    tabs_data = resume_state["tabs_data"]
+    tab_csv_files = resume_state["tab_csv_files"]
+    pdf_files = resume_state["pdf_files"]
+    tab_extraction_times = resume_state["tab_extraction_times"]
+    not_found_count = resume_state["not_found_count"]
+    reference_number = notice_folder_name(notice_id, notice_type)
     print(f"  Case folder: {os.path.join(PDF_ROOT, reference_number)}")
 
     wait_for_case_folder(page, notice_id)
@@ -1706,8 +1891,16 @@ def scrape_case_details(page, notice_id, context):
         tab for tab in available_tabs if tab not in priority_tabs
     ]
     print(f"  Detected tabs: {', '.join(available_tabs)}")
+    failed_tabs.pop("__CASE_TABS__", None)
+    if not available_tabs:
+        failed_tabs["__CASE_TABS__"] = "Case tabs not detected"
     
     for tab in available_tabs:
+        tab_key = tab.strip().casefold()
+        if tab_key in completed_tabs:
+            print(f"  ✓ Skipping completed tab: '{tab}'")
+            continue
+        failed_tabs.pop(tab_key, None)
         tab_started = time.perf_counter()
         try:
             print(f"  → Processing tab: '{tab}'")
@@ -1737,6 +1930,7 @@ def scrape_case_details(page, notice_id, context):
                 )
                 if tab_locator.count() == 0:
                     print(f"    ⊘ Tab '{tab}' not found on page")
+                    failed_tabs[tab_key] = tab
                     continue
             
             # Try clicking with longer timeout (5 seconds for slow-loading tabs)
@@ -1767,16 +1961,24 @@ def scrape_case_details(page, notice_id, context):
                 print(f"    [{tab}] Table rows detected: {len(rows_data)}")
                 if not rows_data and has_visible_no_records(page, tab):
                     print(f"    ⊘ No records in '{tab}' tab")
+                    completed_tabs.add(tab_key)
                     continue
                 if rows_data:
-                    tab_csv_files.append(
-                        save_tab_csv(reference_number, tab, headers, rows_data)
+                    tab_csv_file = save_tab_csv(
+                        reference_number, tab, headers, rows_data
                     )
+                    if tab_csv_file not in tab_csv_files:
+                        tab_csv_files.append(tab_csv_file)
             else:
                 tabs_data[tab] = []
                 if has_visible_no_records(page, tab):
                     print(f"    ⊘ No records in '{tab}' tab")
+                    completed_tabs.add(tab_key)
                     continue
+                failed_tabs[tab_key] = tab
+                raise RuntimeError(
+                    f"No table or empty-state detected for tab '{tab}'"
+                )
             
             # Download PDFs from this tab
             tab_pdfs, tab_not_found_count = download_tab_pdfs(
@@ -1786,6 +1988,7 @@ def scrape_case_details(page, notice_id, context):
             not_found_count += tab_not_found_count
             if len(tab_pdfs) == 0:
                 print(f"    ✓ [{tab}] No PDFs in this tab (data exists but no files)")
+            completed_tabs.add(tab_key)
             
         except Exception as e:
             error_str = str(e)[:40]
@@ -1794,10 +1997,14 @@ def scrape_case_details(page, notice_id, context):
             else:
                 print(f"    ⊘ Skipped tab '{tab}': {error_str}")
             tabs_data[tab] = []
+            failed_tabs[tab_key] = tab
         finally:
             elapsed = time.perf_counter() - tab_started
-            tab_extraction_times[tab] = round(elapsed, 2)
-            print(f"    Tab '{tab}' elapsed: {elapsed:.2f} seconds")
+            total_elapsed = tab_extraction_times.get(tab, 0) + elapsed
+            tab_extraction_times[tab] = round(total_elapsed, 2)
+            print(f"    Tab '{tab}' elapsed: {total_elapsed:.2f} seconds total")
+
+    resume_state["not_found_count"] = not_found_count
     
     return (
         banner,
@@ -1806,6 +2013,7 @@ def scrape_case_details(page, notice_id, context):
         pdf_files,
         not_found_count,
         tab_extraction_times,
+        failed_tabs,
     )
 
 
@@ -1830,12 +2038,16 @@ def main():
         print("Navigating to Notices & Orders list...")
         go_to_notices_and_orders(page)
         set_page_size_100(page, required=True)
+        notices_list_url = page.url
 
         print("Collecting rows from every page...")
         main_rows = collect_all_main_rows(page)
         print(f"Total rows collected: {len(main_rows)}")
-        write_summary_csv(main_rows)
+        enriched_rows = [dict(row) for row in main_rows]
+        write_summary_csv(enriched_rows)
         print(f"Main table checkpoint saved to {OUTPUT_CSV}")
+        write_date_details_csv(enriched_rows)
+        print(f"Date details checkpoint saved to {DATE_OUTPUT_CSV}")
 
         for index, row in enumerate(main_rows, start=1):
             print(
@@ -1861,18 +2073,77 @@ def main():
                 "Notice_Extraction_Time_Seconds": "",
                 "Tab_Extraction_Times": "{}",
             }
+            tab_resume_state = {
+                "completed_tabs": set(),
+                "failed_tabs": {},
+                "tabs_data": {},
+                "tab_csv_files": [],
+                "pdf_files": [],
+                "tab_extraction_times": {},
+                "not_found_count": 0,
+            }
+            detail_banner = {}
+            tabs_data = tab_resume_state["tabs_data"]
+            tab_csv_files = tab_resume_state["tab_csv_files"]
+            pdf_files = tab_resume_state["pdf_files"]
+            detail_not_found_count = 0
+            failed_tabs = {}
             tab_extraction_times = {}
             opened_detail = False
             direct_pdf_fallback_used = False
 
             try:
                 identity_label = notice_identity_text(row)
-                go_to_page_number(
-                    page,
-                    row["page_number"],
-                    expected_row_index=row["row_index"],
-                )
-                target_row = find_main_row(page, row)
+                target_row = None
+                for row_attempt in range(3):
+                    try:
+                        if page.is_closed():
+                            open_pages = [
+                                candidate
+                                for candidate in context.pages
+                                if not candidate.is_closed()
+                            ]
+                            if open_pages:
+                                page = open_pages[-1]
+                            else:
+                                page = context.new_page()
+                                page.goto(LOGIN_URL)
+                                wait_for_manual_login(page)
+
+                        if find_main_table(page).count() == 0:
+                            page = return_to_notices_list(
+                                page, notices_list_url
+                            )
+                        go_to_page_number(
+                            page,
+                            row["page_number"],
+                            expected_row_index=row["row_index"],
+                            list_url=notices_list_url,
+                        )
+                        target_row = find_main_row(page, row)
+                        break
+                    except Exception as navigation_error:
+                        if row_attempt == 2:
+                            raise
+                        print(
+                            f"    (!) Could not reach {identity_label}; "
+                            f"recovering list before retry "
+                            f"{row_attempt + 2}/3: "
+                            f"{str(navigation_error)[:100]}"
+                        )
+                        try:
+                            page = return_to_notices_list(
+                                page, notices_list_url
+                            )
+                        except Exception as recovery_error:
+                            print(
+                                f"    (!) List recovery attempt failed: "
+                                f"{str(recovery_error)[:100]}"
+                            )
+                if target_row is None:
+                    raise RuntimeError(
+                        f"Could not locate notice row for {identity_label}"
+                    )
                 support_files, support_not_found_count = download_support_documents(
                     page,
                     target_row,
@@ -1911,6 +2182,7 @@ def main():
                         page,
                         row["page_number"],
                         expected_row_index=row["row_index"],
+                        list_url=notices_list_url,
                     )
                     retry_row = find_main_row(page, row)
                     try:
@@ -1940,13 +2212,13 @@ def main():
                                 f"  ✓ View-document fallback succeeded for "
                                 f"{identity_label}"
                             )
-                            return_to_notices_list(page)
+                            return_to_notices_list(page, notices_list_url)
                             raise RuntimeError("DIRECT_PDF_FALLBACK")
                         # A generic View control may have opened the case page
                         # without yielding a download. Restore the list before
                         # trying the row's other document controls.
                         try:
-                            return_to_notices_list(page)
+                            return_to_notices_list(page, notices_list_url)
                             retry_row = find_main_row(page, row)
                         except Exception:
                             pass
@@ -1969,7 +2241,7 @@ def main():
                                 f"  ✓ Direct PDF fallback succeeded for "
                                 f"{identity_label}"
                             )
-                            return_to_notices_list(page)
+                            return_to_notices_list(page, notices_list_url)
                             raise RuntimeError("DIRECT_PDF_FALLBACK")
                         if view_not_found_count + fallback_not_found_count > 0:
                             detail["Needs_Manual_Review"] = "No"
@@ -1977,7 +2249,7 @@ def main():
                                 f"  ⊘ Direct PDF fallback confirmed document is not available on the portal for "
                                 f"{identity_label}"
                             )
-                            return_to_notices_list(page)
+                            return_to_notices_list(page, notices_list_url)
                             raise RuntimeError("DIRECT_PDF_FALLBACK")
                         raise
                 opened_detail = True
@@ -1991,16 +2263,60 @@ def main():
                     f"  Yellow banner: Case_ID={detail.get('Case_ID') or 'not found'}"
                 )
                 print("  Step 2/3: Processing tabs one by one...")
-                (
-                    detail_banner,
-                    tabs_data,
-                    tab_csv_files,
-                    pdf_files,
-                    detail_not_found_count,
-                    tab_extraction_times,
-                ) = scrape_case_details(
-                    page, row["Notice_Demand_Order_Id"], context
-                )
+                for attempt in range(3):
+                    try:
+                        if attempt:
+                            pending_tabs = ", ".join(failed_tabs.values())
+                            print(
+                                f"  (!) Reopening {identity_label} to retry "
+                                f"unfinished tabs: {pending_tabs} "
+                                f"(attempt {attempt + 1}/3)..."
+                            )
+                            page = reopen_notice_detail(
+                                page,
+                                row,
+                                identity_label,
+                                context,
+                                notices_list_url,
+                            )
+                            detail.update(parse_banner(page))
+
+                        (
+                            detail_banner,
+                            tabs_data,
+                            tab_csv_files,
+                            pdf_files,
+                            detail_not_found_count,
+                            tab_extraction_times,
+                            failed_tabs,
+                        ) = scrape_case_details(
+                            page,
+                            row["Notice_Demand_Order_Id"],
+                            context,
+                            row.get("Type", ""),
+                            resume_state=tab_resume_state,
+                        )
+                    except Exception as retry_error:
+                        failed_tabs = {
+                            "__CASE_TABS__": str(retry_error)[:120]
+                        }
+                        print(
+                            f"    (!) Notice/tab attempt failed: "
+                            f"{str(retry_error)[:120]}"
+                        )
+
+                    if not failed_tabs:
+                        break
+
+                if failed_tabs:
+                    pending_tabs = ", ".join(failed_tabs.values())
+                    print(
+                        f"  (!) Could not finish tabs for {identity_label} "
+                        f"after 3 attempts: {pending_tabs}"
+                    )
+                    if notice_identity(row) not in unresolved_notice_ids:
+                        unresolved_notice_ids.append(notice_identity(row))
+                    detail["Needs_Manual_Review"] = "Yes"
                 pdf_files = support_files + pdf_files
                 detail_not_found_count += support_not_found_count
                 if not tabs_data:
@@ -2040,20 +2356,25 @@ def main():
                 if detail.get("PDF_Downloaded") == "Yes":
                     pdf_count = len(detail.get("PDF_Files", "").split(" | ")) if detail.get("PDF_Files") else 0
                     print(f"  ✓ Case complete: {pdf_count} PDF(s) downloaded, marked in CSV as PDF_Downloaded=Yes")
-                enriched_rows.append({**row, **detail})
+                enriched_rows[index - 1] = {
+                    **enriched_rows[index - 1],
+                    **row,
+                    **detail,
+                }
                 write_summary_csv(enriched_rows)
+                write_date_details_csv(enriched_rows)
                 if opened_detail:
                     try:
-                        return_to_notices_list(page)
+                        return_to_notices_list(page, notices_list_url)
                     except Exception as return_error:
                         print(
                             f"  (!) Could not return to notices list after "
                             f"{notice_identity_text(row)}: {return_error}"
                         )
-
         browser.close()
 
     write_summary_csv(enriched_rows)
+    write_date_details_csv(enriched_rows)
 
     if unresolved_notice_ids:
         with open("needs_manual_review.txt", "w", encoding="utf-8") as f:
@@ -2073,6 +2394,7 @@ def main():
     pdf_downloaded_count = sum(1 for row in enriched_rows if row.get("PDF_Downloaded") == "Yes")
     print(f"\n{'='*60}")
     print(f"Done. Wrote {len(enriched_rows)} enriched rows to {OUTPUT_CSV}")
+    print(f"Date details saved to {DATE_OUTPUT_CSV}")
     print(f"Cases with PDF downloads: {pdf_downloaded_count}/{len(enriched_rows)}")
     print(f"{'='*60}")
 
