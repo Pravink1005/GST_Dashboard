@@ -1,0 +1,735 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GST Extractor | Local Archive</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #edf2f7;
+      --surface: #ffffff;
+      --ink: #1a2b3b;
+      --muted: #5c6d7b;
+      --line: #dde5ed;
+      --navy: #173f5c;
+      --navy-strong: #0f2f46;
+      --blue: #2f6ecf;
+      --blue-soft: #edf4ff;
+      --green: #2e8b57;
+      --green-soft: #edf9f1;
+      --red: #d95c5c;
+      --red-soft: #fff1f1;
+      --gold: #e3b461;
+      --shadow: 0 10px 22px rgba(17, 38, 58, 0.07);
+      font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: var(--paper); color: var(--ink); }
+    button, input, select { font: inherit; }
+    .topline { height: 5px; background: linear-gradient(90deg, var(--navy) 0 62%, var(--blue) 62% 82%, var(--gold) 82%); }
+    .shell { max-width: 1320px; margin: 0 auto; padding: 0 24px 52px; }
+    header {
+      height: 76px; display: flex; align-items: center; justify-content: space-between; gap: 18px;
+      background: #ffffff; border-bottom: 1px solid var(--line); padding: 0 18px; box-shadow: inset 0 -1px 0 rgba(20, 46, 66, 0.04);
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark {
+      width: 30px; height: 30px; display: grid; place-items: center; border-radius: 7px;
+      color: white; background: linear-gradient(135deg, var(--navy) 0%, var(--blue) 100%);
+      font-size: 14px; font-weight: 800; box-shadow: var(--shadow);
+    }
+    .brand-stack { display: flex; flex-direction: column; line-height: 1; }
+    .brand-word { font-size: 28px; font-weight: 900; letter-spacing: .04em; color: var(--navy); }
+    .brand-sub { font-size: 10px; letter-spacing: .18em; color: var(--blue); font-weight: 800; margin-left: 2px; }
+    .top-nav { display: flex; align-items: center; gap: 10px; margin-left: 10px; }
+    .nav-tab {
+      display: inline-flex; align-items: center; gap: 8px; padding: 11px 14px; border-radius: 8px; border: 1px solid transparent;
+      color: var(--muted); background: transparent; font-weight: 700; text-decoration: none; font-size: 14px;
+      cursor: pointer; white-space: nowrap;
+    }
+    .nav-tab.active {
+      background: var(--blue-soft); border-color: rgba(47, 110, 207, 0.35); color: var(--blue);
+      box-shadow: inset 0 0 0 1px rgba(47, 110, 207, 0.08);
+    }
+    .nav-tab:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid rgba(47, 110, 207, .28); outline-offset: 2px; }
+    .header-user {
+      display: inline-flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line);
+      background: #f9fbfd; color: var(--ink); font-weight: 700; font-size: 14px;
+    }
+    .user-avatar {
+      width: 30px; height: 30px; border-radius: 50%; background: linear-gradient(135deg, #eee, #dfeafb); border: 1px solid var(--line);
+      display: grid; place-items: center; font-size: 12px; color: var(--navy);
+    }
+    .intro { display: flex; align-items: end; justify-content: space-between; gap: 24px; padding: 30px 0 22px; }
+    .actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+    .eyebrow { color: var(--navy); text-transform: uppercase; font-size: 11px; font-weight: 800; letter-spacing: .12em; }
+    h1 { margin: 8px 0 5px; font-size: 34px; font-weight: 800; color: var(--ink); }
+    .intro p { margin: 0; color: var(--muted); font-size: 14px; }
+    .primary { border: 0; border-radius: 7px; padding: 11px 16px; background: linear-gradient(135deg, var(--blue) 0%, var(--navy) 100%); color: #fff; font-weight: 700; cursor: pointer; min-height: 42px; box-shadow: var(--shadow); }
+    .primary:hover { filter: brightness(1.04); }
+    .primary:disabled { cursor: wait; opacity: .65; }
+    .secondary { border: 1px solid var(--line); border-radius: 7px; padding: 10px 13px; background: white; color: var(--navy); font-weight: 700; cursor: pointer; min-height: 42px; }
+    .secondary:hover { background: #f5f9ff; }
+    .secondary:disabled { cursor: wait; opacity: .6; }
+    .danger {
+      border-color: #e8b7b7; background: #fff7f7; color: #a73636;
+    }
+    .danger:hover { background: #fff1f1; }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 0 0 20px; }
+    .metric {
+      min-height: 112px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px;
+      box-shadow: var(--shadow); display: flex; flex-direction: column; justify-content: center; position: relative; overflow: hidden;
+    }
+    .metric::before {
+      content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--blue-soft);
+    }
+    .metric:nth-child(2)::before { background: var(--blue); }
+    .metric:nth-child(3)::before { background: var(--green); }
+    .metric:nth-child(4)::before { background: var(--gold); }
+    .metric-label { color: var(--muted); font-size: 12px; font-weight: 700; text-transform: none; }
+    .metric-value { margin-top: 8px; font-size: 30px; font-weight: 800; line-height: 1; color: var(--ink); }
+    .notice { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; margin-bottom: 22px; background: #fff7ea; border-left: 3px solid var(--gold); color: #6d5722; font-size: 13px; line-height: 1.5; border-radius: 8px; }
+    .notice strong { color: #4d3a12; }
+    .portal-progress { margin: 0 0 22px; padding: 15px 17px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); }
+    .progress-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .progress-head strong { font-size: 13px; }
+    .progress-head span, .portal-message, .portal-failures { color: var(--muted); font-size: 12px; }
+    .progress-track { height: 8px; margin-top: 12px; overflow: hidden; background: #edf2f7; border-radius: 999px; }
+    .progress-fill { width: 0; height: 100%; background: linear-gradient(90deg, var(--blue) 0%, var(--navy) 100%); transition: width .2s ease; }
+    .portal-progress[data-status="failed"], .portal-progress[data-status="completed_with_errors"] { border-color: #f0c9c9; }
+    .portal-progress[data-status="failed"] .progress-fill, .portal-progress[data-status="completed_with_errors"] .progress-fill { background: linear-gradient(90deg, var(--red) 0%, #cc4c4c 100%); }
+    .portal-message { margin: 9px 0 0; line-height: 1.45; }
+    .portal-failures { margin: 5px 0 0; color: var(--red); }
+    .section-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 12px; }
+    h2 { margin: 0; font-size: 17px; }
+    .run-summary { color: var(--muted); font-size: 12px; text-align: right; }
+    .filters {
+      display: flex; gap: 9px; padding: 12px; border: 1px solid var(--line); border-bottom: 0; background: #f7f9fb;
+      border-radius: 8px 8px 0 0; align-items: center;
+    }
+    input, select {
+      color: var(--ink); background: white; border: 1px solid var(--line); border-radius: 7px; padding: 9px 11px; min-height: 38px;
+      box-shadow: inset 0 1px 2px rgba(18, 31, 42, 0.02);
+    }
+    input { width: min(360px, 100%); }
+    select { min-width: 190px; }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--line); background: white; border-radius: 0 0 8px 8px; }
+    table { width: 100%; border-collapse: collapse; min-width: 820px; }
+    th {
+      padding: 12px 14px; color: var(--muted); text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .08em;
+      background: #f7f9fb; border-bottom: 1px solid var(--line);
+    }
+    td { padding: 13px 14px; border-bottom: 1px solid #edf2f7; vertical-align: top; font-size: 13px; }
+    tbody tr:last-child td { border-bottom: 0; }
+    tbody tr:hover { background: #f9fbff; }
+    .id { color: var(--blue); font-weight: 800; white-space: nowrap; }
+    .sub { display: block; color: var(--muted); font-size: 11px; margin-top: 4px; max-width: 300px; }
+    .tag {
+      display: inline-block; border-radius: 999px; padding: 5px 9px; background: var(--blue-soft); color: var(--blue);
+      font-size: 11px; font-weight: 700; border: 1px solid rgba(47, 110, 207, 0.18);
+      max-width: 100%;
+    }
+    .files { display: flex; flex-direction: column; gap: 5px; min-width: 135px; }
+    .download-button { display: inline-block; width: fit-content; max-width: 220px; padding: 8px 10px; color: var(--blue); background: #fff; border: 1px solid #bfd1f5; border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: 700; transition: all .15s ease; }
+    .download-button:hover { color: white; background: var(--blue); border-color: var(--blue); }
+    .download-button.disabled { color: var(--muted); background: #f5f7fa; border-color: var(--line); cursor: default; }
+    .empty { padding: 40px 16px; color: var(--muted); text-align: center; }
+    .foot { margin-top: 13px; color: var(--muted); font-size: 11px; }
+    .view-intro { padding: 25px 0 18px; }
+    .view-intro p { margin: 5px 0 0; color: var(--muted); font-size: 14px; }
+    .submission-grid { display: grid; grid-template-columns: minmax(260px, 350px) minmax(0, 1fr); gap: 18px; align-items: start; }
+    .submission-form { padding: 18px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); }
+    .submission-form h2 { margin-bottom: 15px; }
+    .form-field { display: grid; gap: 6px; margin-bottom: 12px; }
+    .form-field label { color: var(--muted); font-size: 11px; font-weight: 800; }
+    .form-field input, .form-field select, .form-field textarea { width: 100%; }
+    .form-field textarea { min-height: 76px; resize: vertical; color: var(--ink); background: white; border: 1px solid var(--line); border-radius: 7px; padding: 9px 11px; font: inherit; }
+    .form-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+    .submission-list { min-width: 0; }
+    .submission-list .table-wrap { border-radius: 8px; }
+    .status-tag { display: inline-block; padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: 800; white-space: nowrap; color: var(--navy); background: #edf2f7; }
+    .status-tag.submitted { color: #825b12; background: #fff3d8; }
+    .status-tag.acknowledged { color: #21663e; background: var(--green-soft); }
+    .status-tag.rejected { color: #a73636; background: var(--red-soft); }
+    .table-action { border: 0; padding: 5px 7px; color: var(--blue); background: transparent; font-weight: 800; cursor: pointer; }
+    .account-name { font-weight: 800; color: var(--navy); }
+    .account-sub { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }
+    .toast { position: fixed; right: 24px; bottom: 22px; max-width: min(460px, calc(100vw - 32px)); padding: 13px 16px; background: var(--ink); color: white; border-radius: 5px; box-shadow: var(--shadow); font-size: 13px; line-height: 1.4; opacity: 0; transform: translateY(8px); transition: .18s ease; pointer-events: none; }
+    .toast.visible { opacity: 1; transform: translateY(0); }
+    @media (max-width: 700px) {
+      .shell { padding: 0 16px 32px; }
+      header { height: auto; min-height: 62px; padding: 10px 14px; flex-wrap: wrap; }
+      header > div:first-child { flex-wrap: wrap; gap: 10px !important; }
+      .top-nav { margin-left: 0; gap: 2px; flex-wrap: wrap; }
+      .nav-tab { padding: 8px 9px; font-size: 12px; }
+      .header-user { margin-left: auto; }
+      .local-state { font-size: 11px; }
+      .intro { align-items: flex-start; flex-direction: column; padding: 25px 0 18px; }
+      .actions { justify-content: flex-start; width: 100%; }
+      .actions select { flex: 1 1 100%; }
+      h1 { font-size: 29px; }
+      .metrics { gap: 8px; }
+      .metric { padding: 13px 11px; min-height: 87px; }
+      .metric-label { font-size: 10px; }
+      .metric-value { font-size: 23px; }
+      .section-head { align-items: flex-start; flex-direction: column; }
+      .run-summary { text-align: left; }
+      .filters { flex-direction: column; }
+      input, select { width: 100%; }
+      .submission-grid { grid-template-columns: minmax(0, 1fr); }
+      .table-wrap { overflow-x: auto; border: 1px solid var(--line); background: white; }
+      table { display: table; min-width: 760px; }
+      thead { display: table-header-group; }
+      tbody { display: table-row-group; }
+      tbody tr { display: table-row; background: white; border: 0; border-radius: 0; }
+      tbody td { min-width: 0; padding: 10px 11px; overflow-wrap: anywhere; }
+      .files { min-width: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01ms !important; } }
+  </style>
+</head>
+<body>
+  <div class="topline"></div>
+  <div class="shell">
+    <header>
+      <div style="display:flex;align-items:center;gap:18px;flex:1;">
+        <div class="brand">
+          <span class="brand-mark">T</span>
+          <div class="brand-stack">
+            <span class="brand-word">THOORIGAI</span>
+            <span class="brand-sub">INFOTECH</span>
+          </div>
+        </div>
+        <nav class="top-nav" aria-label="Main navigation">
+          <button class="nav-tab active" type="button" data-view-target="dashboardView" aria-pressed="true">Dashboard</button>
+          <button class="nav-tab" type="button" data-view-target="noticeView" aria-pressed="false">Notice</button>
+          <button class="nav-tab" type="button" data-view-target="submissionView" aria-pressed="false">Submission</button>
+          <button class="nav-tab" type="button" data-view-target="allUsersView" aria-pressed="false">All Users</button>
+        </nav>
+      </div>
+      <div class="header-user"><span class="user-avatar">A</span><span>Pravin Kumar A</span></div>
+    </header>
+
+    <main>
+      <section class="app-view" id="dashboardView" data-view>
+        <section class="intro">
+          <div>
+            <div class="eyebrow">GST operations</div>
+            <h1>Dashboard</h1>
+            <p>Notice archive, portal extraction, and filing follow-up in one place.</p>
+          </div>
+          <div class="actions">
+            <select id="portalAccount" aria-label="GST account for portal check"><option value="">Choose account</option></select>
+            <button class="primary" id="portalCheckButton" type="button">Check portal</button>
+            <button class="secondary" id="syncButton" type="button">Sync local files</button>
+            <button class="secondary danger" id="resetButton" type="button">Delete all data</button>
+          </div>
+        </section>
+
+        <section class="metrics" aria-label="Archive totals">
+          <div class="metric"><div class="metric-label">GST accounts</div><div class="metric-value" id="accountTotal">0</div></div>
+          <div class="metric"><div class="metric-label">Notice / order IDs</div><div class="metric-value" id="noticeTotal">0</div></div>
+          <div class="metric"><div class="metric-label">PDF files</div><div class="metric-value" id="pdfTotal">0</div></div>
+          <div class="metric"><div class="metric-label">Tracked filings</div><div class="metric-value" id="submissionTotal">0</div></div>
+        </section>
+
+        <aside class="notice">
+          <span aria-hidden="true">!</span>
+          <div><strong>Portal check opens a visible browser.</strong> Complete the CAPTCHA and login there when prompted. Filing stages and ARN details are recorded manually in Submission.</div>
+        </aside>
+
+        <section class="portal-progress" id="portalProgress" data-status="idle" aria-live="polite">
+          <div class="progress-head"><strong id="portalPhase">Portal check status</strong><span id="portalCounts">No portal check run yet</span></div>
+          <div class="progress-track"><div class="progress-fill" id="portalProgressFill"></div></div>
+          <p class="portal-message" id="portalMessage">Choose an account to check for new notice IDs.</p>
+          <p class="portal-failures" id="portalFailures"></p>
+        </section>
+
+        <section>
+          <div class="section-head">
+            <h2>Recent notices</h2>
+            <button class="table-action" type="button" data-open-view="noticeView">View notice register</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Notice / Order ID</th><th>Account</th><th>Type</th><th>Status</th><th>Issued</th><th>Files</th></tr></thead>
+              <tbody id="recentNoticeRows"><tr><td colspan="6" class="empty">Sync local files to index existing exports.</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <section class="app-view" id="noticeView" data-view hidden>
+        <section class="view-intro">
+          <div class="eyebrow">Archive</div>
+          <h1>Notice register</h1>
+          <p>Search notices across configured GST accounts and open saved document folders.</p>
+        </section>
+        <section>
+          <div class="section-head">
+            <h2>Notices and orders</h2>
+            <div class="run-summary" id="runSummary">No local sync run recorded.</div>
+          </div>
+          <div class="filters">
+            <select id="accountFilter" aria-label="Filter by account"><option value="">All accounts</option></select>
+            <input id="searchInput" type="search" placeholder="Search notice ID, type, or status" aria-label="Search notices">
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Notice / Order ID</th><th>Account</th><th>Type</th><th>Status</th><th>Issued</th><th>Files / actions</th></tr></thead>
+              <tbody id="noticeRows"><tr><td colspan="6" class="empty">Sync local files to index existing exports.</td></tr></tbody>
+            </table>
+          </div>
+          <div class="foot" id="resultCount">Showing up to 500 notice records</div>
+        </section>
+      </section>
+
+      <section class="app-view" id="submissionView" data-view hidden>
+        <section class="view-intro">
+          <div class="eyebrow">Manual filing register</div>
+          <h1>Notice submission</h1>
+          <p>Record preparation, filing stage, filing date, and GSTN acknowledgement details.</p>
+        </section>
+        <aside class="notice">
+          <span aria-hidden="true">i</span>
+          <div>This tracker records filing details entered by your team. It does not submit notices to GSTN or fetch ARN values automatically.</div>
+        </aside>
+        <div class="submission-grid">
+          <form class="submission-form" id="submissionForm">
+            <h2 id="submissionFormTitle">Add filing record</h2>
+            <div class="form-field">
+              <label for="submissionAccount">GST account</label>
+              <select id="submissionAccount" name="account_id" required><option value="">Choose account</option></select>
+            </div>
+            <div class="form-field">
+              <label for="submissionNotice">Notice / order ID</label>
+              <input id="submissionNotice" name="notice_id" type="text" maxlength="180" required>
+            </div>
+            <div class="form-field">
+              <label for="submissionType">Case type</label>
+              <input id="submissionType" name="case_type" type="text" maxlength="180" placeholder="e.g. Appeal, Audit">
+            </div>
+            <div class="form-field">
+              <label for="submissionStatus">Filing stage</label>
+              <select id="submissionStatus" name="status" required>
+                <option>Draft</option><option>In Progress</option><option>Ready</option>
+                <option>Submitted</option><option>Acknowledged</option><option>Rejected</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="submissionFiledAt">Filing date</label>
+              <input id="submissionFiledAt" name="filed_at" type="date">
+            </div>
+            <div class="form-field">
+              <label for="submissionArn">ARN / acknowledgement number</label>
+              <input id="submissionArn" name="arn" type="text" maxlength="180">
+            </div>
+            <div class="form-field">
+              <label for="submissionNotes">Notes</label>
+              <textarea id="submissionNotes" name="notes" maxlength="2000"></textarea>
+            </div>
+            <div class="form-actions">
+              <button class="primary" id="saveSubmissionButton" type="submit">Save filing</button>
+              <button class="secondary" id="cancelSubmissionEdit" type="button" hidden>Cancel edit</button>
+            </div>
+          </form>
+          <section class="submission-list">
+            <div class="section-head">
+              <h2>Filing records</h2>
+              <span class="run-summary" id="submissionCountLabel">0 records</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Notice / order</th><th>Account</th><th>Type</th><th>Stage</th><th>Filed</th><th>ARN</th><th>Notes</th><th></th></tr></thead>
+                <tbody id="submissionRows"><tr><td colspan="8" class="empty">No filing records yet.</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="app-view" id="allUsersView" data-view hidden>
+        <section class="view-intro">
+          <div class="eyebrow">Account administration</div>
+          <h1>All GST accounts</h1>
+          <p>Configured accounts and their indexed notice and document totals.</p>
+        </section>
+        <div class="section-head">
+          <h2>Account overview</h2>
+          <span class="run-summary" id="allUsersCount">0 accounts</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>GST account</th><th>Notice records</th><th>PDF files</th><th></th></tr></thead>
+            <tbody id="accountRows"><tr><td colspan="4" class="empty">No configured accounts found.</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    const accountFilter = document.getElementById('accountFilter');
+    const searchInput = document.getElementById('searchInput');
+    const noticeRows = document.getElementById('noticeRows');
+    const syncButton = document.getElementById('syncButton');
+    const resetButton = document.getElementById('resetButton');
+    const portalAccount = document.getElementById('portalAccount');
+    const portalCheckButton = document.getElementById('portalCheckButton');
+    const submissionForm = document.getElementById('submissionForm');
+    const submissionRows = document.getElementById('submissionRows');
+    let submissionRecords = [];
+    let toastTimer;
+    let activePortalJobId = '';
+    const terminalJobStatuses = new Set(['completed', 'completed_with_errors', 'no_new_ids', 'failed', 'interrupted']);
+
+    function escapeHtml(value) {
+      return String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+    }
+
+    function showToast(message) {
+      const toast = document.getElementById('toast');
+      toast.textContent = message;
+      toast.classList.add('visible');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.remove('visible'), 5200);
+    }
+
+    function renderNotices(notices, target = noticeRows) {
+      if (!notices.length) {
+        target.innerHTML = '<tr><td colspan="6" class="empty">No matching notices indexed.</td></tr>';
+        return;
+      }
+      target.innerHTML = notices.map(notice => {
+        const pdfCount = Number(notice.pdf_count || 0);
+        const download = pdfCount
+          ? (() => {
+              const params = new URLSearchParams({account: notice.account_id, notice: notice.notice_id, case_type: notice.case_type});
+              return `<a class="download-button" role="button" href="/api/download-pdf-folder?${params}">Download folder (${pdfCount})</a>`;
+            })()
+          : '<span class="download-button disabled" aria-disabled="true">No PDFs</span>';
+        const account = escapeHtml(notice.account_id);
+        const noticeId = escapeHtml(notice.notice_id);
+        const caseType = escapeHtml(notice.case_type || '');
+        return `<tr>
+          <td><span class="id">${escapeHtml(notice.notice_id)}</span>${notice.description ? `<span class="sub">${escapeHtml(notice.description)}</span>` : ''}</td>
+          <td>${escapeHtml(notice.account_id)}</td>
+          <td><span class="tag">${escapeHtml(notice.case_type || 'Uncategorized')}</span></td>
+          <td>${escapeHtml(notice.case_status || 'Not recorded')}</td>
+          <td>${escapeHtml(notice.issue_date || '—')}</td>
+          <td><div class="files">${download}<button class="table-action" type="button" data-track-notice data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">Track filing</button></div></td>
+        </tr>`;
+      }).join('');
+    }
+
+    function renderAccounts(accounts) {
+      document.getElementById('allUsersCount').textContent = `${accounts.length} account${accounts.length === 1 ? '' : 's'}`;
+      document.getElementById('accountRows').innerHTML = accounts.length
+        ? accounts.map(account => `<tr>
+            <td><span class="account-name">${escapeHtml(account.display_name)}</span><span class="account-sub">${escapeHtml(account.account_id)}</span></td>
+            <td>${Number(account.notice_count || 0).toLocaleString()}</td>
+            <td>${Number(account.document_count || 0).toLocaleString()}</td>
+            <td><button class="table-action" type="button" data-account-notices="${escapeHtml(account.account_id)}">View notices</button></td>
+          </tr>`).join('')
+        : '<tr><td colspan="4" class="empty">No configured accounts found.</td></tr>';
+    }
+
+    function renderSubmissions(records) {
+      submissionRecords = records;
+      document.getElementById('submissionTotal').textContent = records.length.toLocaleString();
+      document.getElementById('submissionCountLabel').textContent = `${records.length} record${records.length === 1 ? '' : 's'}`;
+      submissionRows.innerHTML = records.length
+        ? records.map(record => {
+            const statusClass = ({Submitted: 'submitted', Acknowledged: 'acknowledged', Rejected: 'rejected'})[record.status] || '';
+            return `<tr>
+              <td><span class="id">${escapeHtml(record.notice_id)}</span></td>
+              <td>${escapeHtml(record.account_id)}</td>
+              <td>${escapeHtml(record.case_type || '—')}</td>
+              <td><span class="status-tag ${statusClass}">${escapeHtml(record.status)}</span></td>
+              <td>${escapeHtml(record.filed_at || '—')}</td>
+              <td>${escapeHtml(record.arn || '—')}</td>
+              <td>${escapeHtml(record.notes || '—')}</td>
+              <td><button class="table-action" type="button" data-edit-submission="${record.submission_id}">Edit</button></td>
+            </tr>`;
+          }).join('')
+        : '<tr><td colspan="8" class="empty">No filing records yet. Add one to start tracking submissions.</td></tr>';
+    }
+
+    async function loadSubmissions() {
+      const response = await fetch('/api/submissions', {cache: 'no-store'});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || 'Could not load filing records.');
+      renderSubmissions(result.submissions || []);
+    }
+
+    function showView(viewId, updateHash = true) {
+      document.querySelectorAll('[data-view]').forEach(view => {
+        view.hidden = view.id !== viewId;
+      });
+      document.querySelectorAll('[data-view-target]').forEach(button => {
+        const active = button.dataset.viewTarget === viewId;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+      });
+      if (updateHash && location.hash !== `#${viewId}`) location.hash = viewId;
+    }
+
+    function setSubmissionForm(record = null) {
+      submissionForm.reset();
+      document.getElementById('submissionFormTitle').textContent = record ? 'Edit filing record' : 'Add filing record';
+      document.getElementById('saveSubmissionButton').textContent = record ? 'Update filing' : 'Save filing';
+      document.getElementById('cancelSubmissionEdit').hidden = !record;
+      if (!record) return;
+      submissionForm.elements.account_id.value = record.account_id;
+      submissionForm.elements.notice_id.value = record.notice_id;
+      submissionForm.elements.case_type.value = record.case_type;
+      submissionForm.elements.status.value = record.status;
+      submissionForm.elements.filed_at.value = record.filed_at;
+      submissionForm.elements.arn.value = record.arn;
+      submissionForm.elements.notes.value = record.notes;
+    }
+
+    function renderPortalJob(job) {
+      if (!job) return;
+      const progress = document.getElementById('portalProgress');
+      progress.dataset.status = job.status;
+      document.getElementById('portalPhase').textContent = job.phase.replaceAll('_', ' ');
+      document.getElementById('portalMessage').textContent = job.message;
+      const counts = [];
+      if (job.pages_read) counts.push(`${job.pages_read} page(s) scanned`);
+      if (job.total_ids) counts.push(`${job.new_ids} new of ${job.total_ids} IDs`);
+      if (job.retry_cases) counts.push(`${job.retry_cases} missing folder(s) to recover`);
+      if (job.total_cases) counts.push(`${job.processed_cases}/${job.total_cases} cases processed`);
+      if (job.failed_cases) counts.push(`${job.failed_cases} need review`);
+      document.getElementById('portalCounts').textContent = counts.join(' · ') || job.status;
+      document.getElementById('portalFailures').textContent = job.failed_cases
+        ? `${job.failed_cases} case(s) failed or need manual review.`
+        : '';
+      const percent = job.total_cases
+        ? Math.round((job.processed_cases / job.total_cases) * 100)
+        : (terminalJobStatuses.has(job.status) ? 100 : 8);
+      document.getElementById('portalProgressFill').style.width = `${percent}%`;
+      const jobIsActive = !terminalJobStatuses.has(job.status) && job.status !== 'idle';
+      portalCheckButton.disabled = jobIsActive;
+      syncButton.disabled = jobIsActive;
+      if (terminalJobStatuses.has(job.status)) activePortalJobId = '';
+    }
+
+    async function pollPortalJob(jobId) {
+      if (activePortalJobId !== jobId) return;
+      try {
+        const response = await fetch(`/api/portal-jobs/${encodeURIComponent(jobId)}`, {
+          cache: 'no-store',
+          headers: {
+            'Cache-Control': 'no-cache, no-store, must-revalidate',
+            'Pragma': 'no-cache',
+            'Expires': '0'
+          }
+        });
+        const job = await response.json();
+        if (!response.ok) throw new Error(job.detail || 'Could not read portal job status.');
+        renderPortalJob(job);
+        if (terminalJobStatuses.has(job.status)) {
+          await loadState();
+          showToast(job.message);
+          return;
+        }
+        setTimeout(() => pollPortalJob(jobId), 1200);
+      } catch (error) {
+        activePortalJobId = '';
+        portalCheckButton.disabled = false;
+        showToast(error.message || 'Portal job status check failed.');
+      }
+    }
+
+    async function loadState() {
+      const params = new URLSearchParams();
+      if (searchInput.value.trim()) params.set('q', searchInput.value.trim());
+      if (accountFilter.value) params.set('account', accountFilter.value);
+      const response = await fetch(`/api/state?${params}`, {
+        cache: 'no-store',
+        headers: {
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          'Pragma': 'no-cache',
+          'Expires': '0'
+        }
+      });
+      if (!response.ok) throw new Error('Could not load local archive state.');
+      const state = await response.json();
+      document.getElementById('accountTotal').textContent = state.totals.accounts;
+      document.getElementById('noticeTotal').textContent = state.totals.notices;
+      document.getElementById('pdfTotal').textContent = state.totals.pdfs;
+      const currentAccount = accountFilter.value;
+      accountFilter.innerHTML = '<option value="">All accounts</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)} (${account.notice_count})</option>`).join('');
+      accountFilter.value = state.accounts.some(account => account.account_id === currentAccount) ? currentAccount : '';
+      const selectedPortalAccount = portalAccount.value;
+      portalAccount.innerHTML = '<option value="">Choose account</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)}</option>`).join('');
+      portalAccount.value = state.accounts.some(account => account.account_id === selectedPortalAccount)
+        ? selectedPortalAccount
+        : (state.accounts.length === 1 ? state.accounts[0].account_id : '');
+      const selectedSubmissionAccount = submissionForm.elements.account_id.value;
+      submissionForm.elements.account_id.innerHTML = '<option value="">Choose account</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)}</option>`).join('');
+      submissionForm.elements.account_id.value = state.accounts.some(account => account.account_id === selectedSubmissionAccount)
+        ? selectedSubmissionAccount
+        : (state.accounts.length === 1 ? state.accounts[0].account_id : '');
+      renderAccounts(state.accounts);
+      renderNotices(state.notices);
+      renderNotices(state.notices.slice(0, 6), document.getElementById('recentNoticeRows'));
+      document.getElementById('resultCount').textContent = `Showing ${state.notices.length} case records (${state.totals.case_records} total); ${state.totals.notices} unique IDs indexed (maximum 500 records).`;
+      if (state.last_run) {
+        const date = new Date(state.last_run.finished_at).toLocaleString();
+        document.getElementById('runSummary').textContent = `${date} · ${state.last_run.message}`;
+      }
+      if (state.portal_job) {
+        renderPortalJob(state.portal_job);
+        if (!terminalJobStatuses.has(state.portal_job.status)
+            && activePortalJobId !== state.portal_job.job_id) {
+          activePortalJobId = state.portal_job.job_id;
+          pollPortalJob(activePortalJobId);
+        }
+      }
+      await loadSubmissions();
+    }
+
+    document.addEventListener('click', event => {
+      const navButton = event.target.closest('[data-view-target]');
+      if (navButton) {
+        showView(navButton.dataset.viewTarget);
+        return;
+      }
+      const openViewButton = event.target.closest('[data-open-view]');
+      if (openViewButton) {
+        showView(openViewButton.dataset.openView);
+        return;
+      }
+      const accountButton = event.target.closest('[data-account-notices]');
+      if (accountButton) {
+        accountFilter.value = accountButton.dataset.accountNotices;
+        showView('noticeView');
+        loadState().catch(error => showToast(error.message));
+        return;
+      }
+      const trackButton = event.target.closest('[data-track-notice]');
+      if (trackButton) {
+        const existing = submissionRecords.find(record => record.account_id === trackButton.dataset.account
+          && record.notice_id === trackButton.dataset.notice
+          && record.case_type === trackButton.dataset.caseType);
+        setSubmissionForm(existing || {
+          account_id: trackButton.dataset.account,
+          notice_id: trackButton.dataset.notice,
+          case_type: trackButton.dataset.caseType,
+          status: 'Draft', filed_at: '', arn: '', notes: ''
+        });
+        showView('submissionView');
+        return;
+      }
+      const editButton = event.target.closest('[data-edit-submission]');
+      if (editButton) {
+        const record = submissionRecords.find(item => item.submission_id === Number(editButton.dataset.editSubmission));
+        if (record) {
+          setSubmissionForm(record);
+          document.getElementById('submissionNotice').focus();
+        }
+      }
+    });
+
+    window.addEventListener('hashchange', () => {
+      const viewId = location.hash.slice(1);
+      if (document.getElementById(viewId)?.matches('[data-view]')) showView(viewId, false);
+    });
+
+    submissionForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      const payload = Object.fromEntries(new FormData(submissionForm));
+      const saveButton = document.getElementById('saveSubmissionButton');
+      saveButton.disabled = true;
+      try {
+        const response = await fetch('/api/submissions', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload)
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || 'Could not save filing record.');
+        setSubmissionForm();
+        await loadSubmissions();
+        showToast('Filing record saved.');
+      } catch (error) {
+        showToast(error.message || 'Could not save filing record.');
+      } finally {
+        saveButton.disabled = false;
+      }
+    });
+
+    document.getElementById('cancelSubmissionEdit').addEventListener('click', () => setSubmissionForm());
+
+    portalCheckButton.addEventListener('click', async () => {
+      if (!portalAccount.value) {
+        showToast('Choose a configured account first.');
+        return;
+      }
+      portalCheckButton.disabled = true;
+      try {
+        const response = await fetch(`/api/portal-check?account=${encodeURIComponent(portalAccount.value)}`, {method: 'POST'});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || 'Could not start portal check.');
+        activePortalJobId = result.job_id;
+        showToast('A browser will open. Complete the CAPTCHA and login there.');
+        pollPortalJob(result.job_id);
+      } catch (error) {
+        portalCheckButton.disabled = false;
+        showToast(error.message || 'Could not start portal check.');
+      }
+    });
+
+    syncButton.addEventListener('click', async () => {
+      syncButton.disabled = true;
+      syncButton.textContent = 'Indexing files...';
+      try {
+        const response = await fetch('/api/sync', {method: 'POST'});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || 'Sync failed.');
+        showToast(result.message);
+        await loadState();
+      } catch (error) {
+        showToast(error.message || 'Sync failed.');
+      } finally {
+        syncButton.disabled = false;
+        syncButton.textContent = 'Sync local files';
+      }
+    });
+
+    resetButton.addEventListener('click', async () => {
+      const confirmed = window.confirm('Delete all local database data and generated folders? This cannot be undone.');
+      if (!confirmed) return;
+      resetButton.disabled = true;
+      resetButton.textContent = 'Deleting...';
+      try {
+        const response = await fetch('/api/reset-all', {method: 'POST'});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || 'Reset failed.');
+        showToast(result.message || 'Local archive reset complete.');
+        await loadState();
+      } catch (error) {
+        showToast(error.message || 'Reset failed.');
+      } finally {
+        resetButton.disabled = false;
+        resetButton.textContent = 'Delete all data';
+      }
+    });
+
+    let searchTimer;
+    searchInput.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => loadState().catch(error => showToast(error.message)), 180);
+    });
+    accountFilter.addEventListener('change', () => loadState().catch(error => showToast(error.message)));
+    const initialView = location.hash.slice(1);
+    if (document.getElementById(initialView)?.matches('[data-view]')) showView(initialView, false);
+    loadState().catch(error => showToast(error.message));
+  </script>
+</body>
+</html>

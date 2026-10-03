@@ -42,6 +42,41 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ACCOUNT_CONFIG_PATH = os.path.join(BASE_DIR, "config", "accounts.json")
 
 
+def resolve_download_root():
+    """Use the configured or existing account-data folder consistently."""
+    configured_root = os.getenv("GST_DOWNLOADS_DIR")
+    if configured_root:
+        return os.path.abspath(
+            configured_root
+            if os.path.isabs(configured_root)
+            else os.path.join(BASE_DIR, configured_root)
+        )
+
+    candidates = [
+        os.path.join(BASE_DIR, "downloads"),
+        os.path.join(BASE_DIR, "downloads_1"),
+    ]
+    for candidate in candidates:
+        if not os.path.isdir(candidate):
+            continue
+        for account_folder in os.scandir(candidate):
+            if not account_folder.is_dir():
+                continue
+            summary = os.path.join(
+                account_folder.path,
+                f"gst_notices_orders_{account_folder.name}.csv",
+            )
+            if os.path.isfile(summary):
+                return candidate
+    return next(
+        (candidate for candidate in candidates if os.path.isdir(candidate)),
+        candidates[0],
+    )
+
+
+PDF_ROOT = resolve_download_root()
+
+
 def sanitize_account_name(value):
     """Convert usernames into safe folder names."""
     cleaned = re.sub(r"[^A-Za-z0-9_.-]", "_", str(value or "")).strip("._")
@@ -89,7 +124,7 @@ def set_active_account(account):
     USERNAME = str(account.get("username") or os.getenv("GST_USERNAME") or "")
     PASSWORD = str(account.get("password") or os.getenv("GST_PASSWORD") or "")
     safe_name = sanitize_account_name(USERNAME)
-    output_root = os.path.join(BASE_DIR, "downloads", safe_name)
+    output_root = os.path.join(PDF_ROOT, safe_name)
     OUTPUT_CSV = os.path.join(output_root, f"gst_notices_orders_{safe_name}.csv")
     DATE_OUTPUT_CSV = os.path.join(
         output_root, f"gst_notices_orders_dates_{safe_name}.csv"
@@ -123,7 +158,7 @@ else:
     PASSWORD = os.getenv("GST_PASSWORD")
     output_root = os.path.join(
         BASE_DIR,
-        "downloads",
+        PDF_ROOT,
         sanitize_account_name(USERNAME or "default_account"),
     )
     OUTPUT_CSV = os.path.join(output_root, "gst_notices_orders.csv")
@@ -244,8 +279,6 @@ def collect_extra_banner_columns(rows):
                 seen.add(key)
                 ordered.append(key)
     return ordered
-
-PDF_ROOT = "downloads"
 
 if not USERNAME or not PASSWORD:
     sys.exit("ERROR: GST_USERNAME / GST_PASSWORD not found in .env")
@@ -454,28 +487,40 @@ def go_to_notices_and_orders(page):
 
 
 def set_page_size_100(page, required=False):
-    """Select 100 rows per page."""
-    for attempt in range(4):
+    """Best-effort select 100 rows per page and report whether it was verified."""
+    for attempt in range(2):
+        if has_visible_no_records(page):
+            return True
         try:
             dismiss_popups(page, max_attempts=2)
-            page.locator(".dimmer-holder").wait_for(state="hidden", timeout=3000)
+            page.locator(".dimmer-holder").wait_for(state="hidden", timeout=1500)
         except Exception:
             pass
 
         try:
             size_button = page.get_by_text("100", exact=True).last
-            size_button.wait_for(state="visible", timeout=5000)
-            size_button.click(timeout=5000, force=True)
-            page.wait_for_timeout(1500)
+            size_button.wait_for(state="visible", timeout=2000)
+            size_button.click(timeout=3000, force=True)
+            page.wait_for_timeout(1000)
             table = find_main_table(page)
-            if table.count() > 0 and table.locator("tbody tr").count() > 10:
-                return True
             summary = page.locator("body").inner_text()
-            if re.search(r"Showing\s+1\s+to\s+100\s+of\s+\d+", summary, re.IGNORECASE):
+            range_match = re.search(
+                r"Showing\s+(\d+)\s+to\s+(\d+)\s+of\s+(\d+)",
+                summary,
+                re.IGNORECASE,
+            )
+            if has_visible_no_records(page):
                 return True
+            if range_match:
+                start, end, total = map(int, range_match.groups())
+                if start == 1 and (end == 100 or end == total):
+                    return True
+            if table.count() > 0 and table.locator("tbody tr").count() == 100:
+                return True
+            return False
         except Exception:
-            pass
-        page.wait_for_timeout(1000)
+            if attempt == 0:
+                page.wait_for_timeout(300)
 
     message = "Could not select page size 100."
     if required:
@@ -537,6 +582,63 @@ def notice_identity_text(row):
     return f"{notice_id} | {notice_type}" if notice_type else notice_id
 
 
+def select_unseen_notice_rows(
+    rows,
+    known_notice_ids,
+    known_notice_identities=None,
+    missing_notice_identities=(),
+):
+    """Keep new IDs and known case rows whose output folder is missing."""
+    known_ids = {str(notice_id).strip() for notice_id in known_notice_ids}
+    known_identities = (
+        {
+            (str(notice_id).strip(), str(notice_type).strip())
+            for notice_id, notice_type in known_notice_identities
+        }
+        if known_notice_identities is not None
+        else None
+    )
+    missing_identities = {
+        (str(notice_id).strip(), str(notice_type).strip())
+        for notice_id, notice_type in missing_notice_identities
+    }
+    return [
+        row
+        for row in rows
+        if row.get("Notice_Demand_Order_Id", "").strip()
+        and (
+            row.get("Notice_Demand_Order_Id", "").strip() not in known_ids
+            or (
+                known_identities is not None
+                and notice_identity(row) not in known_identities
+            )
+            or notice_identity(row) in missing_identities
+        )
+    ]
+
+
+def merge_extracted_notice_rows(existing_rows, new_rows):
+    """Merge new source rows into existing summary rows without duplicates."""
+    merged_rows = [dict(row) for row in existing_rows]
+    row_indexes = {}
+    identity_indexes = {}
+    for index, row in enumerate(merged_rows):
+        identity_indexes.setdefault(notice_identity(row), index)
+
+    for row in new_rows:
+        identity = notice_identity(row)
+        output_index = identity_indexes.get(identity)
+        if output_index is None:
+            output_index = len(merged_rows)
+            identity_indexes[identity] = output_index
+            merged_rows.append(dict(row))
+        else:
+            merged_rows[output_index].update(row)
+        row_indexes[id(row)] = output_index
+
+    return merged_rows, row_indexes
+
+
 def find_main_row(page, row):
     """Resolve a collected record by its ID/type and visible row signature."""
     table = find_main_table(page)
@@ -579,7 +681,15 @@ def find_main_row(page, row):
 def scrape_current_page_rows(page, page_number):
     """Scrape all rows from current page."""
     table = find_main_table(page)
+    if table.count() == 0:
+        if has_visible_no_records(page):
+            return []
+        raise RuntimeError("Notices list table was not found")
     index_map = get_header_index_map(table, MAIN_TABLE_HEADERS)
+    if "Notice/Demand Order Id" not in index_map:
+        if has_visible_no_records(page):
+            return []
+        raise RuntimeError("Notices list is missing the notice ID column")
     body_rows = table.locator("tbody tr")
     n = body_rows.count()
 
@@ -600,22 +710,80 @@ def scrape_current_page_rows(page, page_number):
             "page_number": page_number,
             "row_index": i,
         }
+        if not row["Notice_Demand_Order_Id"]:
+            if re.search(r"No Records Found", cells.all_inner_texts()[0] if cells.count() else "", re.IGNORECASE):
+                continue
+            raise RuntimeError(
+                f"Notice ID missing from row {i + 1} on page {page_number}"
+            )
         rows.append(row)
     return rows
 
 
-def collect_all_main_rows(page):
-    """Collect rows from all pagination pages."""
+def collect_all_main_rows(
+    page,
+    progress_callback=None,
+    *,
+    page_size_verified=True,
+):
+    """Collect and validate rows from every pagination page."""
     all_rows = []
     page_number = 1
+    seen_page_signatures = set()
     while True:
         page.wait_for_timeout(500)
         rows = scrape_current_page_rows(page, page_number)
+        if not rows and not has_visible_no_records(page):
+            raise RuntimeError(
+                f"Portal list page {page_number} has no readable rows or empty-state message"
+            )
+        signature = tuple(
+            (
+                row.get("Notice_Demand_Order_Id", ""),
+                row.get("Type", ""),
+                row.get("Description", ""),
+            )
+            for row in rows
+        )
+        if signature in seen_page_signatures:
+            raise RuntimeError(
+                f"Pagination did not advance at page {page_number}; "
+                "the portal list may be incomplete"
+            )
+        seen_page_signatures.add(signature)
         print(f"  Page {page_number}: {len(rows)} rows")
         all_rows.extend(rows)
+        emit_progress(
+            progress_callback,
+            phase="scanning",
+            pages_read=page_number,
+            notices_seen=len(all_rows),
+            message=f"Read portal list page {page_number}",
+        )
 
         next_btn = page.get_by_text("»", exact=True).last
         if next_btn.count() == 0 or not next_btn.is_visible():
+            body_text = page.locator("body").inner_text()
+            total_match = re.search(
+                r"Showing\s+\d+\s+to\s+\d+\s+of\s+(\d+)",
+                body_text,
+                re.IGNORECASE,
+            )
+            if total_match and int(total_match.group(1)) > len(all_rows):
+                raise RuntimeError(
+                    "Portal pagination controls are missing before all listed "
+                    "notices were collected"
+                )
+            if not page_size_verified and not total_match:
+                raise RuntimeError(
+                    "Page size could not be verified and portal pagination "
+                    "controls or a total count are missing"
+                )
+            if len(rows) >= 100 and not total_match:
+                raise RuntimeError(
+                    "A full page was read but pagination controls are missing; "
+                    "cannot verify the portal list is complete"
+                )
             break
 
         try:
@@ -626,6 +794,16 @@ def collect_all_main_rows(page):
         except Exception:
             disabled = False
         if disabled:
+            body_text = page.locator("body").inner_text()
+            total_match = re.search(
+                r"Showing\s+\d+\s+to\s+\d+\s+of\s+(\d+)",
+                body_text,
+                re.IGNORECASE,
+            )
+            if total_match and int(total_match.group(1)) > len(all_rows):
+                raise RuntimeError(
+                    "Portal pagination ended before all listed notices were collected"
+                )
             break
 
         next_btn.click(timeout=5000)
@@ -638,6 +816,16 @@ def collect_all_main_rows(page):
             first_page.click(timeout=5000)
             page.wait_for_timeout(1000)
     return all_rows
+
+
+def emit_progress(progress_callback, **values):
+    """Send optional worker progress without letting UI failures stop scraping."""
+    if progress_callback is None:
+        return
+    try:
+        progress_callback(values)
+    except Exception as error:
+        print(f"(!) Could not update dashboard progress: {str(error)[:100]}")
 
 
 def return_to_notices_list(page, list_url=None):
@@ -731,7 +919,11 @@ def go_to_page_number(
     if expected_row_index is not None:
         table = find_main_table(page)
         if table.locator("tbody tr").count() <= expected_row_index:
-            set_page_size_100(page, required=True)
+            set_page_size_100(page, required=False)
+            if table.locator("tbody tr").count() <= expected_row_index:
+                raise RuntimeError(
+                    "Could not resolve the collected row after pagination changed"
+                )
             table.locator("tbody tr").nth(expected_row_index).wait_for(
                 state="attached", timeout=10000
             )
@@ -2207,7 +2399,12 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
 # Main
 # ---------------------------------------------------------------------------
 
-def run_single_account():
+def run_single_account(
+    known_notice_ids=None,
+    progress_callback=None,
+    known_notice_identities=None,
+    missing_notice_identities=(),
+):
     enriched_rows = []
     unresolved_notice_ids = []
 
@@ -2217,25 +2414,121 @@ def run_single_account():
         page = context.new_page()
 
         page.goto(LOGIN_URL)
+        emit_progress(
+            progress_callback,
+            phase="waiting_login",
+            message="Complete CAPTCHA and login in the opened GST browser.",
+        )
         wait_for_manual_login(page)
         page.wait_for_timeout(1500)
         dismiss_popups(page)
+        emit_progress(
+            progress_callback,
+            phase="navigating",
+            message="Login confirmed. Opening Notices and Orders.",
+        )
 
         print("Navigating to Notices & Orders list...")
         go_to_notices_and_orders(page)
-        set_page_size_100(page, required=True)
+        page_size_verified = set_page_size_100(page, required=False)
         notices_list_url = page.url
 
         print("Collecting rows from every page...")
-        main_rows = collect_all_main_rows(page)
-        print(f"Total rows collected: {len(main_rows)}")
-        enriched_rows = [dict(row) for row in main_rows]
-        write_summary_csv(enriched_rows)
+        portal_rows = collect_all_main_rows(
+            page,
+            progress_callback,
+            page_size_verified=page_size_verified,
+        )
+        portal_notice_ids = {
+            row["Notice_Demand_Order_Id"].strip()
+            for row in portal_rows
+            if row.get("Notice_Demand_Order_Id", "").strip()
+        }
+        if known_notice_ids is None:
+            main_rows = portal_rows
+            new_notice_ids = portal_notice_ids
+        else:
+            main_rows = select_unseen_notice_rows(
+                portal_rows,
+                known_notice_ids,
+                known_notice_identities=known_notice_identities,
+                missing_notice_identities=missing_notice_identities,
+            )
+            new_notice_ids = portal_notice_ids - {
+                str(notice_id).strip() for notice_id in known_notice_ids
+            }
+        missing_identity_set = set(missing_notice_identities)
+        retry_identities = {
+            notice_identity(row)
+            for row in main_rows
+            if notice_identity(row) in missing_identity_set
+        }
+        print(f"Total rows collected: {len(portal_rows)}")
+        emit_progress(
+            progress_callback,
+            phase="comparison_complete",
+            total_ids=len(portal_notice_ids),
+            new_ids=len(new_notice_ids),
+            retry_cases=len(retry_identities),
+            total_cases=len(main_rows),
+            message=(
+                f"Portal list complete: {len(portal_notice_ids)} IDs found; "
+                f"{len(new_notice_ids)} are new; "
+                f"{len(retry_identities)} known folders are missing."
+            ),
+        )
+
+        if known_notice_ids is not None and not main_rows:
+            print("No new Notice/Demand Order IDs found for this account.")
+            browser.close()
+            emit_progress(
+                progress_callback,
+                phase="complete",
+                processed=0,
+                failed=0,
+                message="No new Notice/Demand Order IDs found.",
+            )
+            return {
+                "total_ids": len(portal_notice_ids),
+                "new_ids": 0,
+                "retry_cases": 0,
+                "processed_cases": 0,
+                "failed_cases": 0,
+                "failed_notice_ids": [],
+            }
+
+        existing_rows = []
+        if known_notice_ids is not None:
+            if os.path.isfile(OUTPUT_CSV):
+                try:
+                    with open(
+                        OUTPUT_CSV,
+                        newline="",
+                        encoding="utf-8-sig",
+                    ) as source:
+                        enriched_rows = list(csv.DictReader(source))
+                except (OSError, csv.Error, UnicodeError) as error:
+                    raise RuntimeError(
+                        f"Could not preserve the existing summary CSV: {error}"
+                    ) from error
+        enriched_rows, row_output_indices = merge_extracted_notice_rows(
+            existing_rows, main_rows
+        )
+        write_summary_csv(enriched_rows, path=OUTPUT_CSV)
         print(f"Main table checkpoint saved to {OUTPUT_CSV}")
-        write_date_details_csv(enriched_rows)
+        write_date_details_csv(enriched_rows, path=DATE_OUTPUT_CSV)
         print(f"Date details checkpoint saved to {DATE_OUTPUT_CSV}")
 
         for index, row in enumerate(main_rows, start=1):
+            emit_progress(
+                progress_callback,
+                phase="processing",
+                processed=index - 1,
+                total_cases=len(main_rows),
+                current_notice_id=row["Notice_Demand_Order_Id"],
+                failed=len(unresolved_notice_ids),
+                message=f"Processing new case {index} of {len(main_rows)}",
+            )
             print(
                 f"[{index}/{len(main_rows)}] Opening "
                 f"{notice_identity_text(row)} "
@@ -2537,13 +2830,14 @@ def run_single_account():
                 if detail.get("PDF_Downloaded") == "Yes":
                     pdf_count = len(detail.get("PDF_Files", "").split(" | ")) if detail.get("PDF_Files") else 0
                     print(f"  ✓ Case complete: {pdf_count} PDF(s) downloaded, marked in CSV as PDF_Downloaded=Yes")
-                enriched_rows[index - 1] = {
-                    **enriched_rows[index - 1],
+                output_index = row_output_indices[id(row)]
+                enriched_rows[output_index] = {
+                    **enriched_rows[output_index],
                     **row,
                     **detail,
                 }
-                write_summary_csv(enriched_rows)
-                write_date_details_csv(enriched_rows)
+                write_summary_csv(enriched_rows, path=OUTPUT_CSV)
+                write_date_details_csv(enriched_rows, path=DATE_OUTPUT_CSV)
                 if opened_detail:
                     try:
                         return_to_notices_list(page, notices_list_url)
@@ -2552,10 +2846,19 @@ def run_single_account():
                             f"  (!) Could not return to notices list after "
                             f"{notice_identity_text(row)}: {return_error}"
                         )
+                emit_progress(
+                    progress_callback,
+                    phase="processing",
+                    processed=index,
+                    total_cases=len(main_rows),
+                    current_notice_id=row["Notice_Demand_Order_Id"],
+                    failed=len(unresolved_notice_ids),
+                    message=f"Finished case {index} of {len(main_rows)}",
+                )
         browser.close()
 
-    write_summary_csv(enriched_rows)
-    write_date_details_csv(enriched_rows)
+    write_summary_csv(enriched_rows, path=OUTPUT_CSV)
+    write_date_details_csv(enriched_rows, path=DATE_OUTPUT_CSV)
 
     if unresolved_notice_ids:
         with open("needs_manual_review.txt", "w", encoding="utf-8") as f:
@@ -2577,6 +2880,25 @@ def run_single_account():
     print(f"Date details saved to {DATE_OUTPUT_CSV}")
     print(f"Cases with PDF downloads: {pdf_downloaded_count}/{len(enriched_rows)}")
     print(f"{'='*60}")
+    emit_progress(
+        progress_callback,
+        phase="complete",
+        processed=len(main_rows),
+        total_cases=len(main_rows),
+        failed=len(unresolved_notice_ids),
+        message="Portal check and new-case extraction finished.",
+    )
+    return {
+        "total_ids": len(portal_notice_ids),
+        "new_ids": len(new_notice_ids),
+        "retry_cases": len(retry_identities),
+        "processed_cases": len(main_rows),
+        "failed_cases": len(unresolved_notice_ids),
+        "failed_notice_ids": [
+            f"{notice_id} | {notice_type}"
+            for notice_id, notice_type in unresolved_notice_ids
+        ],
+    }
 
 
 def main():

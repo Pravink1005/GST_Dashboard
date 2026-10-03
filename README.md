@@ -16,6 +16,30 @@ Turn the current Python and Playwright scraper into a local web application that
 
 Run the application on the Windows computer where the scraper and downloads are stored. Open its dashboard in a browser using a local address. This provides a website-like interface without initially hosting GST credentials or documents online.
 
+## Current Implementation
+
+The local dashboard is implemented in `gst_dashboard.py` and `dashboard.html`. The background portal runner is in `gst_portal_worker.py`; portal navigation and case extraction reuse `main.py`.
+
+- **Sync local files** indexes existing summary CSVs and PDFs. Its first sync records the current CSV IDs as a baseline; it is not a GST portal check.
+- **Check portal** opens a visible Playwright browser for the selected configured account. Complete the CAPTCHA and login in that browser when prompted.
+- After login, the scraper reads and validates all portal list pages before comparing IDs. Missing columns, repeated pages, incomplete portal totals, or other scan errors produce a failed job, never a no-new-IDs result.
+- Only unseen `Notice_Demand_Order_Id` values are opened for case extraction. Existing summary rows are preserved. If the full portal list has no unseen IDs, the dashboard reports that no new IDs were found.
+- A known case row whose matching account/type/notice folder is missing is retried and merged into its existing summary row instead of being skipped or duplicated.
+- The dashboard displays scan pages, new ID totals, case progress, and failures. Portal jobs interrupted by a dashboard restart are marked interrupted.
+- PDFs stay in their existing account/type/case folders. The case register shows a **Download folder** action that downloads a ZIP of PDFs with their subfolders preserved. CSVs are not shown as downloadable documents.
+- The local database is stored at `Data/dashboard.sqlite3` inside the project and contains case, run, job, and file metadata, not PDF contents.
+- The dashboard and scraper use the existing `downloads/` or `downloads_1/` account root containing the summary CSV. Set `GST_DOWNLOADS_DIR` to override this location.
+
+To launch it from the project folder in PowerShell:
+
+```powershell
+python -m pip install -r requirements.txt
+python -m pip install fastapi uvicorn
+python gst_dashboard.py
+```
+
+Then open <http://127.0.0.1:8765>. Use **Sync local files** to establish or update the local archive baseline. Choose the account and select **Check portal** for a live portal check. The existing standalone scraper remains available with `python main.py`.
+
 ## Architecture
 
 ```mermaid

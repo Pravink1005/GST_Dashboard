@@ -1,10 +1,10 @@
 .env
 .venv/
 config/
-downloads_1/
+down/
 downloads/
 downloads_2/
-downloads_3/
+Data/
 __pycache__/
 *.csv
 *.png

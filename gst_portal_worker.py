@@ -1,0 +1,300 @@
+"""Background runner for account-scoped live GST portal checks."""
+
+from __future__ import annotations
+
+import threading
+import uuid
+from pathlib import Path
+from typing import Any
+
+from fastapi import HTTPException
+
+
+_job_lock = threading.Lock()
+_ACTIVE_STATUSES = {
+    "queued",
+    "waiting_login",
+    "navigating",
+    "scanning",
+    "processing",
+}
+
+
+def missing_case_folder_identities(scraper, known_notice_rows):
+    missing = set()
+    for row in known_notice_rows:
+        notice_id = row["notice_id"]
+        case_type = row["case_type"]
+        case_folder = Path(
+            scraper.account_type_root(
+                case_type,
+                scraper.notice_folder_name(notice_id, case_type),
+            )
+        )
+        if not case_folder.is_absolute():
+            case_folder = Path(scraper.BASE_DIR) / case_folder
+        if not case_folder.is_dir():
+            missing.add((notice_id, case_type))
+    return missing
+
+
+def _write_job(
+    job_id: str,
+    database_path=None,
+    **values: Any,
+) -> None:
+    import gst_dashboard
+
+    allowed = {
+        "status",
+        "phase",
+        "message",
+        "total_ids",
+        "new_ids",
+        "retry_cases",
+        "processed_cases",
+        "total_cases",
+        "failed_cases",
+        "pages_read",
+        "notices_seen",
+        "current_notice_id",
+        "finished_at",
+    }
+    updates = {key: value for key, value in values.items() if key in allowed}
+    updates["updated_at"] = gst_dashboard.utc_now()
+    if not updates:
+        return
+    assignments = ", ".join(f"{column} = ?" for column in updates)
+    with gst_dashboard.connect_database(database_path or gst_dashboard.DATABASE_PATH) as connection:
+        connection.execute(
+            f"UPDATE portal_jobs SET {assignments} WHERE job_id = ?",
+            [*updates.values(), job_id],
+        )
+
+
+def _report_progress(
+    job_id: str,
+    event: dict[str, Any],
+    database_path=None,
+) -> None:
+    phase = str(event.get("phase") or "running")
+    status = phase if phase in _ACTIVE_STATUSES else "processing"
+    values = {key: value for key, value in event.items() if key != "phase"}
+    for source, target in (
+        ("processed", "processed_cases"),
+        ("failed", "failed_cases"),
+    ):
+        if source in values:
+            values[target] = values.pop(source)
+    _write_job(
+        job_id,
+        database_path=database_path,
+        status=status,
+        phase=phase,
+        **values,
+    )
+
+
+def _finish_job(
+    job_id: str,
+    status: str,
+    message: str,
+    *,
+    result: dict[str, Any] | None = None,
+    database_path=None,
+) -> None:
+    import gst_dashboard
+
+    values = {
+        "status": status,
+        "phase": "complete" if status != "failed" else "failed",
+        "message": message,
+        "finished_at": gst_dashboard.utc_now(),
+    }
+    if result is not None:
+        values.update({
+            "total_ids": int(result.get("total_ids", 0)),
+            "new_ids": int(result.get("new_ids", 0)),
+            "retry_cases": int(result.get("retry_cases", 0)),
+            "processed_cases": int(result.get("processed_cases", 0)),
+            "total_cases": int(result.get("processed_cases", 0)),
+            "failed_cases": int(result.get("failed_cases", 0)),
+        })
+    values["current_notice_id"] = ""
+    _write_job(job_id, database_path=database_path, **values)
+
+
+def _run_portal_job(job_id: str, account_id: str) -> None:
+    try:
+        import main as scraper
+        import gst_dashboard
+
+        accounts = scraper.resolve_accounts()
+        account = next(
+            (
+                configured
+                for configured in accounts
+                if scraper.sanitize_account_name(
+                    configured.get("username") or ""
+                )
+                == account_id
+            ),
+            None,
+        )
+        if account is None:
+            raise RuntimeError(
+                f"Account '{account_id}' is not present in config/accounts.json or environment settings."
+            )
+
+        _write_job(
+            job_id,
+            status="scanning",
+            phase="preparing",
+            message="Preparing known IDs from saved exports.",
+        )
+        local_sync = gst_dashboard.sync_local_exports()
+        if local_sync["status"] == "incomplete":
+            selected_account_errors = [
+                error
+                for error in local_sync.get("errors", [])
+                if error.startswith(f"{account_id}:")
+                or error.startswith(f"{account_id} files:")
+            ]
+            if selected_account_errors:
+                raise RuntimeError(
+                    "Could not safely load this account's existing IDs: "
+                    + "; ".join(selected_account_errors)
+                )
+
+        scraper.set_active_account(account)
+        with gst_dashboard.connect_database() as connection:
+            known_notice_rows = connection.execute(
+                """SELECT DISTINCT notice_id, case_type FROM notices
+                   WHERE account_id = ?""",
+                (account_id,),
+            ).fetchall()
+        known_notice_ids = {row["notice_id"] for row in known_notice_rows}
+        known_notice_identities = {
+            (row["notice_id"], row["case_type"])
+            for row in known_notice_rows
+        }
+        missing_notice_identities = missing_case_folder_identities(
+            scraper,
+            known_notice_rows,
+        )
+
+        if missing_notice_identities:
+            _write_job(
+                job_id,
+                status="scanning",
+                phase="preparing",
+                message=(
+                    f"Found {len(missing_notice_identities)} known case folder(s) "
+                    "missing on disk; they will be re-extracted if still on the portal."
+                ),
+            )
+
+        result = scraper.run_single_account(
+            known_notice_ids=known_notice_ids,
+            progress_callback=lambda event: _report_progress(job_id, event),
+            known_notice_identities=known_notice_identities,
+            missing_notice_identities=missing_notice_identities,
+        )
+
+        sync_result = gst_dashboard.sync_local_exports()
+        if sync_result["status"] == "incomplete":
+            selected_account_errors = [
+                error
+                for error in sync_result.get("errors", [])
+                if error.startswith(f"{account_id}:")
+                or error.startswith(f"{account_id} files:")
+            ]
+            if selected_account_errors:
+                raise RuntimeError(
+                    "Extraction finished, but local results could not be indexed: "
+                    + "; ".join(selected_account_errors)
+                )
+
+        new_ids = int(result.get("new_ids", 0))
+        retry_cases = int(result.get("retry_cases", 0))
+        failed_cases = int(result.get("failed_cases", 0))
+        if failed_cases:
+            status = "completed_with_errors"
+            message = (
+                f"Processed {new_ids} new ID(s); {failed_cases} case(s) need review."
+            )
+            if retry_cases:
+                message += f" Re-extracted {retry_cases} case(s) with missing folders."
+            failed_ids = result.get("failed_notice_ids", [])
+            if failed_ids:
+                message += " Manual review: " + "; ".join(failed_ids)[:1200]
+            failed_ids = result.get("failed_notice_ids", [])
+            if failed_ids:
+                message += " Manual review: " + "; ".join(failed_ids)[:1200]
+        elif new_ids == 0 and retry_cases == 0:
+            status = "no_new_ids"
+            message = (
+                "Portal list was read completely. No new Notice/Demand Order IDs found."
+            )
+        else:
+            status = "completed"
+            message = f"Processed {new_ids} new Notice/Demand Order ID(s)."
+            if retry_cases:
+                message += f" Re-extracted {retry_cases} case(s) with missing folders."
+        _finish_job(job_id, status, message, result=result)
+    except SystemExit as error:
+        message = str(error) or "The scraper exited before completing the portal check."
+        _finish_job(job_id, "failed", message)
+    except Exception as error:
+        _finish_job(job_id, "failed", f"Portal check failed: {error}")
+    finally:
+        _job_lock.release()
+
+
+def start_portal_job(account_id: str) -> dict[str, str]:
+    import main as scraper
+    import gst_dashboard
+
+    if not _job_lock.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="A portal check is already running.")
+
+    try:
+        accounts = scraper.resolve_accounts()
+        known_account = any(
+            scraper.sanitize_account_name(configured.get("username") or "")
+            == account_id
+            for configured in accounts
+        )
+        if not known_account:
+            raise HTTPException(
+                status_code=404,
+                detail="Select an account configured for the scraper first.",
+            )
+
+        job_id = str(uuid.uuid4())
+        now = gst_dashboard.utc_now()
+        with gst_dashboard.connect_database() as connection:
+            connection.execute(
+                """INSERT INTO portal_jobs(
+                    job_id, account_id, status, phase, message, started_at, updated_at
+                ) VALUES (?, ?, 'queued', 'queued', ?, ?, ?)""",
+                (
+                    job_id,
+                    account_id,
+                    "Portal worker is starting.",
+                    now,
+                    now,
+                ),
+            )
+
+        thread = threading.Thread(
+            target=_run_portal_job,
+            args=(job_id, account_id),
+            name=f"gst-portal-{account_id}",
+            daemon=True,
+        )
+        thread.start()
+        return {"job_id": job_id, "status": "queued", "account_id": account_id}
+    except Exception:
+        _job_lock.release()
+        raise
