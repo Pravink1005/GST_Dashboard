@@ -38,12 +38,90 @@ from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
 
 load_dotenv()
 
-USERNAME = os.getenv("GST_USERNAME")
-PASSWORD = os.getenv("GST_PASSWORD")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+ACCOUNT_CONFIG_PATH = os.path.join(BASE_DIR, "config", "accounts.json")
+
+
+def sanitize_account_name(value):
+    """Convert usernames into safe folder names."""
+    cleaned = re.sub(r"[^A-Za-z0-9_.-]", "_", str(value or "")).strip("._")
+    return cleaned or "default_account"
+
+
+def normalize_case_type_name(value):
+    """Convert GST type strings into a safe folder name."""
+    cleaned = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(value or "")).strip("._")
+    return cleaned or "Other_Type"
+
+
+def load_account_config():
+    """Return configured accounts from config/accounts.json when available."""
+    if not os.path.exists(ACCOUNT_CONFIG_PATH):
+        return []
+    try:
+        with open(ACCOUNT_CONFIG_PATH, "r", encoding="utf-8") as source:
+            payload = json.load(source)
+        accounts = payload.get("accounts", [])
+        if isinstance(accounts, list):
+            return accounts
+    except Exception:
+        pass
+    return []
+
+
+def resolve_accounts():
+    """Resolve the active account list, falling back to the .env values."""
+    config_accounts = load_account_config()
+    if config_accounts:
+        return config_accounts
+
+    username = os.getenv("GST_USERNAME")
+    password = os.getenv("GST_PASSWORD")
+    if username and password:
+        return [{"username": username, "password": password}]
+    return []
+
+
+def set_active_account(account):
+    """Apply the selected account details to the runtime globals."""
+    global USERNAME, PASSWORD, OUTPUT_CSV, DATE_OUTPUT_CSV
+    account = account or {}
+    USERNAME = str(account.get("username") or os.getenv("GST_USERNAME") or "")
+    PASSWORD = str(account.get("password") or os.getenv("GST_PASSWORD") or "")
+    safe_name = sanitize_account_name(USERNAME)
+    OUTPUT_CSV = f"gst_notices_orders_{safe_name}.csv"
+    DATE_OUTPUT_CSV = f"gst_notices_orders_dates_{safe_name}.csv"
+
+
+def account_download_root(*path_parts):
+    """Return the account-scoped download path; e.g. downloads/SRS_Imp17/..."""
+    account_name = sanitize_account_name(USERNAME or os.getenv("GST_USERNAME") or "default_account")
+    root = os.path.join(PDF_ROOT, account_name)
+    if not path_parts:
+        return root
+    return os.path.join(root, *path_parts)
+
+
+def account_type_root(case_type="", *path_parts):
+    """Return the account + GST type scoped download path; e.g. downloads/SRS_Imp17/Audit/..."""
+    account_name = sanitize_account_name(USERNAME or os.getenv("GST_USERNAME") or "default_account")
+    type_name = normalize_case_type_name(case_type)
+    root = os.path.join(PDF_ROOT, account_name, type_name)
+    if not path_parts:
+        return root
+    return os.path.join(root, *path_parts)
+
+
+ACCOUNTS = resolve_accounts()
+if ACCOUNTS:
+    set_active_account(ACCOUNTS[0])
+else:
+    USERNAME = os.getenv("GST_USERNAME")
+    PASSWORD = os.getenv("GST_PASSWORD")
+    OUTPUT_CSV = "gst_notices_orders.csv"
+    DATE_OUTPUT_CSV = "gst_notices_orders_dates.csv"
 
 LOGIN_URL = "https://services.gst.gov.in/services/login"
-OUTPUT_CSV = "gst_notices_orders.csv"
-DATE_OUTPUT_CSV = "gst_notices_orders_dates.csv"
 
 MAIN_TABLE_HEADERS = [
     "Notice/Demand Order Id",
@@ -920,8 +998,10 @@ def write_date_details_csv(rows, path=DATE_OUTPUT_CSV):
             row.get("Notice_Demand_Order_Id", ""),
             row.get("Type", ""),
         )
-        tab_data_folder = os.path.join(
-            PDF_ROOT, notice_folder, "tab_data"
+        tab_data_folder = account_type_root(
+            row.get("Type", ""),
+            notice_folder,
+            "tab_data",
         )
         if os.path.isdir(tab_data_folder):
             for filename in sorted(os.listdir(tab_data_folder)):
@@ -1011,10 +1091,10 @@ def extract_table_data(table):
     return unique_headers, rows
 
 
-def save_tab_csv(reference_number, tab_name, headers, rows):
+def save_tab_csv(reference_number, tab_name, headers, rows, case_type=""):
     """Save one populated tab table and return its relative path."""
-    folder = os.path.join(
-        PDF_ROOT,
+    folder = account_type_root(
+        case_type,
         re.sub(r"[^A-Za-z0-9_.-]", "_", reference_number),
         "tab_data",
     )
@@ -1506,10 +1586,10 @@ def click_and_capture(page, candidate, context, folder, base_filename):
         page.remove_listener("response", capture_response)
 
 
-def download_tab_pdfs(page, reference_number, tab_name, context):
+def download_tab_pdfs(page, reference_number, tab_name, context, case_type=""):
     """
     Download all PDFs from the current tab.
-    Creates: downloads/[Reference_Number]/[TAB_NAME]/
+    Creates: downloads/[ACCOUNT]/[TYPE]/[Reference_Number]/[TAB_NAME]/
     Prevents duplicate downloads with better deduplication.
     """
     saved = []
@@ -1549,10 +1629,10 @@ def download_tab_pdfs(page, reference_number, tab_name, context):
             break
         row = body_rows.nth(i)
         # Create folder
-        folder = os.path.join(
-            PDF_ROOT,
+        folder = account_type_root(
+            case_type,
             re.sub(r"[^A-Za-z0-9_.-]", "_", reference_number),
-            tab_name
+            tab_name,
         )
         
         if attachment_index is not None:
@@ -1740,8 +1820,8 @@ def download_support_documents(page, row, notice_id, context, notice_type=""):
     saved = []
     not_found_count = 0
     folder_identity = notice_folder_name(notice_id, notice_type)
-    folder = os.path.join(
-        PDF_ROOT,
+    folder = account_type_root(
+        notice_type,
         re.sub(r"[^A-Za-z0-9_.-]", "_", folder_identity),
         "SUPPORT_DOCS",
     )
@@ -1796,8 +1876,8 @@ def download_view_documents(page, row, notice_id, notice_type, context):
     saved = []
     not_found_count = 0
     folder_identity = notice_folder_name(notice_id, notice_type)
-    folder = os.path.join(
-        PDF_ROOT,
+    folder = account_type_root(
+        notice_type,
         re.sub(r"[^A-Za-z0-9_.-]", "_", folder_identity),
         "VIEW_DOCUMENTS",
     )
@@ -1869,7 +1949,7 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
     tab_extraction_times = resume_state["tab_extraction_times"]
     not_found_count = resume_state["not_found_count"]
     reference_number = notice_folder_name(notice_id, notice_type)
-    print(f"  Case folder: {os.path.join(PDF_ROOT, reference_number)}")
+    print(f"  Case folder: {account_type_root(notice_type, reference_number)}")
 
     wait_for_case_folder(page, notice_id)
     
@@ -1965,7 +2045,7 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
                     continue
                 if rows_data:
                     tab_csv_file = save_tab_csv(
-                        reference_number, tab, headers, rows_data
+                        reference_number, tab, headers, rows_data, case_type=notice_type
                     )
                     if tab_csv_file not in tab_csv_files:
                         tab_csv_files.append(tab_csv_file)
@@ -1982,7 +2062,7 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
             
             # Download PDFs from this tab
             tab_pdfs, tab_not_found_count = download_tab_pdfs(
-                page, reference_number, tab, context
+                page, reference_number, tab, context, case_type=notice_type
             )
             pdf_files.extend(tab_pdfs)
             not_found_count += tab_not_found_count
@@ -2021,7 +2101,7 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
 # Main
 # ---------------------------------------------------------------------------
 
-def main():
+def run_single_account():
     enriched_rows = []
     unresolved_notice_ids = []
 
@@ -2214,9 +2294,6 @@ def main():
                             )
                             return_to_notices_list(page, notices_list_url)
                             raise RuntimeError("DIRECT_PDF_FALLBACK")
-                        # A generic View control may have opened the case page
-                        # without yielding a download. Restore the list before
-                        # trying the row's other document controls.
                         try:
                             return_to_notices_list(page, notices_list_url)
                             retry_row = find_main_row(page, row)
@@ -2257,7 +2334,6 @@ def main():
                     raise RuntimeError("DIRECT_PDF_FALLBACK")
                 page.wait_for_timeout(1000)
                 print("  Step 1/3: Extracting yellow case banner...")
-                # Capture the yellow banner before tab clicks can rerender it.
                 detail.update(parse_banner(page))
                 print(
                     f"  Yellow banner: Case_ID={detail.get('Case_ID') or 'not found'}"
@@ -2342,7 +2418,6 @@ def main():
                             unresolved_notice_ids.append(notice_identity(row))
                         detail["Needs_Manual_Review"] = "Yes"
             finally:
-                # Summary for this case
                 detail["Notice_Extraction_Time_Seconds"] = (
                     f"{time.perf_counter() - notice_started:.2f}"
                 )
@@ -2390,13 +2465,22 @@ def main():
             "— see needs_manual_review.txt"
         )
 
-    # Summary
     pdf_downloaded_count = sum(1 for row in enriched_rows if row.get("PDF_Downloaded") == "Yes")
     print(f"\n{'='*60}")
     print(f"Done. Wrote {len(enriched_rows)} enriched rows to {OUTPUT_CSV}")
     print(f"Date details saved to {DATE_OUTPUT_CSV}")
     print(f"Cases with PDF downloads: {pdf_downloaded_count}/{len(enriched_rows)}")
     print(f"{'='*60}")
+
+
+def main():
+    if not ACCOUNTS:
+        sys.exit("ERROR: No GST accounts configured. Add entries in config/accounts.json or set GST_USERNAME / GST_PASSWORD in .env")
+
+    for account in ACCOUNTS:
+        set_active_account(account)
+        print(f"\n=== Processing account: {USERNAME} ===")
+        run_single_account()
 
 
 if __name__ == "__main__":

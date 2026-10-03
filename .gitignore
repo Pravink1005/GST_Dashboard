@@ -1,5 +1,6 @@
 .env
 .venv/
+config/
 downloads_1/
 downloads/
 downloads_2/
