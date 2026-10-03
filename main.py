@@ -89,8 +89,11 @@ def set_active_account(account):
     USERNAME = str(account.get("username") or os.getenv("GST_USERNAME") or "")
     PASSWORD = str(account.get("password") or os.getenv("GST_PASSWORD") or "")
     safe_name = sanitize_account_name(USERNAME)
-    OUTPUT_CSV = f"gst_notices_orders_{safe_name}.csv"
-    DATE_OUTPUT_CSV = f"gst_notices_orders_dates_{safe_name}.csv"
+    output_root = os.path.join(BASE_DIR, "downloads", safe_name)
+    OUTPUT_CSV = os.path.join(output_root, f"gst_notices_orders_{safe_name}.csv")
+    DATE_OUTPUT_CSV = os.path.join(
+        output_root, f"gst_notices_orders_dates_{safe_name}.csv"
+    )
 
 
 def account_download_root(*path_parts):
@@ -118,8 +121,13 @@ if ACCOUNTS:
 else:
     USERNAME = os.getenv("GST_USERNAME")
     PASSWORD = os.getenv("GST_PASSWORD")
-    OUTPUT_CSV = "gst_notices_orders.csv"
-    DATE_OUTPUT_CSV = "gst_notices_orders_dates.csv"
+    output_root = os.path.join(
+        BASE_DIR,
+        "downloads",
+        sanitize_account_name(USERNAME or "default_account"),
+    )
+    OUTPUT_CSV = os.path.join(output_root, "gst_notices_orders.csv")
+    DATE_OUTPUT_CSV = os.path.join(output_root, "gst_notices_orders_dates.csv")
 
 LOGIN_URL = "https://services.gst.gov.in/services/login"
 
@@ -162,23 +170,33 @@ CSV_FIELDS = [
     "Tab_Extraction_Times",
 ]
 
-DATE_OUTPUT_EXCLUDED_FIELDS = {
-    "PDF_Downloaded",
-    "PDF_Files",
-    "Needs_Manual_Review",
-    "Docs_Not_Found_On_Portal",
-    "Tab_CSV_Files",
-    "Notice_Extraction_Time_Seconds",
-    "Tab_Extraction_Times",
-    "Banner_Details",
-    "Additional_Banner_Data",
-    "Additional_Banner_Case_ID",
-    "Additional_Banner_GSTIN_UIN_Temporary_ID",
-    "Additional_Banner_Date_Of_Application_Case_Creation",
-    "Additional_Banner_Tax_Periods_s",
-    "Additional_Banner_Status",
-    "Additional_Banner_GSTIN_UIN",
-}
+DATE_OUTPUT_COLUMNS = [
+    "Notice_Demand_Order_Id",
+    "Type",
+    "Date_of_Issuance",
+    "Due_Date",
+    "Case_ID",
+    "GSTIN",
+    "Date_of_Application",
+    "Tax_Periods",
+    "Status",
+    "Attachment_Filename_Timestamps",
+    "NOTICES_Issue_Date",
+    "NOTICES_Due_Date_to_Reply",
+    "ORDERS_Order_Date",
+    "REPLIES_Reply_Date_Ph",
+    "NOTICES_Notice_Issue_Date",
+    "NOTICES_Due_Date_To_Respond",
+    "REPLIES_Reply_Date",
+    "REPLIES_Original_Due_Date_To_Respond",
+    "REPORT_Report_Issue_Date",
+    "REPORT_Due_Date_for_Reply",
+    "ACK_INTIMATION_Date",
+    "ORDERS_Date_of_Order",
+    "NOTICES_Due_Date_to_Reply_PH",
+    "INTIMATIONS_Issue_Date",
+    "INTIMATIONS_Due_Date_to_Reply",
+]
 
 
 def normalize_csv_field_name(name):
@@ -235,6 +253,7 @@ if not USERNAME or not PASSWORD:
 
 def write_summary_csv(rows, path=OUTPUT_CSV):
     """Write the current summary checkpoint to CSV."""
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     flattened_columns = collect_extra_banner_columns(rows)
     fieldnames = CSV_FIELDS + flattened_columns
     prepared_rows = []
@@ -974,12 +993,8 @@ def attachment_filename_timestamps(value):
 
 def write_date_details_csv(rows, path=DATE_OUTPUT_CSV):
     """Write source rows with date fields collected from downloaded tab CSVs."""
-    flattened_columns = collect_extra_banner_columns(rows)
-    fieldnames = [
-        field for field in CSV_FIELDS + flattened_columns
-        if field not in DATE_OUTPUT_EXCLUDED_FIELDS
-    ]
-    date_fieldnames = ["Attachment_Filename_Timestamps"]
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    fieldnames = list(DATE_OUTPUT_COLUMNS)
     prepared_rows = []
 
     for row in rows:
@@ -988,10 +1003,8 @@ def write_date_details_csv(rows, path=DATE_OUTPUT_CSV):
             for field in fieldnames
         }
         for key, value in flatten_additional_banner_data(row).items():
-            if key not in DATE_OUTPUT_EXCLUDED_FIELDS:
+            if key in fieldnames:
                 prepared[key] = value
-                if key not in fieldnames:
-                    fieldnames.append(key)
 
         date_details = {}
         notice_folder = notice_folder_name(
@@ -1022,9 +1035,10 @@ def write_date_details_csv(rows, path=DATE_OUTPUT_CSV):
                                     f"{normalize_csv_field_name(tab_name)}_"
                                     f"{normalize_csv_field_name(header_text)}"
                                 )
-                                values = date_details.setdefault(output_header, [])
-                                if text not in values:
-                                    values.append(text)
+                                if output_header in fieldnames:
+                                    values = date_details.setdefault(output_header, [])
+                                    if text not in values:
+                                        values.append(text)
                             if any(
                                 marker in header_text.lower()
                                 for marker in ("attachment", "document", "file")
@@ -1038,13 +1052,8 @@ def write_date_details_csv(rows, path=DATE_OUTPUT_CSV):
 
         for header, values in date_details.items():
             prepared[header] = " | ".join(values)
-            if header not in date_fieldnames:
-                date_fieldnames.append(header)
         prepared_rows.append(prepared)
 
-    fieldnames.extend(
-        field for field in date_fieldnames if field not in fieldnames
-    )
     with open(path, "w", newline="", encoding="utf-8-sig") as output:
         writer = csv.DictWriter(
             output, fieldnames=fieldnames, extrasaction="ignore"
@@ -1106,6 +1115,31 @@ def save_tab_csv(reference_number, tab_name, headers, rows, case_type=""):
         writer.writeheader()
         writer.writerows(rows)
     return os.path.relpath(path)
+
+
+def combine_tab_tables(tab_name, table_results):
+    """Combine tables into one row set while retaining each source table name."""
+    combined_headers = []
+    for headers, _ in table_results:
+        for header in headers:
+            if header not in combined_headers:
+                combined_headers.append(header)
+
+    source_header = "Table_Name"
+    suffix = 2
+    while source_header in combined_headers:
+        source_header = f"Table_Name_{suffix}"
+        suffix += 1
+
+    combined_rows = []
+    for table_index, (_, rows) in enumerate(table_results, start=1):
+        table_label = f"{tab_name}_{table_index}"
+        for row in rows:
+            combined_row = {source_header: table_label}
+            combined_row.update(row)
+            combined_rows.append(combined_row)
+
+    return [source_header] + combined_headers, combined_rows
 
 
 def get_available_tabs(page):
@@ -1394,14 +1428,28 @@ DOWNLOAD_CONTROL_SELECTOR = (
 )
 
 
-def find_document_table(page):
-    """Find the visible tab table containing document controls or data."""
+def score_table_for_extraction(row_count, control_count, attachment_index=None, header_count=0):
+    """Score any visible table so both PDF rows and plain summary tables are kept."""
+    score = 0
+    if attachment_index is not None:
+        score += 100000
+    if header_count > 0:
+        score += 250
+    if row_count > 0:
+        score += row_count * 100
+    score += control_count * 25
+    if attachment_index is None and row_count > 0 and header_count > 0:
+        score += 500
+    return score
+
+
+def find_data_tables(page):
+    """Return all visible case tables ranked from most relevant to least."""
     tables = page.locator("gst-case-management table")
     if tables.count() == 0:
         tables = page.locator("table")
-    best_table = None
-    best_score = -1
-    best_attachment_index = None
+
+    candidates = []
     for table_index in range(tables.count()):
         candidate_table = tables.nth(table_index)
         if not candidate_table.is_visible():
@@ -1424,11 +1472,38 @@ def find_document_table(page):
                 break
         row_count = candidate_table.locator("tbody tr").count()
         control_count = candidate_table.locator(DOWNLOAD_CONTROL_SELECTOR).count()
-        score = (100000 if attachment_index is not None else 0) + row_count * 100 + control_count
+        score = score_table_for_extraction(
+            row_count=row_count,
+            control_count=control_count,
+            attachment_index=attachment_index,
+            header_count=headers.count(),
+        )
+        if score <= 0 and row_count == 0 and headers.count() == 0:
+            continue
+        candidates.append(
+            {
+                "table": candidate_table,
+                "attachment_index": attachment_index,
+                "score": score,
+                "row_count": row_count,
+            }
+        )
+
+    candidates.sort(key=lambda item: item["score"], reverse=True)
+    return candidates
+
+
+def find_document_table(page):
+    """Find the visible tab table containing document controls or data."""
+    best_table = None
+    best_attachment_index = None
+    best_score = -1
+    for candidate in find_data_tables(page):
+        score = candidate["score"]
         if score > best_score:
-            best_table = candidate_table
+            best_table = candidate["table"]
+            best_attachment_index = candidate["attachment_index"]
             best_score = score
-            best_attachment_index = attachment_index
     return best_table, best_attachment_index
 
 
@@ -2034,21 +2109,40 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
             # Inspect the selected tab's table before checking any empty-state
             # message. Other tab panels can leave their own "No Records Found"
             # text in the DOM and must not hide a real table on this tab.
-            table, _ = find_document_table(page)
-            if table is not None:
-                headers, rows_data = extract_table_data(table)
-                tabs_data[tab] = rows_data
-                print(f"    [{tab}] Table rows detected: {len(rows_data)}")
-                if not rows_data and has_visible_no_records(page, tab):
-                    print(f"    ⊘ No records in '{tab}' tab")
-                    completed_tabs.add(tab_key)
-                    continue
-                if rows_data:
-                    tab_csv_file = save_tab_csv(
-                        reference_number, tab, headers, rows_data, case_type=notice_type
+            all_tables = find_data_tables(page)
+            if all_tables:
+                table_results = []
+                for index, candidate in enumerate(all_tables, start=1):
+                    table = candidate["table"]
+                    headers, rows_data = extract_table_data(table)
+                    if not rows_data:
+                        continue
+                    table_results.append((headers, rows_data))
+                    print(f"    [{tab}] Table {index} rows detected: {len(rows_data)}")
+
+                if not table_results:
+                    tabs_data[tab] = []
+                    if has_visible_no_records(page, tab):
+                        print(f"    ⊘ No records in '{tab}' tab")
+                        completed_tabs.add(tab_key)
+                        continue
+                    failed_tabs[tab_key] = tab
+                    raise RuntimeError(
+                        f"No table or empty-state detected for tab '{tab}'"
                     )
-                    if tab_csv_file not in tab_csv_files:
-                        tab_csv_files.append(tab_csv_file)
+
+                merged_headers, merged_rows = combine_tab_tables(tab, table_results)
+                tab_csv_file = save_tab_csv(
+                    reference_number,
+                    tab,
+                    merged_headers,
+                    merged_rows,
+                    case_type=notice_type,
+                )
+                if tab_csv_file not in tab_csv_files:
+                    tab_csv_files.append(tab_csv_file)
+                tabs_data[tab] = merged_rows
+                print(f"    [{tab}] Total extracted rows across tables: {len(merged_rows)}")
             else:
                 tabs_data[tab] = []
                 if has_visible_no_records(page, tab):
