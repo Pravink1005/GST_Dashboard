@@ -1075,6 +1075,15 @@ def extract_table_data(table):
         sanitize_csv_header(header_cells.nth(index).inner_text(), index)
         for index in range(header_cells.count())
     ]
+    body_rows = table.locator("tbody tr")
+    if not headers:
+        column_count = max(
+            (body_rows.nth(index).locator("td").count()
+             for index in range(body_rows.count())),
+            default=0,
+        )
+        headers = [f"Column_{index + 1}" for index in range(column_count)]
+
     unique_headers = []
     used_headers = set()
     for header in headers:
@@ -1087,7 +1096,6 @@ def extract_table_data(table):
         used_headers.add(candidate)
 
     rows = []
-    body_rows = table.locator("tbody tr")
     for row_index in range(body_rows.count()):
         cells = body_rows.nth(row_index).locator("td")
         rows.append({
@@ -2115,7 +2123,11 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
                 for index, candidate in enumerate(all_tables, start=1):
                     table = candidate["table"]
                     headers, rows_data = extract_table_data(table)
-                    if not rows_data:
+                    has_values = any(
+                        any(str(value or "").strip() for value in row.values())
+                        for row in rows_data
+                    )
+                    if not rows_data or not has_values:
                         continue
                     table_results.append((headers, rows_data))
                     print(f"    [{tab}] Table {index} rows detected: {len(rows_data)}")
