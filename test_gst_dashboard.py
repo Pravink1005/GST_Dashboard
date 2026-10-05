@@ -221,6 +221,109 @@ def test_archive_returns_all_unique_notice_id_type_pairs(tmp_path, monkeypatch):
     assert sorted(notice_types) == ["Appeal", "Audit"]
 
 
+def test_delete_case_and_category_preserves_other_archive_data(tmp_path):
+    downloads = tmp_path / "downloads"
+    account_root = downloads / "SRS_Imp17"
+    database_path = tmp_path / "state" / "dashboard.sqlite3"
+    summary_rows = [
+        {"Notice_Demand_Order_Id": "ID-1", "Type": "Appeal"},
+        {"Notice_Demand_Order_Id": "ID-2", "Type": "Appeal"},
+        {"Notice_Demand_Order_Id": "ID-3", "Type": "Audit"},
+    ]
+    summary_path = account_root / "gst_notices_orders_SRS_Imp17.csv"
+    dates_path = account_root / "gst_notices_orders_dates_SRS_Imp17.csv"
+    write_summary(summary_path, summary_rows)
+    write_summary(dates_path, summary_rows)
+
+    case_paths = {}
+    for notice_id, case_type in (
+        ("ID-1", "Appeal"),
+        ("ID-2", "Appeal"),
+        ("ID-3", "Audit"),
+    ):
+        case_folder = account_root / case_type / f"{notice_id}__{case_type}"
+        pdf_path = case_folder / "ORDERS" / f"{notice_id}.pdf"
+        pdf_path.parent.mkdir(parents=True)
+        pdf_path.write_bytes(b"%PDF-test")
+        case_paths[(notice_id, case_type)] = pdf_path
+
+    gst_dashboard.initialize_database(database_path)
+    with gst_dashboard.connect_database(database_path) as connection:
+        connection.execute(
+            "INSERT INTO accounts VALUES (?, ?, ?, ?)",
+            ("SRS_Imp17", "SRS_Imp17", "downloads/SRS_Imp17", "now"),
+        )
+        connection.executemany(
+            """INSERT INTO notices(
+                account_id, notice_id, case_type, first_seen_at, last_seen_at
+            ) VALUES (?, ?, ?, 'now', 'now')""",
+            [
+                ("SRS_Imp17", notice_id, case_type)
+                for notice_id, case_type in case_paths
+            ],
+        )
+        connection.executemany(
+            """INSERT INTO documents(
+                account_id, notice_id, case_type, file_path, filename,
+                document_type, indexed_at
+            ) VALUES (?, ?, ?, ?, ?, 'ORDERS', 'now')""",
+            [
+                (
+                    "SRS_Imp17",
+                    notice_id,
+                    case_type,
+                    path.relative_to(tmp_path).as_posix(),
+                    path.name,
+                )
+                for (notice_id, case_type), path in case_paths.items()
+            ],
+        )
+        connection.executemany(
+            """INSERT INTO submissions(
+                account_id, notice_id, case_type, status, created_at, updated_at
+            ) VALUES (?, ?, ?, 'Draft', 'now', 'now')""",
+            [
+                ("SRS_Imp17", notice_id, case_type)
+                for notice_id, case_type in case_paths
+            ],
+        )
+
+    deleted_case = gst_dashboard.delete_archive_scope(
+        "SRS_Imp17",
+        "Appeal",
+        "ID-1",
+        database_path=database_path,
+        downloads_dir=downloads,
+        base_dir=tmp_path,
+    )
+
+    assert deleted_case["deleted_records"] == 1
+    assert not case_paths[("ID-1", "Appeal")].exists()
+    assert case_paths[("ID-2", "Appeal")].exists()
+    assert case_paths[("ID-3", "Audit")].exists()
+    with summary_path.open(newline="", encoding="utf-8-sig") as source:
+        assert [row["Notice_Demand_Order_Id"] for row in csv.DictReader(source)] == [
+            "ID-2", "ID-3"
+        ]
+
+    deleted_category = gst_dashboard.delete_archive_scope(
+        "SRS_Imp17",
+        "Appeal",
+        database_path=database_path,
+        downloads_dir=downloads,
+        base_dir=tmp_path,
+    )
+
+    assert deleted_category["deleted_records"] == 1
+    assert not case_paths[("ID-2", "Appeal")].exists()
+    assert case_paths[("ID-3", "Audit")].exists()
+    state = gst_dashboard.read_dashboard_state(database_path=database_path)
+    assert [(row["notice_id"], row["case_type"]) for row in state["notices"]] == [
+        ("ID-3", "Audit")
+    ]
+    assert len(gst_dashboard.list_submissions(database_path=database_path)) == 1
+
+
 def test_configured_account_is_available_before_first_database_sync(
     tmp_path, monkeypatch
 ):

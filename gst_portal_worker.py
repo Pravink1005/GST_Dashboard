@@ -131,19 +131,25 @@ def _finish_job(
         "finished_at": gst_dashboard.utc_now(),
     }
     if result is not None:
+        processed_cases = int(result.get("processed_cases", 0))
+        total_cases = int(result.get("total_cases", processed_cases))
         values.update({
             "total_ids": int(result.get("total_ids", 0)),
             "new_ids": int(result.get("new_ids", 0)),
             "retry_cases": int(result.get("retry_cases", 0)),
-            "processed_cases": int(result.get("processed_cases", 0)),
-            "total_cases": int(result.get("processed_cases", 0)),
+            "processed_cases": processed_cases,
+            "total_cases": total_cases,
             "failed_cases": int(result.get("failed_cases", 0)),
         })
     values["current_notice_id"] = ""
     _write_job(job_id, database_path=database_path, **values)
 
 
-def _run_portal_job(job_id: str, account_id: str) -> None:
+def _run_portal_job(
+    job_id: str,
+    account_id: str,
+    target_identity: tuple[str, str] | None = None,
+) -> None:
     try:
         import main as scraper
         import gst_dashboard
@@ -218,6 +224,7 @@ def _run_portal_job(job_id: str, account_id: str) -> None:
             progress_callback=lambda event: _report_progress(job_id, event),
             known_notice_identities=known_notice_identities,
             missing_notice_identities=missing_notice_identities,
+            target_identity=target_identity,
         )
 
         sync_result = gst_dashboard.sync_local_exports()
@@ -237,7 +244,12 @@ def _run_portal_job(job_id: str, account_id: str) -> None:
         new_ids = int(result.get("new_ids", 0))
         retry_cases = int(result.get("retry_cases", 0))
         failed_cases = int(result.get("failed_cases", 0))
-        if failed_cases:
+        if target_identity is not None and not failed_cases:
+            status = "completed"
+            message = (
+                f"Re-extracted {target_identity[0]} | {target_identity[1]}."
+            )
+        elif failed_cases:
             status = "completed_with_errors"
             message = _build_failed_case_message(result)
             if retry_cases:
@@ -262,9 +274,26 @@ def _run_portal_job(job_id: str, account_id: str) -> None:
         _job_lock.release()
 
 
-def start_portal_job(account_id: str) -> dict[str, str]:
+def start_portal_job(
+    account_id: str,
+    target_notice_id: str | None = None,
+    target_case_type: str | None = None,
+) -> dict[str, str]:
     import main as scraper
     import gst_dashboard
+
+    if (target_notice_id is None) != (target_case_type is None):
+        raise HTTPException(
+            status_code=422,
+            detail="A targeted rerun requires both a notice ID and case type.",
+        )
+    target_identity = (
+        (target_notice_id.strip(), target_case_type.strip())
+        if target_notice_id is not None and target_case_type is not None
+        else None
+    )
+    if target_identity is not None and not target_identity[0]:
+        raise HTTPException(status_code=422, detail="Choose a valid notice ID.")
 
     if not _job_lock.acquire(blocking=False):
         raise HTTPException(status_code=409, detail="A portal check is already running.")
@@ -281,6 +310,18 @@ def start_portal_job(account_id: str) -> dict[str, str]:
                 status_code=404,
                 detail="Select an account configured for the scraper first.",
             )
+        if target_identity is not None:
+            with gst_dashboard.connect_database() as connection:
+                known_case = connection.execute(
+                    """SELECT 1 FROM notices
+                       WHERE account_id = ? AND notice_id = ? AND case_type = ?""",
+                    (account_id, target_identity[0], target_identity[1]),
+                ).fetchone()
+            if known_case is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="The selected case is not in the local archive.",
+                )
 
         job_id = str(uuid.uuid4())
         now = gst_dashboard.utc_now()
@@ -300,7 +341,7 @@ def start_portal_job(account_id: str) -> dict[str, str]:
 
         thread = threading.Thread(
             target=_run_portal_job,
-            args=(job_id, account_id),
+            args=(job_id, account_id, target_identity),
             name=f"gst-portal-{account_id}",
             daemon=True,
         )

@@ -1,4 +1,5 @@
 import sqlite3
+from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
@@ -70,12 +71,109 @@ def test_failed_case_summary_deduplicates_manual_review_ids():
     )
 
 
+def test_finish_job_preserves_total_case_count(tmp_path):
+    database_path = tmp_path / "portal-jobs.sqlite3"
+    gst_dashboard.initialize_database(database_path)
+    with gst_dashboard.connect_database(database_path) as connection:
+        connection.execute(
+            """INSERT INTO portal_jobs(
+                job_id, account_id, status, phase, message, started_at, updated_at
+            ) VALUES ('job-2', 'account-2', 'queued', 'queued', '', 'start', 'start')"""
+        )
+
+    gst_portal_worker._finish_job(
+        "job-2",
+        "completed",
+        "Finished.",
+        result={
+            "total_ids": 9,
+            "new_ids": 3,
+            "retry_cases": 1,
+            "processed_cases": 2,
+            "total_cases": 5,
+            "failed_cases": 0,
+        },
+        database_path=database_path,
+    )
+
+    with gst_dashboard.connect_database(database_path) as connection:
+        job = connection.execute(
+            "SELECT total_cases, processed_cases, retry_cases FROM portal_jobs WHERE job_id = 'job-2'"
+        ).fetchone()
+
+    assert job["total_cases"] == 5
+    assert job["processed_cases"] == 2
+    assert job["retry_cases"] == 1
+
+
+def test_unique_download_path_reuses_existing_valid_pdf(tmp_path):
+    folder = tmp_path / "case"
+    folder.mkdir()
+    existing = folder / "file.pdf"
+    existing.write_bytes(b"%PDF-1.4\n1234")
+
+    reused = main.unique_download_path(str(folder), "file.pdf")
+
+    assert reused == str(existing)
+
+
 def test_start_portal_job_rejects_unconfigured_account_without_launching_browser():
     with pytest.raises(HTTPException) as error:
         gst_portal_worker.start_portal_job("not-a-configured-account")
 
     assert error.value.status_code == 404
     assert not gst_portal_worker._job_lock.locked()
+
+
+def test_start_portal_job_dispatches_exact_target_identity(tmp_path, monkeypatch):
+    database_path = tmp_path / "dashboard.sqlite3"
+    gst_dashboard.initialize_database(database_path)
+    monkeypatch.setattr(gst_dashboard, "DATABASE_PATH", database_path)
+    connect_database = gst_dashboard.connect_database
+    monkeypatch.setattr(
+        gst_dashboard,
+        "connect_database",
+        lambda path=None: connect_database(path or database_path),
+    )
+    monkeypatch.setattr(
+        main,
+        "resolve_accounts",
+        lambda: [{"username": "SRS_Imp17", "password": "unused-in-test"}],
+    )
+    with gst_dashboard.connect_database(database_path) as connection:
+        connection.execute(
+            "INSERT INTO accounts VALUES ('SRS_Imp17', 'SRS_Imp17', 'downloads/SRS_Imp17', 'now')"
+        )
+        connection.execute(
+            """INSERT INTO notices(
+                account_id, notice_id, case_type, first_seen_at, last_seen_at
+            ) VALUES ('SRS_Imp17', 'ID-1', 'Appeal', 'now', 'now')"""
+        )
+
+    started_threads = []
+
+    class FakeThread:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+            started_threads.append(self)
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(gst_portal_worker.threading, "Thread", FakeThread)
+    try:
+        result = gst_portal_worker.start_portal_job(
+            "SRS_Imp17",
+            target_notice_id="ID-1",
+            target_case_type="Appeal",
+        )
+    finally:
+        if gst_portal_worker._job_lock.locked():
+            gst_portal_worker._job_lock.release()
+
+    assert result["status"] == "queued"
+    assert len(started_threads) == 1
+    assert started_threads[0].kwargs["args"][2] == ("ID-1", "Appeal")
 
 
 def test_folder_detector_marks_only_the_case_whose_folder_was_deleted(

@@ -108,13 +108,13 @@ def test_collect_all_main_rows_uses_next_controls_when_page_size_is_unverified()
         assert [row["Notice_Demand_Order_Id"] for row in rows] == ["OLD-1", "NEW-1"]
 
 
-def test_missing_100_rows_option_is_nonfatal_when_portal_can_paginate():
+def test_missing_page_size_controls_is_nonfatal_when_portal_can_paginate():
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
             page = browser.new_page()
             page.set_content(notices_page_script())
 
-            page_size_verified = main.set_page_size_100(page, required=False)
+            page_size_verified = main.set_page_size_max(page, required=False)
             rows = main.collect_all_main_rows(
                 page,
                 page_size_verified=page_size_verified,
@@ -124,6 +124,33 @@ def test_missing_100_rows_option_is_nonfatal_when_portal_can_paginate():
 
         assert not page_size_verified
         assert [row["Notice_Demand_Order_Id"] for row in rows] == ["OLD-1", "NEW-1"]
+
+
+def test_page_size_max_selects_largest_angular_count_button():
+    html = """
+        <button ng-click="params.count(count)">10</button>
+        <button ng-click="params.count(count)" class="active">25</button>
+        <button ng-click="params.count(count)">50</button>
+        <script>
+            document.querySelectorAll('button').forEach(button => {
+                button.addEventListener('click', () => {
+                    document.querySelectorAll('button').forEach(item =>
+                        item.classList.remove('active'));
+                    button.classList.add('active');
+                });
+            });
+        </script>
+    """
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.set_content(html)
+
+        assert main.set_page_size_max(page, required=False)
+        assert page.locator("button.active").inner_text().strip() == "50"
+
+        browser.close()
 
 
 def test_collect_all_main_rows_fails_if_pagination_repeats_a_page():
@@ -185,7 +212,17 @@ def test_explicit_empty_portal_list_is_a_complete_empty_result():
                 page = browser.new_page()
                 page.set_content("<main>No Records Found</main>")
 
-                assert main.set_page_size_100(page, required=True)
+                assert main.set_page_size_max(page, required=True)
                 assert main.collect_all_main_rows(page) == []
 
                 browser.close()
+def test_targeted_retry_selects_only_the_exact_id_and_case_type():
+    rows = [
+        {"Notice_Demand_Order_Id": "TARGET-1", "Type": "Appeal"},
+        {"Notice_Demand_Order_Id": "TARGET-1", "Type": "Audit"},
+        {"Notice_Demand_Order_Id": "TARGET-2", "Type": "Appeal"},
+    ]
+
+    retry_rows = main.select_target_notice_rows(rows, ("TARGET-1", "Appeal"))
+
+    assert retry_rows == [rows[0]]

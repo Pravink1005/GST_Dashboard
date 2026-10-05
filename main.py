@@ -486,8 +486,8 @@ def go_to_notices_and_orders(page):
     page.wait_for_selector("text=List of Notices & Orders", timeout=15000)
 
 
-def set_page_size_100(page, required=False):
-    """Best-effort select 100 rows per page and report whether it was verified."""
+def set_page_size_max(page, required=False):
+    """Select and verify the largest page-size option exposed by the portal."""
     for attempt in range(2):
         if has_visible_no_records(page):
             return True
@@ -498,10 +498,27 @@ def set_page_size_100(page, required=False):
             pass
 
         try:
-            size_button = page.get_by_text("100", exact=True).last
-            size_button.wait_for(state="visible", timeout=2000)
-            size_button.click(timeout=3000, force=True)
-            page.wait_for_timeout(1000)
+            size_buttons = page.locator('button[ng-click="params.count(count)"]')
+            available_sizes = []
+            for index in range(size_buttons.count()):
+                button = size_buttons.nth(index)
+                text = button.inner_text().strip()
+                if text.isdigit() and button.is_visible():
+                    available_sizes.append((int(text), button))
+            if not available_sizes:
+                raise RuntimeError("Portal page-size buttons were not found")
+
+            page_size, size_button = max(available_sizes, key=lambda item: item[0])
+            if not size_button.evaluate(
+                "element => element.classList.contains('active')"
+            ):
+                size_button.click(timeout=3000)
+                page.wait_for_timeout(500)
+            if size_button.evaluate(
+                "element => element.classList.contains('active')"
+            ):
+                return True
+
             table = find_main_table(page)
             summary = page.locator("body").inner_text()
             range_match = re.search(
@@ -513,16 +530,16 @@ def set_page_size_100(page, required=False):
                 return True
             if range_match:
                 start, end, total = map(int, range_match.groups())
-                if start == 1 and (end == 100 or end == total):
+                if start == 1 and (end == page_size or end == total):
                     return True
-            if table.count() > 0 and table.locator("tbody tr").count() == 100:
+            if table.count() > 0 and table.locator("tbody tr").count() == page_size:
                 return True
             return False
         except Exception:
             if attempt == 0:
                 page.wait_for_timeout(300)
 
-    message = "Could not select page size 100."
+    message = "Could not verify the portal's largest page size."
     if required:
         raise TimeoutError(message)
     print(f"(!) {message} Continuing with current page size.")
@@ -615,6 +632,12 @@ def select_unseen_notice_rows(
             or notice_identity(row) in missing_identities
         )
     ]
+
+
+def select_target_notice_rows(rows, target_identity):
+    """Select only one exact notice ID and case-type identity."""
+    target = tuple(str(value or "").strip() for value in target_identity)
+    return [row for row in rows if notice_identity(row) == target]
 
 
 def merge_extracted_notice_rows(existing_rows, new_rows):
@@ -779,7 +802,7 @@ def collect_all_main_rows(
                     "Page size could not be verified and portal pagination "
                     "controls or a total count are missing"
                 )
-            if len(rows) >= 100 and not total_match:
+            if len(rows) >= 50 and not total_match:
                 raise RuntimeError(
                     "A full page was read but pagination controls are missing; "
                     "cannot verify the portal list is complete"
@@ -919,7 +942,7 @@ def go_to_page_number(
     if expected_row_index is not None:
         table = find_main_table(page)
         if table.locator("tbody tr").count() <= expected_row_index:
-            set_page_size_100(page, required=False)
+            set_page_size_max(page, required=False)
             if table.locator("tbody tr").count() <= expected_row_index:
                 raise RuntimeError(
                     "Could not resolve the collected row after pagination changed"
@@ -1599,12 +1622,18 @@ def document_identity(label, href):
 
 
 def unique_download_path(folder, filename):
-    """Return a non-overwriting path for repeated portal filenames."""
+    """Reuse an existing valid PDF when rerunning the same case; otherwise append numeric suffixes."""
     safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", filename).strip("._") or "document.pdf"
+    if not safe_name.lower().endswith(".pdf"):
+        safe_name = f"{safe_name}.pdf"
     path = os.path.join(folder, safe_name)
+    if os.path.exists(path) and is_valid_pdf_file(path):
+        return path
     stem, extension = os.path.splitext(safe_name)
     counter = 2
     while os.path.exists(path):
+        if is_valid_pdf_file(path):
+            return path
         path = os.path.join(folder, f"{stem}_{counter}{extension}")
         counter += 1
     return path
@@ -2404,6 +2433,7 @@ def run_single_account(
     progress_callback=None,
     known_notice_identities=None,
     missing_notice_identities=(),
+    target_identity=None,
 ):
     enriched_rows = []
     unresolved_notice_ids = []
@@ -2430,7 +2460,7 @@ def run_single_account(
 
         print("Navigating to Notices & Orders list...")
         go_to_notices_and_orders(page)
-        page_size_verified = set_page_size_100(page, required=False)
+        page_size_verified = set_page_size_max(page, required=False)
         notices_list_url = page.url
 
         print("Collecting rows from every page...")
@@ -2444,7 +2474,15 @@ def run_single_account(
             for row in portal_rows
             if row.get("Notice_Demand_Order_Id", "").strip()
         }
-        if known_notice_ids is None:
+        if target_identity is not None:
+            main_rows = select_target_notice_rows(portal_rows, target_identity)
+            if not main_rows:
+                raise RuntimeError(
+                    "The requested case was not found in the current portal list: "
+                    f"{target_identity[0]} | {target_identity[1]}"
+                )
+            new_notice_ids = set()
+        elif known_notice_ids is None:
             main_rows = portal_rows
             new_notice_ids = portal_notice_ids
         else:
@@ -2463,6 +2501,8 @@ def run_single_account(
             for row in main_rows
             if notice_identity(row) in missing_identity_set
         }
+        if target_identity is not None:
+            retry_identities.update(notice_identity(row) for row in main_rows)
         print(f"Total rows collected: {len(portal_rows)}")
         emit_progress(
             progress_callback,
@@ -2472,9 +2512,13 @@ def run_single_account(
             retry_cases=len(retry_identities),
             total_cases=len(main_rows),
             message=(
-                f"Portal list complete: {len(portal_notice_ids)} IDs found; "
-                f"{len(new_notice_ids)} are new; "
-                f"{len(retry_identities)} known folders are missing."
+                f"Target case verified: {notice_identity_text(main_rows[0])}."
+                if target_identity is not None
+                else (
+                    f"Portal list complete: {len(portal_notice_ids)} IDs found; "
+                    f"{len(new_notice_ids)} are new; "
+                    f"{len(retry_identities)} known folders are missing."
+                )
             ),
         )
 
@@ -2506,7 +2550,7 @@ def run_single_account(
                         newline="",
                         encoding="utf-8-sig",
                     ) as source:
-                        enriched_rows = list(csv.DictReader(source))
+                        existing_rows = list(csv.DictReader(source))
                 except (OSError, csv.Error, UnicodeError) as error:
                     raise RuntimeError(
                         f"Could not preserve the existing summary CSV: {error}"

@@ -201,9 +201,11 @@
     .archive-heading { margin: 0 0 14px; }
     .archive-back { margin-bottom: 14px; }
     .category-card {
-      padding: 17px; text-align: left; color: var(--ink); cursor: pointer; transition: transform .15s ease, border-color .15s ease;
+      padding: 15px; display: grid; gap: 12px; min-width: 0;
+      border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow);
     }
-    .category-card:hover { transform: translateY(-2px); border-color: #a9c3ed; }
+    .category-open { border: 0; padding: 2px; background: transparent; text-align: left; cursor: pointer; }
+    .category-open:hover .category-name { color: var(--blue); }
     .category-name { display: block; font-size: 15px; font-weight: 800; color: var(--navy); }
     .category-count { display: block; margin-top: 8px; color: var(--muted); font-size: 12px; }
     .notice-card { padding: 16px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
@@ -319,6 +321,10 @@
           <div class="progress-track"><div class="progress-fill" id="portalProgressFill"></div></div>
           <p class="portal-message" id="portalMessage">Choose an account to check for new notice IDs.</p>
           <p class="portal-failures" id="portalFailures"></p>
+          <div class="portal-actions" style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
+            <button class="secondary" id="rerunManualReviewButton" type="button" hidden>Re-run failed case(s)</button>
+            <button class="secondary" id="markCorrectedButton" type="button" hidden>Mark corrected</button>
+          </div>
         </section>
 
       </section>
@@ -505,7 +511,7 @@
           <td><span class="tag">${escapeHtml(notice.case_type || 'Uncategorized')}</span></td>
           <td>${escapeHtml(notice.case_status || 'Not recorded')}</td>
           <td>${escapeHtml(notice.issue_date || '—')}</td>
-          <td><div class="files">${download}<button class="table-action" type="button" data-track-notice data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">Track filing</button></div></td>
+          <td><div class="files">${download}<button class="table-action" type="button" data-track-notice data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">Track filing</button><button class="table-action" type="button" data-rerun-case data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">Re-run</button></div></td>
         </tr>`;
       }).join('');
     }
@@ -535,10 +541,13 @@
       const categories = accountCaseTypes.filter(item => item.account_id === account.account_id);
       document.getElementById('archiveCategoryGrid').innerHTML = categories.length
         ? categories.map(item => `
-            <button class="category-card" type="button" data-archive-category="${escapeHtml(item.case_type || '__UNCATEGORIZED__')}">
-              <span class="category-name">${escapeHtml(item.case_type || 'Uncategorized')}</span>
-              <span class="category-count">${Number(item.notice_count || 0).toLocaleString()} notice / order IDs</span>
-            </button>`).join('')
+            <article class="category-card">
+              <button class="category-open" type="button" data-archive-category="${escapeHtml(item.case_type || '__UNCATEGORIZED__')}">
+                <span class="category-name">${escapeHtml(item.case_type || 'Uncategorized')}</span>
+                <span class="category-count">${Number(item.notice_count || 0).toLocaleString()} notice / order IDs</span>
+              </button>
+              <button class="table-action" type="button" data-delete-category data-account="${escapeHtml(item.account_id)}" data-case-type="${escapeHtml(item.case_type || '__UNCATEGORIZED__')}">Delete category</button>
+            </article>`).join('')
         : '<div class="archive-empty">No indexed categories for this account yet.</div>';
 
       if (archiveCaseType === null) return;
@@ -557,7 +566,7 @@
               <span class="tag">${escapeHtml(notice.case_type || 'Uncategorized')}</span>
               ${notice.description ? `<div class="sub">${escapeHtml(notice.description)}</div>` : ''}
               <div class="notice-card-meta"><span>${escapeHtml(notice.case_status || 'Status not recorded')}</span><span>Issued ${escapeHtml(notice.issue_date || 'date not recorded')}</span></div>
-              <div class="notice-card-actions">${download}<button class="table-action" type="button" data-track-notice data-account="${escapeHtml(notice.account_id)}" data-notice="${escapeHtml(notice.notice_id)}" data-case-type="${escapeHtml(notice.case_type || '')}">Track filing</button></div>
+              <div class="notice-card-actions">${download}<button class="table-action" type="button" data-track-notice data-account="${escapeHtml(notice.account_id)}" data-notice="${escapeHtml(notice.notice_id)}" data-case-type="${escapeHtml(notice.case_type || '')}">Track filing</button><button class="table-action" type="button" data-rerun-case data-account="${escapeHtml(notice.account_id)}" data-notice="${escapeHtml(notice.notice_id)}" data-case-type="${escapeHtml(notice.case_type || '')}">Re-run extraction</button><button class="table-action" type="button" data-delete-case data-account="${escapeHtml(notice.account_id)}" data-notice="${escapeHtml(notice.notice_id)}" data-case-type="${escapeHtml(notice.case_type || '')}">Delete case</button></div>
             </article>`;
           }).join('')
         : '<div class="archive-empty">No notice records found for this category.</div>';
@@ -667,19 +676,25 @@
 
     function renderPortalJob(job) {
       if (!job) return;
+      const reviewCount = manualReviewCases.length;
+      const reviewResolved = job.status === 'completed_with_errors'
+        && Number(job.failed_cases || 0) > 0
+        && reviewCount === 0;
       const progress = document.getElementById('portalProgress');
       progress.dataset.status = job.status;
       document.getElementById('portalPhase').textContent = job.phase.replaceAll('_', ' ');
-      document.getElementById('portalMessage').textContent = job.message;
+      document.getElementById('portalMessage').textContent = reviewResolved
+        ? 'Portal check complete. Manual review queue is clear.'
+        : job.message;
       const counts = [];
       if (job.pages_read) counts.push(`${job.pages_read} page(s) scanned`);
       if (job.total_ids) counts.push(`${job.new_ids} new of ${job.total_ids} IDs`);
-      if (job.retry_cases) counts.push(`${job.retry_cases} missing folder(s) to recover`);
+      if (job.retry_cases) counts.push(`${job.retry_cases} missing folder(s) re-extracted`);
       if (job.total_cases) counts.push(`${job.processed_cases}/${job.total_cases} cases processed`);
-      if (job.failed_cases) counts.push(`${job.failed_cases} need review`);
+      if (reviewCount) counts.push(`${reviewCount} need review`);
       document.getElementById('portalCounts').textContent = counts.join(' · ') || job.status;
-      document.getElementById('portalFailures').textContent = job.failed_cases
-        ? `${job.failed_cases} case(s) failed or need manual review.`
+      document.getElementById('portalFailures').textContent = reviewCount
+        ? `${reviewCount} case(s) failed or need manual review.`
         : '';
       const percent = job.total_cases
         ? Math.round((job.processed_cases / job.total_cases) * 100)
@@ -688,6 +703,8 @@
       const jobIsActive = !terminalJobStatuses.has(job.status) && job.status !== 'idle';
       portalCheckButton.disabled = jobIsActive;
       syncButton.disabled = jobIsActive;
+      document.querySelectorAll('[data-rerun-case], [data-delete-case], [data-delete-category]')
+        .forEach(button => { button.disabled = jobIsActive; });
       if (terminalJobStatuses.has(job.status)) activePortalJobId = '';
     }
 
@@ -731,6 +748,26 @@
       caseTypeFilter.value = availableTypes.includes(selectedCaseType) ? selectedCaseType : '';
     }
 
+    let manualReviewCases = [];
+
+    async function loadManualReviewCases() {
+      const response = await fetch('/api/manual-review', {cache: 'no-store'});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || 'Could not load manual review queue.');
+      manualReviewCases = result.entries || [];
+      const rerunButton = document.getElementById('rerunManualReviewButton');
+      const correctedButton = document.getElementById('markCorrectedButton');
+      if (rerunButton) {
+        rerunButton.hidden = manualReviewCases.length === 0;
+        rerunButton.textContent = manualReviewCases.length
+          ? `Re-run failed case(s) (${manualReviewCases.length})`
+          : 'Re-run failed case(s)';
+      }
+      if (correctedButton) {
+        correctedButton.hidden = manualReviewCases.length === 0;
+      }
+    }
+
     async function loadState() {
       const params = new URLSearchParams();
       if (searchInput.value.trim()) params.set('q', searchInput.value.trim());
@@ -767,6 +804,7 @@
       renderAccounts(state.accounts, state.account_case_types || []);
       renderNotices(state.notices);
       document.getElementById('resultCount').textContent = `Showing ${state.notices.length} case records (${state.totals.case_records} total); ${state.totals.notices} unique notice ID/type records indexed (maximum 500 records).`;
+      await loadManualReviewCases();
       if (state.last_run) {
         const date = new Date(state.last_run.finished_at).toLocaleString();
         document.getElementById('runSummary').textContent = `${date} · ${state.last_run.message}`;
@@ -783,7 +821,7 @@
       if (!document.getElementById('archiveView').hidden) await loadArchive();
     }
 
-    document.addEventListener('click', event => {
+    document.addEventListener('click', async event => {
       const navButton = event.target.closest('[data-view-target]');
       if (navButton) {
         showView(navButton.dataset.viewTarget);
@@ -802,6 +840,139 @@
         archiveAccountId = archiveAccountButton.dataset.archiveAccount;
         archiveCaseType = null;
         loadArchive().catch(error => showToast(error.message));
+        return;
+      }
+      const deleteCategoryButton = event.target.closest('[data-delete-category]');
+      if (deleteCategoryButton) {
+        const caseType = deleteCategoryButton.dataset.caseType === '__UNCATEGORIZED__'
+          ? '' : deleteCategoryButton.dataset.caseType;
+        const label = caseType || 'Uncategorized';
+        if (!window.confirm(`Delete all ${label} cases for ${deleteCategoryButton.dataset.account}, including PDFs and filing records? This cannot be undone.`)) return;
+        try {
+          const response = await fetch('/api/archive/delete-category', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({account_id: deleteCategoryButton.dataset.account, case_type: caseType})
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.detail || 'Could not delete category.');
+          showToast(result.message || 'Category deleted.');
+          await loadState();
+        } catch (error) {
+          showToast(error.message || 'Could not delete category.');
+        }
+        return;
+      }
+      const deleteCaseButton = event.target.closest('[data-delete-case]');
+      if (deleteCaseButton) {
+        const identity = `${deleteCaseButton.dataset.notice} | ${deleteCaseButton.dataset.caseType || 'Uncategorized'}`;
+        if (!window.confirm(`Delete ${identity}, including its PDFs and filing record? This cannot be undone.`)) return;
+        try {
+          const response = await fetch('/api/archive/delete-case', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+              account_id: deleteCaseButton.dataset.account,
+              notice_id: deleteCaseButton.dataset.notice,
+              case_type: deleteCaseButton.dataset.caseType
+            })
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.detail || 'Could not delete case.');
+          showToast(result.message || 'Case deleted.');
+          await loadState();
+        } catch (error) {
+          showToast(error.message || 'Could not delete case.');
+        }
+        return;
+      }
+      const rerunCaseButton = event.target.closest('[data-rerun-case]');
+      if (rerunCaseButton) {
+        try {
+          const response = await fetch('/api/portal-retry', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+              account_id: rerunCaseButton.dataset.account,
+              notice_id: rerunCaseButton.dataset.notice,
+              case_type: rerunCaseButton.dataset.caseType
+            })
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.detail || 'Could not rerun case.');
+          activePortalJobId = result.job_id;
+          renderPortalJob({status: 'queued', phase: 'queued', message: 'Starting targeted case rerun.'});
+          pollPortalJob(result.job_id);
+          showToast('Targeted rerun started. Complete CAPTCHA and login in the visible browser if prompted.');
+        } catch (error) {
+          showToast(error.message || 'Could not rerun case.');
+        }
+        return;
+      }
+      const rerunManualReviewButton = event.target.closest('#rerunManualReviewButton');
+      if (rerunManualReviewButton) {
+        const accountId = portalAccount.value || (document.getElementById('accountFilter').options[1]?.value || '');
+        if (!accountId) {
+          showToast('Choose an account before rerunning failed cases.');
+          return;
+        }
+        if (!manualReviewCases.length) {
+          showToast('No cases are waiting for manual review.');
+          return;
+        }
+        try {
+          let started = 0;
+          for (const entry of manualReviewCases) {
+            const response = await fetch('/api/portal-retry', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({
+                account_id: accountId,
+                notice_id: entry.notice_id,
+                case_type: entry.case_type || ''
+              })
+            });
+            if (!response.ok) {
+              const result = await response.json().catch(() => ({}));
+              if (response.status === 409) {
+                showToast(result.detail || 'A portal check is already running.');
+                break;
+              }
+              throw new Error(result.detail || 'Could not rerun a failed case.');
+            }
+            started += 1;
+            const result = await response.json();
+            activePortalJobId = result.job_id;
+            renderPortalJob({status: 'queued', phase: 'queued', message: 'Starting rerun for failed/manual review case(s).'});
+            pollPortalJob(result.job_id);
+            if (started > 0) break;
+          }
+          if (started > 0) {
+            showToast('Failed/manual review case rerun started. Complete the visible portal login prompt if needed.');
+          }
+        } catch (error) {
+          showToast(error.message || 'Could not rerun failed cases.');
+        }
+        return;
+      }
+      const markCorrectedButton = event.target.closest('#markCorrectedButton');
+      if (markCorrectedButton) {
+        try {
+          const response = await fetch('/api/manual-review/clear', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({notice_id: '', case_type: ''})
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.detail || 'Could not clear manual review status.');
+          showToast(result.cleared ? 'Manual review queue cleared.' : 'Manual review queue was already clear.');
+          manualReviewCases = [];
+          await loadState();
+          document.getElementById('markCorrectedButton').hidden = true;
+          document.getElementById('rerunManualReviewButton').hidden = true;
+        } catch (error) {
+          showToast(error.message || 'Could not clear manual review status.');
+        }
         return;
       }
       const archiveCategoryButton = event.target.closest('[data-archive-category]');
