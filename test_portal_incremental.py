@@ -1,0 +1,191 @@
+import main
+import pytest
+from playwright.sync_api import sync_playwright
+
+
+def test_unseen_filter_skips_known_id_across_types_and_keeps_all_new_rows():
+    rows = [
+        {"Notice_Demand_Order_Id": "OLD-1", "Type": "Appeal"},
+        {"Notice_Demand_Order_Id": "OLD-1", "Type": "Audit"},
+        {"Notice_Demand_Order_Id": "NEW-1", "Type": "Appeal"},
+        {"Notice_Demand_Order_Id": "NEW-1", "Type": "Orders"},
+    ]
+
+    unseen = main.select_unseen_notice_rows(rows, {"OLD-1"})
+
+    assert unseen == rows[2:]
+
+
+def test_known_id_retries_only_the_case_type_with_a_missing_folder():
+    rows = [
+        {"Notice_Demand_Order_Id": "KNOWN-1", "Type": "Appeal"},
+        {"Notice_Demand_Order_Id": "KNOWN-1", "Type": "Audit"},
+    ]
+
+    retry_rows = main.select_unseen_notice_rows(
+        rows,
+        {"KNOWN-1"},
+        known_notice_identities={("KNOWN-1", "Appeal"), ("KNOWN-1", "Audit")},
+        missing_notice_identities={("KNOWN-1", "Appeal")},
+    )
+
+    assert retry_rows == [rows[0]]
+
+
+def test_retried_case_updates_existing_summary_row_without_duplicate():
+    existing = [
+        {
+            "Notice_Demand_Order_Id": "KNOWN-1",
+            "Type": "Appeal",
+            "Case_ID": "CASE-1",
+            "PDF_Files": "old.pdf",
+        }
+    ]
+    retry = [{"Notice_Demand_Order_Id": "KNOWN-1", "Type": "Appeal", "Due_Date": "NA"}]
+
+    merged, indexes = main.merge_extracted_notice_rows(existing, retry)
+
+    assert len(merged) == 1
+    assert merged[0] == {
+        "Notice_Demand_Order_Id": "KNOWN-1",
+        "Type": "Appeal",
+        "Case_ID": "CASE-1",
+        "PDF_Files": "old.pdf",
+        "Due_Date": "NA",
+    }
+    assert indexes[id(retry[0])] == 0
+
+
+def notices_page_script(next_page_updates=True):
+        first_page = """
+            <tr><td>OLD-1</td><td>Appeal</td><td>Existing case</td><td>01/01/2025</td><td>NA</td></tr>
+        """
+        next_page = """
+            <tr><td>NEW-1</td><td>Audit</td><td>New case</td><td>02/02/2025</td><td>NA</td></tr>
+        """ if next_page_updates else first_page
+        return f"""
+            <table><thead><tr>
+                <th>Notice/Demand Order Id</th><th>Type</th>
+                <th>Notice / Order Description</th><th>Date of Issuance</th><th>Due Date</th>
+            </tr></thead><tbody id="rows">{first_page}</tbody></table>
+            <a id="first" href="#">1</a>
+            <button id="next" type="button">»</button>
+            <script>
+                document.querySelector('#next').addEventListener('click', () => {{
+                    document.querySelector('#rows').innerHTML = `{next_page}`;
+                    document.querySelector('#next').classList.add('disabled');
+                }});
+                document.querySelector('#first').addEventListener('click', () => {{
+                    document.querySelector('#rows').innerHTML = `{first_page}`;
+                }});
+            </script>
+        """
+
+
+def test_collect_all_main_rows_reads_each_page_before_returning():
+        with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(headless=True)
+                page = browser.new_page()
+                page.set_content(notices_page_script())
+
+                rows = main.collect_all_main_rows(page)
+
+                browser.close()
+
+        assert [row["Notice_Demand_Order_Id"] for row in rows] == ["OLD-1", "NEW-1"]
+
+
+def test_collect_all_main_rows_uses_next_controls_when_page_size_is_unverified():
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            page = browser.new_page()
+            page.set_content(notices_page_script())
+
+            rows = main.collect_all_main_rows(page, page_size_verified=False)
+
+            browser.close()
+
+        assert [row["Notice_Demand_Order_Id"] for row in rows] == ["OLD-1", "NEW-1"]
+
+
+def test_missing_100_rows_option_is_nonfatal_when_portal_can_paginate():
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(headless=True)
+            page = browser.new_page()
+            page.set_content(notices_page_script())
+
+            page_size_verified = main.set_page_size_100(page, required=False)
+            rows = main.collect_all_main_rows(
+                page,
+                page_size_verified=page_size_verified,
+            )
+
+            browser.close()
+
+        assert not page_size_verified
+        assert [row["Notice_Demand_Order_Id"] for row in rows] == ["OLD-1", "NEW-1"]
+
+
+def test_collect_all_main_rows_fails_if_pagination_repeats_a_page():
+        with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(headless=True)
+                page = browser.new_page()
+                page.set_content(notices_page_script(next_page_updates=False))
+
+                with pytest.raises(RuntimeError, match="Pagination did not advance"):
+                        main.collect_all_main_rows(page)
+
+                browser.close()
+
+
+def test_collect_all_main_rows_fails_when_unverified_page_has_no_controls_or_total():
+        html = """
+            <table><thead><tr>
+                <th>Notice/Demand Order Id</th><th>Type</th>
+                <th>Notice / Order Description</th><th>Date of Issuance</th><th>Due Date</th>
+            </tr></thead><tbody>
+                <tr><td>ID-1</td><td>Audit</td><td>Case</td><td>01/01/2025</td><td>NA</td></tr>
+            </tbody></table>
+        """
+        with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(headless=True)
+                page = browser.new_page()
+                page.set_content(html)
+
+                with pytest.raises(RuntimeError, match="Page size could not be verified"):
+                        main.collect_all_main_rows(page, page_size_verified=False)
+
+                browser.close()
+
+
+def test_collect_all_main_rows_rejects_portal_total_larger_than_read_rows():
+        html = """
+            <table><thead><tr>
+                <th>Notice/Demand Order Id</th><th>Type</th>
+                <th>Notice / Order Description</th><th>Date of Issuance</th><th>Due Date</th>
+            </tr></thead><tbody>
+                <tr><td>ID-1</td><td>Audit</td><td>Case</td><td>01/01/2025</td><td>NA</td></tr>
+            </tbody></table>
+            <div>Showing 1 to 1 of 2</div>
+        """
+        with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(headless=True)
+                page = browser.new_page()
+                page.set_content(html)
+
+                with pytest.raises(RuntimeError, match="pagination controls are missing"):
+                        main.collect_all_main_rows(page)
+
+                browser.close()
+
+
+def test_explicit_empty_portal_list_is_a_complete_empty_result():
+        with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(headless=True)
+                page = browser.new_page()
+                page.set_content("<main>No Records Found</main>")
+
+                assert main.set_page_size_100(page, required=True)
+                assert main.collect_all_main_rows(page) == []
+
+                browser.close()

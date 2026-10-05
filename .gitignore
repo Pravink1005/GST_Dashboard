@@ -1,13 +1,15 @@
 .env
+dashboard-preview.png
 .venv/
 config/
-downloads_1/
+down/
 downloads/
 downloads_2/
-downloads_3/
+Data/
 __pycache__/
 *.csv
 *.png
+!dashboard-preview.png
 *.txt
 debug_screenshots/
 test_fixed.py
