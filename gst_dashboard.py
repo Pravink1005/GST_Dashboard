@@ -192,6 +192,11 @@ class SubmissionPayload(BaseModel):
     notes: str = Field(default="", max_length=2000)
 
 
+class AccountCredentialsPayload(BaseModel):
+    username: str = Field(min_length=1, max_length=120)
+    password: str = Field(min_length=1, max_length=512)
+
+
 class PortalRetryPayload(BaseModel):
     account_id: str = Field(min_length=1, max_length=120)
     notice_id: str = Field(min_length=1, max_length=180)
@@ -915,6 +920,44 @@ def dashboard() -> HTMLResponse:
 @app.get("/api/state")
 def api_state(q: str = "", account: str = "", case_type: str = "") -> dict[str, Any]:
     return read_dashboard_state(q.strip(), account.strip(), case_type.strip())
+
+
+@app.post("/api/accounts")
+def api_add_account(payload: AccountCredentialsPayload) -> dict[str, str]:
+    username = payload.username.strip()
+    account_id = re.sub(r"[^A-Za-z0-9_.-]", "_", username).strip("._")
+    if not username or not account_id:
+        raise HTTPException(status_code=422, detail="Enter a valid GST username.")
+
+    config_path = ACCOUNT_CONFIG_PATH
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+    except (OSError, json.JSONDecodeError) as error:
+        raise HTTPException(status_code=500, detail="Could not read account configuration.") from error
+    if not isinstance(config, dict) or not isinstance(config.get("accounts", []), list):
+        raise HTTPException(status_code=500, detail="Account configuration has an invalid format.")
+
+    accounts = config.get("accounts", [])
+    for configured in accounts:
+        configured_username = str(configured.get("username") or "").strip() if isinstance(configured, dict) else ""
+        configured_id = re.sub(r"[^A-Za-z0-9_.-]", "_", configured_username).strip("._")
+        if configured_id == account_id:
+            raise HTTPException(status_code=409, detail="That GST username is already configured.")
+
+    config["accounts"] = [*accounts, {"username": username, "password": payload.password}]
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        dir=config_path.parent,
+        suffix=".tmp",
+        delete=False,
+    ) as temporary:
+        json.dump(config, temporary, indent=2)
+        temporary.write("\n")
+        temporary_path = Path(temporary.name)
+    os.replace(temporary_path, config_path)
+    return {"status": "created", "account_id": account_id}
 
 
 @app.get("/api/archive")

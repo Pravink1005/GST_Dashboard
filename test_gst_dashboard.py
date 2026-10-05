@@ -1,4 +1,5 @@
 import csv
+import json
 import sqlite3
 import zipfile
 from datetime import datetime, timedelta, timezone
@@ -347,6 +348,28 @@ def test_configured_account_is_available_before_first_database_sync(
         }
     ]
     assert "password" not in str(state)
+
+
+def test_add_account_stores_credentials_without_returning_password(tmp_path, monkeypatch):
+    config_path = tmp_path / "config" / "accounts.json"
+    monkeypatch.setattr(gst_dashboard, "ACCOUNT_CONFIG_PATH", config_path)
+
+    result = gst_dashboard.api_add_account(
+        gst_dashboard.AccountCredentialsPayload(
+            username="New_GST_User",
+            password="private-password",
+        )
+    )
+
+    saved = json.loads(config_path.read_text(encoding="utf-8"))
+    state = gst_dashboard.read_dashboard_state(database_path=tmp_path / "dashboard.sqlite3")
+    assert result == {"status": "created", "account_id": "New_GST_User"}
+    assert saved["accounts"] == [
+        {"username": "New_GST_User", "password": "private-password"}
+    ]
+    assert "private-password" not in str(result)
+    assert state["accounts"][0]["account_id"] == "New_GST_User"
+    assert "password" not in str(state["accounts"])
 
 
 def test_configured_accounts_do_not_override_notice_account_filter(
