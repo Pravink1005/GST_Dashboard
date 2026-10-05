@@ -11,7 +11,7 @@ import sqlite3
 import tempfile
 import zipfile
 from contextlib import asynccontextmanager
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
 
@@ -556,19 +556,20 @@ def sync_local_exports(
 def read_dashboard_state(
     query: str = "",
     account_id: str = "",
+    case_type: str = "",
     database_path: Path = DATABASE_PATH,
+    max_notices: int | None = 500,
 ) -> dict[str, Any]:
     initialize_database(database_path)
     with connect_database(database_path) as connection:
         accounts = [dict(row) for row in connection.execute(
             """SELECT a.account_id, a.display_name,
-                      COUNT(DISTINCT n.notice_id) AS notice_count,
-                      COUNT(DISTINCT CASE WHEN lower(d.filename) LIKE '%.pdf'
-                                          THEN d.document_id END) AS document_count
-               FROM accounts a
-               LEFT JOIN notices n ON n.account_id = a.account_id
-               LEFT JOIN documents d ON d.account_id = a.account_id
-               GROUP BY a.account_id ORDER BY a.display_name"""
+                      (SELECT COUNT(*) FROM notices n
+                       WHERE n.account_id = a.account_id) AS notice_count,
+                      (SELECT COUNT(*) FROM documents d
+                       WHERE d.account_id = a.account_id
+                         AND lower(d.filename) LIKE '%.pdf') AS document_count
+               FROM accounts a ORDER BY a.display_name"""
         )]
         account_ids = {account["account_id"] for account in accounts}
         try:
@@ -588,16 +589,37 @@ def read_dashboard_state(
                     "document_count": 0,
                 })
                 account_ids.add(configured_id)
+        account_case_types = [dict(row) for row in connection.execute(
+            """SELECT n.account_id, n.case_type,
+                      COUNT(DISTINCT n.notice_id) AS notice_count,
+                      COUNT(DISTINCT CASE WHEN lower(d.filename) LIKE '%.pdf'
+                                          THEN d.document_id END) AS pdf_count
+               FROM notices n
+               LEFT JOIN documents d
+                 ON d.account_id = n.account_id
+                AND d.notice_id = n.notice_id
+                AND d.case_type = n.case_type
+               GROUP BY n.account_id, n.case_type
+               ORDER BY n.account_id, n.case_type"""
+        )]
         filters = []
-        parameters: list[str] = []
+        parameters: list[Any] = []
         if account_id:
             filters.append("n.account_id = ?")
             parameters.append(account_id)
+        if case_type == "__UNCATEGORIZED__":
+            filters.append("n.case_type = ''")
+        elif case_type:
+            filters.append("n.case_type = ?")
+            parameters.append(case_type)
         if query:
             filters.append("(n.notice_id LIKE ? OR n.case_type LIKE ? OR n.case_status LIKE ?)")
             pattern = f"%{query}%"
             parameters.extend((pattern, pattern, pattern))
         where_clause = f"WHERE {' AND '.join(filters)}" if filters else ""
+        limit_clause = " LIMIT ?" if max_notices is not None else ""
+        if max_notices is not None:
+            parameters.append(max_notices)
         notices = [dict(row) for row in connection.execute(
             f"""SELECT n.account_id, n.notice_id, n.case_type, n.description,
                        n.issue_date, n.due_date, n.case_status
@@ -605,7 +627,7 @@ def read_dashboard_state(
                 {where_clause}
                 GROUP BY n.account_id, n.notice_id, n.case_type
                 ORDER BY n.last_seen_at DESC, n.notice_id DESC
-                LIMIT 500""",
+                {limit_clause}""",
             parameters,
         )]
         document_counts = {
@@ -617,14 +639,12 @@ def read_dashboard_state(
             )
         }
         for notice in notices:
-            notice["pdf_count"] = document_counts.get(
-                (
-                    notice["account_id"],
-                    notice["notice_id"],
-                    normalize_case_type(notice["case_type"]),
-                ),
-                0,
+            case_key = (
+                notice["account_id"],
+                notice["notice_id"],
+                normalize_case_type(notice["case_type"]),
             )
+            notice["pdf_count"] = document_counts.get(case_key, 0)
         last_run_row = connection.execute(
             "SELECT * FROM runs ORDER BY run_id DESC LIMIT 1"
         ).fetchone()
@@ -632,16 +652,23 @@ def read_dashboard_state(
             "SELECT * FROM portal_jobs ORDER BY started_at DESC LIMIT 1"
         ).fetchone()
         totals = connection.execute(
-            """SELECT COUNT(*) AS notices,
-                      (SELECT COUNT(*) FROM notices) AS case_records
-               FROM (SELECT DISTINCT account_id, notice_id FROM notices)"""
+            """SELECT COUNT(*) AS notices, COUNT(*) AS case_records
+               FROM (SELECT DISTINCT account_id, notice_id, case_type FROM notices)"""
         ).fetchone()
         pdfs = connection.execute(
             "SELECT COUNT(*) AS documents FROM documents WHERE lower(filename) LIKE '%.pdf'"
         ).fetchone()
+        new_ids_last_24h = connection.execute(
+            """SELECT COUNT(*) FROM (
+                   SELECT DISTINCT account_id, notice_id, case_type
+                   FROM notices WHERE first_seen_at >= ?
+               )""",
+            ((datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds"),),
+        ).fetchone()[0]
         last_run = dict(last_run_row) if last_run_row else None
         return {
             "accounts": accounts,
+            "account_case_types": account_case_types,
             "notices": notices,
             "last_run": last_run,
             "portal_job": dict(portal_job_row) if portal_job_row else None,
@@ -650,6 +677,7 @@ def read_dashboard_state(
                 "notices": totals["notices"],
                 "case_records": totals["case_records"],
                 "pdfs": pdfs["documents"],
+                "new_ids_last_24h": new_ids_last_24h,
             },
             "mode": "local_exports_only",
         }
@@ -663,8 +691,18 @@ def dashboard() -> HTMLResponse:
 
 
 @app.get("/api/state")
-def api_state(q: str = "", account: str = "") -> dict[str, Any]:
-    return read_dashboard_state(q.strip(), account.strip())
+def api_state(q: str = "", account: str = "", case_type: str = "") -> dict[str, Any]:
+    return read_dashboard_state(q.strip(), account.strip(), case_type.strip())
+
+
+@app.get("/api/archive")
+def api_archive(account: str = "", case_type: str = "") -> dict[str, Any]:
+    return read_dashboard_state(
+        account_id=account.strip(),
+        case_type=case_type.strip(),
+        database_path=DATABASE_PATH,
+        max_notices=None,
+    )
 
 
 @app.get("/api/submissions")
@@ -821,6 +859,33 @@ def api_download_pdf_folder(
         media_type="application/zip",
         filename=archive_name,
         background=BackgroundTask(os.remove, archive_path),
+    )
+
+
+@app.get("/api/download-pdf")
+def api_download_pdf(
+    document_id: int,
+    account: str,
+    notice: str,
+    case_type: str,
+) -> FileResponse:
+    initialize_database(DATABASE_PATH)
+    with connect_database(DATABASE_PATH) as connection:
+        row = connection.execute(
+            """SELECT file_path, filename FROM documents
+               WHERE document_id = ? AND account_id = ? AND notice_id = ?
+                 AND case_type = ? AND lower(filename) LIKE '%.pdf'""",
+            (document_id, account, notice, normalize_case_type(case_type)),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Indexed PDF not found.")
+    file_path = (BASE_DIR / row["file_path"]).resolve()
+    if not file_path.is_relative_to(DOWNLOADS_DIR.resolve()) or not file_path.is_file():
+        raise HTTPException(status_code=404, detail="Indexed PDF file is unavailable.")
+    return FileResponse(
+        file_path,
+        media_type="application/pdf",
+        filename=row["filename"],
     )
 
 

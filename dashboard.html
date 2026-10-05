@@ -156,6 +156,79 @@
     .table-action { border: 0; padding: 5px 7px; color: var(--blue); background: transparent; font-weight: 800; cursor: pointer; }
     .account-name { font-weight: 800; color: var(--navy); }
     .account-sub { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }
+    .account-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px;
+      margin-top: 16px;
+    }
+    .account-card {
+      background: linear-gradient(180deg, #ffffff 0%, #f9fbff 100%);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      padding: 18px 18px 16px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .account-card-header {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding-bottom: 10px; border-bottom: 1px solid var(--line);
+    }
+    .account-card-notes {
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .account-card-stats {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+    }
+    .stat-box {
+      background: #f6f9fc; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+    }
+    .stat-label { display: block; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+    .stat-value { display: block; font-size: 24px; font-weight: 800; color: var(--ink); margin-top: 5px; }
+    .account-pills {
+      display: flex; flex-wrap: wrap; gap: 7px;
+      min-height: 42px;
+    }
+    .archive-browser { margin: 26px 0 8px; }
+    .archive-level[hidden] { display: none; }
+    .archive-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; }
+    .archive-account, .category-card, .notice-card {
+      border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow);
+    }
+    .archive-account { padding: 18px; }
+    .archive-account-top, .archive-account-stats, .notice-card-top, .notice-card-meta, .notice-card-actions {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .archive-account .primary { margin-top: 16px; width: 100%; }
+    .archive-heading { margin: 0 0 14px; }
+    .archive-back { margin-bottom: 14px; }
+    .category-card {
+      padding: 17px; text-align: left; color: var(--ink); cursor: pointer; transition: transform .15s ease, border-color .15s ease;
+    }
+    .category-card:hover { transform: translateY(-2px); border-color: #a9c3ed; }
+    .category-name { display: block; font-size: 15px; font-weight: 800; color: var(--navy); }
+    .category-count { display: block; margin-top: 8px; color: var(--muted); font-size: 12px; }
+    .notice-card { padding: 16px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+    .notice-card-top { align-items: flex-start; }
+    .notice-card-id { font-size: 15px; font-weight: 800; color: var(--blue); overflow-wrap: anywhere; }
+    .notice-card-meta { justify-content: flex-start; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+    .pdf-count-badge {
+      width: 28px; height: 28px; flex: 0 0 28px; display: grid; place-items: center;
+      border: 1px solid #bfd1f5; border-radius: 50%; background: var(--blue-soft); color: var(--blue);
+      font-size: 11px; font-weight: 800;
+    }
+    .notice-card-actions { justify-content: flex-start; flex-wrap: wrap; margin-top: auto; }
+    .archive-empty { grid-column: 1 / -1; padding: 28px 16px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); text-align: center; }
+    .account-pill {
+      appearance: none; border: 1px solid rgba(47, 110, 207, 0.18); border-radius: 999px;
+      background: var(--blue-soft); color: var(--blue); padding: 6px 10px; font-size: 11px; font-weight: 800;
+      cursor: pointer;
+    }
+    .account-pill.empty {
+      background: #f5f7fa; color: var(--muted); border-color: var(--line);
+      cursor: default;
+    }
+    .account-card-actions {
+      display: flex; justify-content: flex-end; margin-top: auto;
+    }
     .toast { position: fixed; right: 24px; bottom: 22px; max-width: min(460px, calc(100vw - 32px)); padding: 13px 16px; background: var(--ink); color: white; border-radius: 5px; box-shadow: var(--shadow); font-size: 13px; line-height: 1.4; opacity: 0; transform: translateY(8px); transition: .18s ease; pointer-events: none; }
     .toast.visible { opacity: 1; transform: translateY(0); }
     @media (max-width: 700px) {
@@ -204,8 +277,9 @@
         </div>
         <nav class="top-nav" aria-label="Main navigation">
           <button class="nav-tab active" type="button" data-view-target="dashboardView" aria-pressed="true">Dashboard</button>
+          <button class="nav-tab" type="button" data-view-target="archiveView" aria-pressed="false">Accounts</button>
           <button class="nav-tab" type="button" data-view-target="noticeView" aria-pressed="false">Notice</button>
-          <button class="nav-tab" type="button" data-view-target="submissionView" aria-pressed="false">Submission</button>
+          <!--<button class="nav-tab" type="button" data-view-target="submissionView" aria-pressed="false">Submission</button>-->
           <button class="nav-tab" type="button" data-view-target="allUsersView" aria-pressed="false">All Users</button>
         </nav>
       </div>
@@ -232,7 +306,7 @@
           <div class="metric"><div class="metric-label">GST accounts</div><div class="metric-value" id="accountTotal">0</div></div>
           <div class="metric"><div class="metric-label">Notice / order IDs</div><div class="metric-value" id="noticeTotal">0</div></div>
           <div class="metric"><div class="metric-label">PDF files</div><div class="metric-value" id="pdfTotal">0</div></div>
-          <div class="metric"><div class="metric-label">Tracked filings</div><div class="metric-value" id="submissionTotal">0</div></div>
+          <div class="metric"><div class="metric-label">New notice / order IDs (24h)</div><div class="metric-value" id="newIdsLastDay">0</div></div>
         </section>
 
         <aside class="notice">
@@ -247,16 +321,28 @@
           <p class="portal-failures" id="portalFailures"></p>
         </section>
 
-        <section>
-          <div class="section-head">
-            <h2>Recent notices</h2>
-            <button class="table-action" type="button" data-open-view="noticeView">View notice register</button>
+      </section>
+
+      <section class="app-view" id="archiveView" data-view hidden>
+        <section class="view-intro">
+          <div class="eyebrow">Local PDF archive</div>
+          <h1>Accounts</h1>
+          <p>Accounts, case categories, and notice records.</p>
+        </section>
+        <section class="archive-browser" aria-label="Browse saved notice files">
+          <div class="archive-level" id="archiveAccountsLevel">
+            <div class="section-head archive-heading"><h2>Choose an account</h2></div>
+            <div class="archive-grid" id="archiveAccountGrid"></div>
           </div>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>Notice / Order ID</th><th>Account</th><th>Type</th><th>Status</th><th>Issued</th><th>Files</th></tr></thead>
-              <tbody id="recentNoticeRows"><tr><td colspan="6" class="empty">Sync local files to index existing exports.</td></tr></tbody>
-            </table>
+          <div class="archive-level" id="archiveCategoriesLevel" hidden>
+            <button class="secondary archive-back" type="button" data-archive-back="accounts">← All accounts</button>
+            <div class="section-head archive-heading"><h2 id="archiveAccountTitle">Case categories</h2></div>
+            <div class="archive-grid" id="archiveCategoryGrid"></div>
+          </div>
+          <div class="archive-level" id="archiveFilesLevel" hidden>
+            <button class="secondary archive-back" type="button" data-archive-back="categories">← Categories</button>
+            <div class="section-head archive-heading"><h2 id="archiveFilesTitle">Notice files</h2><span class="run-summary" id="archiveFileCount"></span></div>
+            <div class="archive-grid" id="archiveNoticeGrid"></div>
           </div>
         </section>
       </section>
@@ -274,6 +360,7 @@
           </div>
           <div class="filters">
             <select id="accountFilter" aria-label="Filter by account"><option value="">All accounts</option></select>
+            <select id="caseTypeFilter" aria-label="Filter by case type"><option value="">All case types</option></select>
             <input id="searchInput" type="search" placeholder="Search notice ID, type, or status" aria-label="Search notices">
           </div>
           <div class="table-wrap">
@@ -360,12 +447,7 @@
           <h2>Account overview</h2>
           <span class="run-summary" id="allUsersCount">0 accounts</span>
         </div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>GST account</th><th>Notice records</th><th>PDF files</th><th></th></tr></thead>
-            <tbody id="accountRows"><tr><td colspan="4" class="empty">No configured accounts found.</td></tr></tbody>
-          </table>
-        </div>
+        <div id="accountGrid" class="account-grid" aria-live="polite"></div>
       </section>
     </main>
   </div>
@@ -373,6 +455,7 @@
 
   <script>
     const accountFilter = document.getElementById('accountFilter');
+    const caseTypeFilter = document.getElementById('caseTypeFilter');
     const searchInput = document.getElementById('searchInput');
     const noticeRows = document.getElementById('noticeRows');
     const syncButton = document.getElementById('syncButton');
@@ -384,6 +467,8 @@
     let submissionRecords = [];
     let toastTimer;
     let activePortalJobId = '';
+    let archiveAccountId = '';
+    let archiveCaseType = null;
     const terminalJobStatuses = new Set(['completed', 'completed_with_errors', 'no_new_ids', 'failed', 'interrupted']);
 
     function escapeHtml(value) {
@@ -408,7 +493,7 @@
         const download = pdfCount
           ? (() => {
               const params = new URLSearchParams({account: notice.account_id, notice: notice.notice_id, case_type: notice.case_type});
-              return `<a class="download-button" role="button" href="/api/download-pdf-folder?${params}">Download folder (${pdfCount})</a>`;
+              return `<a class="download-button" role="button" href="/api/download-pdf-folder?${params}">Download all PDFs (.zip)</a>`;
             })()
           : '<span class="download-button disabled" aria-disabled="true">No PDFs</span>';
         const account = escapeHtml(notice.account_id);
@@ -425,21 +510,109 @@
       }).join('');
     }
 
-    function renderAccounts(accounts) {
+    function renderArchive(state) {
+      const accounts = state.accounts || [];
+      const accountCaseTypes = state.account_case_types || [];
+      const notices = state.notices || [];
+      const account = accounts.find(item => item.account_id === archiveAccountId);
+      const accountLevel = document.getElementById('archiveAccountsLevel');
+      const categoryLevel = document.getElementById('archiveCategoriesLevel');
+      const filesLevel = document.getElementById('archiveFilesLevel');
+      accountLevel.hidden = Boolean(archiveAccountId);
+      categoryLevel.hidden = !account || archiveCaseType !== null;
+      filesLevel.hidden = !account || archiveCaseType === null;
+
+      document.getElementById('archiveAccountGrid').innerHTML = accounts.length
+        ? accounts.map(item => `
+            <article class="archive-account">
+              <div><div class="account-name">${escapeHtml(item.display_name)}</div><span class="account-sub">${escapeHtml(item.account_id)}</span></div>
+              <button class="primary" type="button" data-archive-account="${escapeHtml(item.account_id)}">Open account</button>
+            </article>`).join('')
+        : '<div class="archive-empty">No configured accounts found. Sync local files to begin.</div>';
+
+      if (!account) return;
+      document.getElementById('archiveAccountTitle').textContent = `${account.display_name} · Categories`;
+      const categories = accountCaseTypes.filter(item => item.account_id === account.account_id);
+      document.getElementById('archiveCategoryGrid').innerHTML = categories.length
+        ? categories.map(item => `
+            <button class="category-card" type="button" data-archive-category="${escapeHtml(item.case_type || '__UNCATEGORIZED__')}">
+              <span class="category-name">${escapeHtml(item.case_type || 'Uncategorized')}</span>
+              <span class="category-count">${Number(item.notice_count || 0).toLocaleString()} notice / order IDs</span>
+            </button>`).join('')
+        : '<div class="archive-empty">No indexed categories for this account yet.</div>';
+
+      if (archiveCaseType === null) return;
+      const caseTypeLabel = archiveCaseType || 'Uncategorized';
+      document.getElementById('archiveFilesTitle').textContent = `${account.display_name} · ${caseTypeLabel}`;
+      document.getElementById('archiveFileCount').textContent = `${notices.length} notice record${notices.length === 1 ? '' : 's'}`;
+      document.getElementById('archiveNoticeGrid').innerHTML = notices.length
+        ? notices.map(notice => {
+            const params = new URLSearchParams({account: notice.account_id, notice: notice.notice_id, case_type: notice.case_type});
+            const pdfCount = Number(notice.pdf_count || 0);
+            const download = pdfCount
+              ? `<a class="download-button" role="button" href="/api/download-pdf-folder?${params}">Download all PDFs (.zip)</a>`
+              : '<span class="download-button disabled" aria-disabled="true">No PDFs indexed</span>';
+            return `<article class="notice-card">
+              <div class="notice-card-top"><span class="notice-card-id">${escapeHtml(notice.notice_id)}</span><span class="pdf-count-badge" title="${pdfCount} PDF files" aria-label="${pdfCount} PDF files">${pdfCount}</span></div>
+              <span class="tag">${escapeHtml(notice.case_type || 'Uncategorized')}</span>
+              ${notice.description ? `<div class="sub">${escapeHtml(notice.description)}</div>` : ''}
+              <div class="notice-card-meta"><span>${escapeHtml(notice.case_status || 'Status not recorded')}</span><span>Issued ${escapeHtml(notice.issue_date || 'date not recorded')}</span></div>
+              <div class="notice-card-actions">${download}<button class="table-action" type="button" data-track-notice data-account="${escapeHtml(notice.account_id)}" data-notice="${escapeHtml(notice.notice_id)}" data-case-type="${escapeHtml(notice.case_type || '')}">Track filing</button></div>
+            </article>`;
+          }).join('')
+        : '<div class="archive-empty">No notice records found for this category.</div>';
+    }
+
+    async function loadArchive() {
+      const params = new URLSearchParams();
+      if (archiveAccountId) params.set('account', archiveAccountId);
+      if (archiveCaseType !== null) params.set('case_type', archiveCaseType || '__UNCATEGORIZED__');
+      const response = await fetch(`/api/archive?${params}`, {cache: 'no-store'});
+      const state = await response.json();
+      if (!response.ok) throw new Error(state.detail || 'Could not load the PDF archive.');
+      renderArchive(state);
+    }
+
+    function renderAccounts(accounts, accountCaseTypes = []) {
+      const grid = document.getElementById('accountGrid');
       document.getElementById('allUsersCount').textContent = `${accounts.length} account${accounts.length === 1 ? '' : 's'}`;
-      document.getElementById('accountRows').innerHTML = accounts.length
-        ? accounts.map(account => `<tr>
-            <td><span class="account-name">${escapeHtml(account.display_name)}</span><span class="account-sub">${escapeHtml(account.account_id)}</span></td>
-            <td>${Number(account.notice_count || 0).toLocaleString()}</td>
-            <td>${Number(account.document_count || 0).toLocaleString()}</td>
-            <td><button class="table-action" type="button" data-account-notices="${escapeHtml(account.account_id)}">View notices</button></td>
-          </tr>`).join('')
-        : '<tr><td colspan="4" class="empty">No configured accounts found.</td></tr>';
+      grid.innerHTML = accounts.length
+        ? accounts.map(account => {
+            const types = accountCaseTypes.filter(entry => entry.account_id === account.account_id);
+            const pills = types.length
+              ? types.map(entry => `<button class="account-pill" type="button" data-account-case-type="${escapeHtml(account.account_id)}|${escapeHtml(entry.case_type)}">${escapeHtml(entry.case_type)} · ${Number(entry.notice_count || 0).toLocaleString()}</button>`).join('')
+              : '<span class="account-pill empty">No case types</span>';
+            return `
+              <article class="account-card">
+                <div class="account-card-header">
+                  <div class="account-card-notes">
+                    <span class="account-name">${escapeHtml(account.display_name)}</span>
+                    <span class="account-sub">${escapeHtml(account.account_id)}</span>
+                  </div>
+                  <button class="table-action" type="button" data-account-notices="${escapeHtml(account.account_id)}">View notices</button>
+                </div>
+                <div class="account-card-stats">
+                  <div class="stat-box">
+                    <span class="stat-label">Notices</span>
+                    <span class="stat-value">${Number(account.notice_count || 0).toLocaleString()}</span>
+                  </div>
+                  <div class="stat-box">
+                    <span class="stat-label">PDFs</span>
+                    <span class="stat-value">${Number(account.document_count || 0).toLocaleString()}</span>
+                  </div>
+                </div>
+                <div>
+                  <div class="sub" style="margin-bottom:8px;">Case categories</div>
+                  <div class="account-pills">${pills}</div>
+                </div>
+              </article>
+            `;
+          }).join('')
+        : '<div class="empty" style="padding:40px 16px;">No configured accounts found.</div>';
     }
 
     function renderSubmissions(records) {
       submissionRecords = records;
-      document.getElementById('submissionTotal').textContent = records.length.toLocaleString();
       document.getElementById('submissionCountLabel').textContent = `${records.length} record${records.length === 1 ? '' : 's'}`;
       submissionRows.innerHTML = records.length
         ? records.map(record => {
@@ -545,10 +718,24 @@
       }
     }
 
+    function refreshCaseTypeFilter(state) {
+      const selectedAccount = accountFilter.value;
+      const selectedCaseType = caseTypeFilter.value;
+      const availableTypes = [...new Set(
+        (state.account_case_types || [])
+          .filter(entry => !selectedAccount || entry.account_id === selectedAccount)
+          .map(entry => entry.case_type)
+          .filter(Boolean)
+      )];
+      caseTypeFilter.innerHTML = '<option value="">All case types</option>' + availableTypes.map(type => `<option value="${escapeHtml(type)}">${escapeHtml(type)}</option>`).join('');
+      caseTypeFilter.value = availableTypes.includes(selectedCaseType) ? selectedCaseType : '';
+    }
+
     async function loadState() {
       const params = new URLSearchParams();
       if (searchInput.value.trim()) params.set('q', searchInput.value.trim());
       if (accountFilter.value) params.set('account', accountFilter.value);
+      if (caseTypeFilter.value) params.set('case_type', caseTypeFilter.value);
       const response = await fetch(`/api/state?${params}`, {
         cache: 'no-store',
         headers: {
@@ -562,6 +749,7 @@
       document.getElementById('accountTotal').textContent = state.totals.accounts;
       document.getElementById('noticeTotal').textContent = state.totals.notices;
       document.getElementById('pdfTotal').textContent = state.totals.pdfs;
+      document.getElementById('newIdsLastDay').textContent = state.totals.new_ids_last_24h;
       const currentAccount = accountFilter.value;
       accountFilter.innerHTML = '<option value="">All accounts</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)} (${account.notice_count})</option>`).join('');
       accountFilter.value = state.accounts.some(account => account.account_id === currentAccount) ? currentAccount : '';
@@ -575,10 +763,10 @@
       submissionForm.elements.account_id.value = state.accounts.some(account => account.account_id === selectedSubmissionAccount)
         ? selectedSubmissionAccount
         : (state.accounts.length === 1 ? state.accounts[0].account_id : '');
-      renderAccounts(state.accounts);
+      refreshCaseTypeFilter(state);
+      renderAccounts(state.accounts, state.account_case_types || []);
       renderNotices(state.notices);
-      renderNotices(state.notices.slice(0, 6), document.getElementById('recentNoticeRows'));
-      document.getElementById('resultCount').textContent = `Showing ${state.notices.length} case records (${state.totals.case_records} total); ${state.totals.notices} unique IDs indexed (maximum 500 records).`;
+      document.getElementById('resultCount').textContent = `Showing ${state.notices.length} case records (${state.totals.case_records} total); ${state.totals.notices} unique notice ID/type records indexed (maximum 500 records).`;
       if (state.last_run) {
         const date = new Date(state.last_run.finished_at).toLocaleString();
         document.getElementById('runSummary').textContent = `${date} · ${state.last_run.message}`;
@@ -592,12 +780,16 @@
         }
       }
       await loadSubmissions();
+      if (!document.getElementById('archiveView').hidden) await loadArchive();
     }
 
     document.addEventListener('click', event => {
       const navButton = event.target.closest('[data-view-target]');
       if (navButton) {
         showView(navButton.dataset.viewTarget);
+        if (navButton.dataset.viewTarget === 'archiveView') {
+          loadArchive().catch(error => showToast(error.message));
+        }
         return;
       }
       const openViewButton = event.target.closest('[data-open-view]');
@@ -605,9 +797,40 @@
         showView(openViewButton.dataset.openView);
         return;
       }
+      const archiveAccountButton = event.target.closest('[data-archive-account]');
+      if (archiveAccountButton) {
+        archiveAccountId = archiveAccountButton.dataset.archiveAccount;
+        archiveCaseType = null;
+        loadArchive().catch(error => showToast(error.message));
+        return;
+      }
+      const archiveCategoryButton = event.target.closest('[data-archive-category]');
+      if (archiveCategoryButton) {
+        const selectedType = archiveCategoryButton.dataset.archiveCategory;
+        archiveCaseType = selectedType === '__UNCATEGORIZED__' ? '' : selectedType;
+        loadArchive().catch(error => showToast(error.message));
+        return;
+      }
+      const archiveBackButton = event.target.closest('[data-archive-back]');
+      if (archiveBackButton) {
+        archiveCaseType = null;
+        if (archiveBackButton.dataset.archiveBack === 'accounts') archiveAccountId = '';
+        loadArchive().catch(error => showToast(error.message));
+        return;
+      }
       const accountButton = event.target.closest('[data-account-notices]');
       if (accountButton) {
         accountFilter.value = accountButton.dataset.accountNotices;
+        caseTypeFilter.value = '';
+        showView('noticeView');
+        loadState().catch(error => showToast(error.message));
+        return;
+      }
+      const accountCaseTypeButton = event.target.closest('[data-account-case-type]');
+      if (accountCaseTypeButton) {
+        const [accountId, caseType] = accountCaseTypeButton.dataset.accountCaseType.split('|');
+        accountFilter.value = accountId;
+        caseTypeFilter.value = caseType || '';
         showView('noticeView');
         loadState().catch(error => showToast(error.message));
         return;
@@ -638,7 +861,10 @@
 
     window.addEventListener('hashchange', () => {
       const viewId = location.hash.slice(1);
-      if (document.getElementById(viewId)?.matches('[data-view]')) showView(viewId, false);
+      if (document.getElementById(viewId)?.matches('[data-view]')) {
+        showView(viewId, false);
+        if (viewId === 'archiveView') loadArchive().catch(error => showToast(error.message));
+      }
     });
 
     submissionForm.addEventListener('submit', async event => {
@@ -726,7 +952,11 @@
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => loadState().catch(error => showToast(error.message)), 180);
     });
-    accountFilter.addEventListener('change', () => loadState().catch(error => showToast(error.message)));
+    accountFilter.addEventListener('change', () => {
+      if (!accountFilter.value) caseTypeFilter.value = '';
+      loadState().catch(error => showToast(error.message));
+    });
+    caseTypeFilter.addEventListener('change', () => loadState().catch(error => showToast(error.message)));
     const initialView = location.hash.slice(1);
     if (document.getElementById(initialView)?.matches('[data-view]')) showView(initialView, false);
     loadState().catch(error => showToast(error.message));

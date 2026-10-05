@@ -38,6 +38,25 @@ def missing_case_folder_identities(scraper, known_notice_rows):
     return missing
 
 
+def _build_failed_case_message(result: dict[str, Any]) -> str:
+    failed_ids = result.get("failed_notice_ids", []) or []
+    ordered_ids = []
+    seen = set()
+    for failed_id in failed_ids:
+        if failed_id in seen:
+            continue
+        seen.add(failed_id)
+        ordered_ids.append(str(failed_id))
+
+    message = (
+        f"Processed {int(result.get('new_ids', 0))} new ID(s); "
+        f"{int(result.get('failed_cases', 0))} case(s) need review."
+    )
+    if ordered_ids:
+        message += " Manual review: " + "; ".join(ordered_ids)[:1200]
+    return message
+
+
 def _write_job(
     job_id: str,
     database_path=None,
@@ -220,17 +239,9 @@ def _run_portal_job(job_id: str, account_id: str) -> None:
         failed_cases = int(result.get("failed_cases", 0))
         if failed_cases:
             status = "completed_with_errors"
-            message = (
-                f"Processed {new_ids} new ID(s); {failed_cases} case(s) need review."
-            )
+            message = _build_failed_case_message(result)
             if retry_cases:
                 message += f" Re-extracted {retry_cases} case(s) with missing folders."
-            failed_ids = result.get("failed_notice_ids", [])
-            if failed_ids:
-                message += " Manual review: " + "; ".join(failed_ids)[:1200]
-            failed_ids = result.get("failed_notice_ids", [])
-            if failed_ids:
-                message += " Manual review: " + "; ".join(failed_ids)[:1200]
         elif new_ids == 0 and retry_cases == 0:
             status = "no_new_ids"
             message = (

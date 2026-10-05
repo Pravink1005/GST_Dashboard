@@ -1,6 +1,7 @@
 import csv
 import sqlite3
 import zipfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import gst_dashboard
@@ -111,12 +112,113 @@ def test_local_sync_baselines_existing_ids_and_reports_only_new_ids(
     assert indexed_filenames == {"appeal.pdf", "notice.pdf", "order.pdf"}
 
     state = gst_dashboard.read_dashboard_state(database_path=database_path)
-    assert state["totals"]["notices"] == 3
+    assert state["totals"]["notices"] == 4
     assert state["totals"]["case_records"] == 4
     determination_case = next(
         row for row in state["notices"] if row["notice_id"] == "ID-2"
     )
     assert determination_case["pdf_count"] == 1
+
+
+def test_account_case_type_summary_groups_notices_and_documents(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(gst_dashboard, "BASE_DIR", tmp_path)
+    database_path = tmp_path / "state" / "dashboard.sqlite3"
+    gst_dashboard.initialize_database(database_path)
+    with sqlite3.connect(database_path) as connection:
+        connection.execute(
+            "INSERT INTO accounts VALUES (?, ?, ?, ?)",
+            ("SRS_Imp17", "SRS_Imp17", "downloads/SRS_Imp17", "now"),
+        )
+        connection.executemany(
+            "INSERT INTO notices (account_id, notice_id, case_type, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?)",
+            [
+                ("SRS_Imp17", "ID-1", "Appeal", "now", "now"),
+                ("SRS_Imp17", "ID-2", "Appeal", "now", "now"),
+                ("SRS_Imp17", "ID-3", "Audit", "now", "now"),
+            ],
+        )
+        connection.executemany(
+            "INSERT INTO documents (account_id, notice_id, case_type, file_path, filename, document_type, indexed_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [
+                ("SRS_Imp17", "ID-1", "Appeal", "downloads/SRS_Imp17/Appeal/ID-1__Appeal/NOTICE.pdf", "NOTICE.pdf", "NOTICE", "now"),
+                ("SRS_Imp17", "ID-1", "Appeal", "downloads/SRS_Imp17/Appeal/ID-1__Appeal/ORDER.pdf", "ORDER.pdf", "ORDERS", "now"),
+                ("SRS_Imp17", "ID-3", "Audit", "downloads/SRS_Imp17/Audit/ID-3__Audit/REPORT.pdf", "REPORT.pdf", "REPORT", "now"),
+            ],
+        )
+
+    state = gst_dashboard.read_dashboard_state(database_path=database_path)
+    summary = {}
+    for row in state["account_case_types"]:
+        summary.setdefault(row["account_id"], {})[row["case_type"]] = {
+            "notice_count": row["notice_count"],
+            "pdf_count": row["pdf_count"],
+        }
+
+    assert summary["SRS_Imp17"]["Appeal"]["notice_count"] == 2
+    assert summary["SRS_Imp17"]["Appeal"]["pdf_count"] == 2
+    assert summary["SRS_Imp17"]["Audit"]["notice_count"] == 1
+    assert summary["SRS_Imp17"]["Audit"]["pdf_count"] == 1
+
+
+def test_dashboard_counts_unique_ids_first_seen_within_last_24_hours(tmp_path):
+    database_path = tmp_path / "state" / "dashboard.sqlite3"
+    gst_dashboard.initialize_database(database_path)
+    now = datetime.now(timezone.utc)
+    recent = now.isoformat(timespec="seconds")
+    older = (now - timedelta(hours=25)).isoformat(timespec="seconds")
+    with sqlite3.connect(database_path) as connection:
+        connection.execute(
+            "INSERT INTO accounts VALUES (?, ?, ?, ?)",
+            ("SRS_Imp17", "SRS_Imp17", "downloads/SRS_Imp17", recent),
+        )
+        connection.executemany(
+            "INSERT INTO notices (account_id, notice_id, case_type, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?, ?)",
+            [
+                ("SRS_Imp17", "NEW-1", "Appeal", recent, recent),
+                ("SRS_Imp17", "NEW-1", "Audit", recent, recent),
+                ("SRS_Imp17", "OLD-1", "Appeal", older, recent),
+            ],
+        )
+
+    state = gst_dashboard.read_dashboard_state(database_path=database_path)
+
+    assert state["totals"]["new_ids_last_24h"] == 2
+
+
+def test_archive_returns_all_unique_notice_id_type_pairs(tmp_path, monkeypatch):
+    database_path = tmp_path / "state" / "dashboard.sqlite3"
+    gst_dashboard.initialize_database(database_path)
+    with sqlite3.connect(database_path) as connection:
+        connection.execute(
+            "INSERT INTO accounts VALUES (?, ?, ?, ?)",
+            ("SRS_Imp17", "SRS_Imp17", "downloads/SRS_Imp17", "now"),
+        )
+    rows = [
+        {"Notice_Demand_Order_Id": f"ID-{index:03}", "Type": "Audit"}
+        for index in range(500)
+    ]
+    rows.extend([
+        {"Notice_Demand_Order_Id": "ID-000", "Type": "Audit"},
+        {"Notice_Demand_Order_Id": "ID-000", "Type": "Appeal"},
+    ])
+    with gst_dashboard.connect_database(database_path) as connection:
+        gst_dashboard.upsert_summary_rows(
+            connection, "SRS_Imp17", rows, baseline=False
+        )
+    monkeypatch.setattr(gst_dashboard, "DATABASE_PATH", database_path)
+
+    archive = gst_dashboard.api_archive("SRS_Imp17")
+    notice_types = [
+        notice["case_type"]
+        for notice in archive["notices"]
+        if notice["notice_id"] == "ID-000"
+    ]
+
+    assert len(archive["notices"]) == 501
+    assert archive["accounts"][0]["notice_count"] == 501
+    assert sorted(notice_types) == ["Appeal", "Audit"]
 
 
 def test_configured_account_is_available_before_first_database_sync(

@@ -52,6 +52,24 @@ def test_job_progress_and_failure_keep_scan_totals(tmp_path):
     assert job["finished_at"]
 
 
+def test_failed_case_summary_deduplicates_manual_review_ids():
+    result = {
+        "new_ids": 24,
+        "failed_cases": 1,
+        "failed_notice_ids": [
+            "ZD3306260176099 | Appeal",
+            "ZD3306260176099 | Appeal",
+        ],
+    }
+
+    message = gst_portal_worker._build_failed_case_message(result)
+
+    assert message == (
+        "Processed 24 new ID(s); 1 case(s) need review. "
+        "Manual review: ZD3306260176099 | Appeal"
+    )
+
+
 def test_start_portal_job_rejects_unconfigured_account_without_launching_browser():
     with pytest.raises(HTTPException) as error:
         gst_portal_worker.start_portal_job("not-a-configured-account")
