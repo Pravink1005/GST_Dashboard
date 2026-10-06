@@ -635,9 +635,13 @@ def select_unseen_notice_rows(
 
 
 def select_target_notice_rows(rows, target_identity):
-    """Select only one exact notice ID and case-type identity."""
+    """Select a notice ID, optionally narrowed to one case type."""
     target = tuple(str(value or "").strip() for value in target_identity)
-    return [row for row in rows if notice_identity(row) == target]
+    return [
+        row for row in rows
+        if notice_identity(row)[0] == target[0]
+        and (not target[1] or notice_identity(row)[1] == target[1])
+    ]
 
 
 def merge_extracted_notice_rows(existing_rows, new_rows):

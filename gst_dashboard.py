@@ -203,6 +203,12 @@ class PortalRetryPayload(BaseModel):
     case_type: str = Field(max_length=180)
 
 
+class SingleCaseExtractPayload(BaseModel):
+    account_id: str = Field(min_length=1, max_length=120)
+    notice_id: str = Field(min_length=1, max_length=180)
+    case_type: str = Field(default="", max_length=180)
+
+
 class ArchiveDeletePayload(BaseModel):
     account_id: str = Field(min_length=1, max_length=120)
     case_type: str = Field(max_length=180)
@@ -1122,6 +1128,79 @@ def api_start_portal_retry(payload: PortalRetryPayload) -> dict[str, str]:
         target_notice_id=payload.notice_id.strip(),
         target_case_type=payload.case_type.strip(),
     )
+
+
+@app.post("/api/portal-extract-case")
+def api_extract_single_case(payload: SingleCaseExtractPayload) -> dict[str, Any]:
+    import main as scraper
+    from gst_portal_worker import start_portal_job
+
+    account_id = payload.account_id.strip()
+    notice_id = payload.notice_id.strip()
+    requested_type = payload.case_type.strip()
+    if not notice_id:
+        raise HTTPException(status_code=422, detail="Enter a Notice / Demand Order ID.")
+
+    account = next(
+        (
+            configured
+            for configured in scraper.resolve_accounts()
+            if scraper.sanitize_account_name(configured.get("username") or "")
+            == account_id
+        ),
+        None,
+    )
+    if account is None:
+        raise HTTPException(status_code=404, detail="Select a configured GST account first.")
+
+    scraper.set_active_account(account)
+    saved_rows = []
+    if os.path.isfile(scraper.OUTPUT_CSV):
+        try:
+            with open(scraper.OUTPUT_CSV, newline="", encoding="utf-8-sig") as source:
+                saved_rows = [
+                    row for row in csv.DictReader(source)
+                    if row.get("Notice_Demand_Order_Id", "").strip() == notice_id
+                    and (
+                        not requested_type
+                        or row.get("Type", "").strip() == requested_type
+                    )
+                ]
+        except (OSError, csv.Error, UnicodeError) as error:
+            raise HTTPException(
+                status_code=500,
+                detail="Could not read the account’s saved extraction summary.",
+            ) from error
+
+    matching_types = sorted({row.get("Type", "").strip() for row in saved_rows})
+    if not requested_type and len(matching_types) > 1:
+        return {
+            "status": "choose_category",
+            "notice_id": notice_id,
+            "case_types": matching_types,
+        }
+    case_type = requested_type or (matching_types[0] if matching_types else "")
+
+    for row in saved_rows:
+        if scraper.has_complete_saved_case_artifacts(row):
+            return {
+                "status": "available",
+                "notice_id": notice_id,
+                "case_type": row.get("Type", "").strip(),
+                "pdf_count": len([
+                    path for path in row.get("PDF_Files", "").split("|") if path.strip()
+                ]),
+                "tab_csv_count": len([
+                    path for path in row.get("Tab_CSV_Files", "").split("|") if path.strip()
+                ]),
+            }
+
+    job = start_portal_job(
+        account_id,
+        target_notice_id=notice_id,
+        target_case_type=case_type,
+    )
+    return {**job, "notice_id": notice_id, "case_type": case_type}
 
 
 @app.get("/api/portal-jobs/{job_id}")

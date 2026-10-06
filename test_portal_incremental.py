@@ -226,3 +226,15 @@ def test_targeted_retry_selects_only_the_exact_id_and_case_type():
     retry_rows = main.select_target_notice_rows(rows, ("TARGET-1", "Appeal"))
 
     assert retry_rows == [rows[0]]
+
+
+def test_targeted_extract_matches_notice_id_without_known_case_type():
+    rows = [
+        {"Notice_Demand_Order_Id": "TARGET-1", "Type": "Appeal"},
+        {"Notice_Demand_Order_Id": "TARGET-1", "Type": "Audit"},
+        {"Notice_Demand_Order_Id": "TARGET-2", "Type": "Appeal"},
+    ]
+
+    retry_rows = main.select_target_notice_rows(rows, ("TARGET-1", ""))
+
+    assert retry_rows == rows[:2]

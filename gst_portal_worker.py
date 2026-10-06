@@ -246,9 +246,12 @@ def _run_portal_job(
         failed_cases = int(result.get("failed_cases", 0))
         if target_identity is not None and not failed_cases:
             status = "completed"
-            message = (
-                f"Re-extracted {target_identity[0]} | {target_identity[1]}."
+            target_label = (
+                f"{target_identity[0]} | {target_identity[1]}"
+                if target_identity[1]
+                else target_identity[0]
             )
+            message = f"Re-extracted {target_label}."
         elif failed_cases:
             status = "completed_with_errors"
             message = _build_failed_case_message(result)
@@ -310,19 +313,6 @@ def start_portal_job(
                 status_code=404,
                 detail="Select an account configured for the scraper first.",
             )
-        if target_identity is not None:
-            with gst_dashboard.connect_database() as connection:
-                known_case = connection.execute(
-                    """SELECT 1 FROM notices
-                       WHERE account_id = ? AND notice_id = ? AND case_type = ?""",
-                    (account_id, target_identity[0], target_identity[1]),
-                ).fetchone()
-            if known_case is None:
-                raise HTTPException(
-                    status_code=404,
-                    detail="The selected case is not in the local archive.",
-                )
-
         job_id = str(uuid.uuid4())
         now = gst_dashboard.utc_now()
         with gst_dashboard.connect_database() as connection:

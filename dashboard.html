@@ -65,6 +65,12 @@
     .intro { display: flex; align-items: center; justify-content: space-between; gap: 28px; padding: 25px 0 16px; border-bottom: 1px solid var(--line); margin-bottom: 13px; }
     .actions { display: grid; gap: 7px; width: min(100%, 470px); }
     .portal-command { display: grid; grid-template-columns: minmax(150px, 1fr) auto; gap: 8px; }
+    .single-case-form { display: grid; grid-template-columns: auto minmax(180px, 1fr) minmax(130px, auto) auto; align-items: center; gap: 9px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .single-case-label { color: var(--navy); font-size: 12px; font-weight: 800; }
+    .single-case-form input { width: 100%; }
+    .single-case-result { grid-column: 2 / -1; min-height: 16px; color: var(--muted); font-size: 12px; }
+    .single-case-result[data-state="available"] { color: var(--green); font-weight: 700; }
+    .single-case-result[data-state="error"] { color: #a73636; }
     .utility-actions { display: flex; justify-content: flex-end; gap: 7px; }
     .eyebrow { color: var(--green); text-transform: uppercase; font-size: 10px; font-weight: 800; letter-spacing: .12em; }
     h1 { margin: 6px 0 4px; font: 700 36px/1.08 Georgia, "Times New Roman", serif; color: var(--ink); }
@@ -265,6 +271,10 @@
       .intro { align-items: flex-start; flex-direction: column; padding: 25px 0 18px; }
       .actions { width: 100%; }
       .portal-command { grid-template-columns: minmax(0, 1fr) auto; }
+      .single-case-form { grid-template-columns: minmax(0, 1fr) auto; }
+      .single-case-label { grid-column: 1 / -1; }
+      .single-case-form input, .single-case-form select { min-width: 0; }
+      .single-case-result { grid-column: 1 / -1; }
       .utility-actions > button { flex: 1; }
       h1 { font-size: 31px; }
       .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -332,6 +342,14 @@
             </div>
           </div>
         </section>
+
+        <form class="single-case-form" id="singleCaseForm">
+          <label class="single-case-label" for="singleCaseNoticeId">Single case</label>
+          <input id="singleCaseNoticeId" name="notice_id" type="search" maxlength="180" placeholder="Enter Notice / Order ID" autocomplete="off" required>
+          <select id="singleCaseType" name="case_type" aria-label="Case category" hidden><option value="">Choose category</option></select>
+          <button class="secondary" id="singleCaseSubmit" type="submit">Find or extract</button>
+          <span class="single-case-result" id="singleCaseResult" role="status" aria-live="polite">Saved data is checked first; missing data is extracted for this case only.</span>
+        </form>
 
         <section class="portal-progress" id="portalProgress" data-status="idle" aria-live="polite">
           <div class="progress-head">
@@ -510,6 +528,7 @@
     const resetButton = document.getElementById('resetButton');
     const portalAccount = document.getElementById('portalAccount');
     const portalCheckButton = document.getElementById('portalCheckButton');
+    const singleCaseForm = document.getElementById('singleCaseForm');
     const submissionForm = document.getElementById('submissionForm');
     const gstAccountForm = document.getElementById('gstAccountForm');
     const submissionRows = document.getElementById('submissionRows');
@@ -1124,6 +1143,63 @@
       } catch (error) {
         portalCheckButton.disabled = false;
         showToast(error.message || 'Could not start portal check.');
+      }
+    });
+
+    singleCaseForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      const resultLabel = document.getElementById('singleCaseResult');
+      const caseTypeSelect = document.getElementById('singleCaseType');
+      const submitButton = document.getElementById('singleCaseSubmit');
+      if (!portalAccount.value) {
+        resultLabel.dataset.state = 'error';
+        resultLabel.textContent = 'Choose a GST account above first.';
+        return;
+      }
+
+      submitButton.disabled = true;
+      submitButton.textContent = 'Checking...';
+      resultLabel.dataset.state = 'checking';
+      resultLabel.textContent = 'Checking saved files for this Notice / Order ID...';
+      try {
+        const response = await fetch('/api/portal-extract-case', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            account_id: portalAccount.value,
+            notice_id: document.getElementById('singleCaseNoticeId').value.trim(),
+            case_type: caseTypeSelect.value
+          })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || 'Could not check this case.');
+        if (result.status === 'choose_category') {
+          caseTypeSelect.innerHTML = '<option value="">Choose category</option>'
+            + result.case_types.map(caseType => `<option value="${escapeHtml(caseType)}">${escapeHtml(caseType || 'Uncategorized')}</option>`).join('');
+          caseTypeSelect.hidden = false;
+          resultLabel.dataset.state = 'choose';
+          resultLabel.textContent = 'This ID exists in multiple categories. Choose the category, then submit again.';
+          caseTypeSelect.focus();
+          return;
+        }
+        caseTypeSelect.hidden = true;
+        if (result.status === 'available') {
+          resultLabel.dataset.state = 'available';
+          resultLabel.textContent = `Data already available: ${result.notice_id} | ${result.case_type || 'Uncategorized'} · ${result.pdf_count} PDFs · ${result.tab_csv_count} tab exports. No download started.`;
+          return;
+        }
+
+        activePortalJobId = result.job_id;
+        resultLabel.dataset.state = 'extracting';
+        resultLabel.textContent = `Extracting ${result.notice_id}${result.case_type ? ` | ${result.case_type}` : ''}. Complete CAPTCHA/login in the visible browser if prompted.`;
+        renderPortalJob({status: 'queued', phase: 'queued', message: `Starting extraction for ${result.notice_id}.`});
+        pollPortalJob(result.job_id);
+      } catch (error) {
+        resultLabel.dataset.state = 'error';
+        resultLabel.textContent = error.message || 'Could not check this case.';
+      } finally {
+        submitButton.disabled = false;
+        submitButton.textContent = 'Find or extract';
       }
     });
 
