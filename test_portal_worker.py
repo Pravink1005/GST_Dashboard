@@ -117,6 +117,55 @@ def test_unique_download_path_reuses_existing_valid_pdf(tmp_path):
     assert reused == str(existing)
 
 
+def test_complete_saved_case_artifacts_survive_temporary_portal_failure(tmp_path):
+    pdf_path = tmp_path / "case.pdf"
+    tab_path = tmp_path / "APPLICATIONS.csv"
+    pdf_path.write_bytes(b"%PDF-1.4\nvalid")
+    tab_path.write_text("Column\nvalue\n", encoding="utf-8")
+    saved_row = {
+        "PDF_Downloaded": "Yes",
+        "PDF_Files": str(pdf_path),
+        "Tab_CSV_Files": str(tab_path),
+    }
+
+    assert main.has_complete_saved_case_artifacts(saved_row)
+
+    tab_path.unlink()
+
+    assert not main.has_complete_saved_case_artifacts(saved_row)
+
+
+def test_manual_review_queue_clears_processed_cases_and_keeps_unrelated_entries(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(main, "BASE_DIR", str(tmp_path))
+    queue_path = tmp_path / "needs_manual_review.txt"
+    queue_path.write_text(
+        "resolved | Appeal\nunrelated | Audit\n",
+        encoding="utf-8",
+    )
+    processed_rows = [
+        {"Notice_Demand_Order_Id": "resolved", "Type": "Appeal"},
+        {"Notice_Demand_Order_Id": "failed", "Type": "Appeal"},
+    ]
+
+    main.update_manual_review_queue(processed_rows, [("failed", "Appeal")])
+
+    assert queue_path.read_text(encoding="utf-8").splitlines() == [
+        "failed | Appeal",
+        "unrelated | Audit",
+    ]
+
+    main.update_manual_review_queue(
+        [{"Notice_Demand_Order_Id": "failed", "Type": "Appeal"}],
+        [],
+    )
+
+    assert queue_path.read_text(encoding="utf-8").splitlines() == [
+        "unrelated | Audit",
+    ]
+
+
 def test_start_portal_job_rejects_unconfigured_account_without_launching_browser():
     with pytest.raises(HTTPException) as error:
         gst_portal_worker.start_portal_job("not-a-configured-account")

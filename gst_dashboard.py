@@ -771,6 +771,7 @@ def read_dashboard_state(
     case_type: str = "",
     database_path: Path = DATABASE_PATH,
     max_notices: int | None = 500,
+    sort_by_issue_date: bool = False,
 ) -> dict[str, Any]:
     initialize_database(database_path)
     with connect_database(database_path) as connection:
@@ -829,9 +830,6 @@ def read_dashboard_state(
             pattern = f"%{query}%"
             parameters.extend((pattern, pattern, pattern))
         where_clause = f"WHERE {' AND '.join(filters)}" if filters else ""
-        limit_clause = " LIMIT ?" if max_notices is not None else ""
-        if max_notices is not None:
-            parameters.append(max_notices)
         notices = [dict(row) for row in connection.execute(
             f"""SELECT n.account_id, n.notice_id, n.case_type, n.description,
                        n.issue_date, n.due_date, n.case_status
@@ -839,9 +837,30 @@ def read_dashboard_state(
                 {where_clause}
                 GROUP BY n.account_id, n.notice_id, n.case_type
                 ORDER BY n.last_seen_at DESC, n.notice_id DESC
-                {limit_clause}""",
+                """,
             parameters,
         )]
+        if sort_by_issue_date:
+            def issue_date_sort_key(notice: dict[str, Any]) -> tuple[Any, ...]:
+                issue_date = str(notice.get("issue_date") or "").strip()
+                parsed_date = None
+                for date_format in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y"):
+                    try:
+                        parsed_date = datetime.strptime(issue_date, date_format).date()
+                        break
+                    except ValueError:
+                        continue
+                return (
+                    parsed_date is not None,
+                    parsed_date or date.min,
+                    str(notice.get("notice_id") or "").casefold(),
+                    str(notice.get("case_type") or "").casefold(),
+                    str(notice.get("account_id") or "").casefold(),
+                )
+
+            notices.sort(key=issue_date_sort_key, reverse=True)
+        if max_notices is not None:
+            notices = notices[:max_notices]
         document_counts = {
             (row["account_id"], row["notice_id"], row["case_type"]): row["pdf_count"]
             for row in connection.execute(
@@ -919,7 +938,12 @@ def dashboard() -> HTMLResponse:
 
 @app.get("/api/state")
 def api_state(q: str = "", account: str = "", case_type: str = "") -> dict[str, Any]:
-    return read_dashboard_state(q.strip(), account.strip(), case_type.strip())
+    return read_dashboard_state(
+        q.strip(),
+        account.strip(),
+        case_type.strip(),
+        sort_by_issue_date=True,
+    )
 
 
 @app.post("/api/accounts")

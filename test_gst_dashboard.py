@@ -121,6 +121,44 @@ def test_local_sync_baselines_existing_ids_and_reports_only_new_ids(
     assert determination_case["pdf_count"] == 1
 
 
+def test_notice_register_sorts_latest_issue_date_first_before_limit(tmp_path):
+    database_path = tmp_path / "dashboard.sqlite3"
+    gst_dashboard.initialize_database(database_path)
+    with gst_dashboard.connect_database(database_path) as connection:
+        connection.execute(
+            "INSERT INTO accounts VALUES (?, ?, ?, ?)",
+            ("AccountA", "AccountA", "downloads/AccountA", "now"),
+        )
+        connection.executemany(
+            """INSERT INTO notices(
+                   account_id, notice_id, case_type, issue_date,
+                   first_seen_at, last_seen_at
+               ) VALUES (?, ?, ?, ?, ?, ?)""",
+            [
+                ("AccountA", "ID-05", "Audit", "05/10/2026", "now", "later"),
+                ("AccountA", "ID-06", "Audit", "06/10/2026", "older", "older"),
+                ("AccountA", "ID-ISO", "Appeal", "2026-10-04", "latest", "latest"),
+            ],
+        )
+
+    state = gst_dashboard.read_dashboard_state(
+        database_path=database_path,
+        sort_by_issue_date=True,
+    )
+    limited_state = gst_dashboard.read_dashboard_state(
+        database_path=database_path,
+        max_notices=1,
+        sort_by_issue_date=True,
+    )
+
+    assert [notice["notice_id"] for notice in state["notices"]] == [
+        "ID-06", "ID-05", "ID-ISO"
+    ]
+    assert [notice["notice_id"] for notice in limited_state["notices"]] == [
+        "ID-06"
+    ]
+
+
 def test_account_case_type_summary_groups_notices_and_documents(
     tmp_path, monkeypatch
 ):

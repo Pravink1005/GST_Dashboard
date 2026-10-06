@@ -2428,6 +2428,65 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
 # Main
 # ---------------------------------------------------------------------------
 
+def update_manual_review_queue(processed_rows, unresolved_notice_ids):
+    queue_path = os.path.join(BASE_DIR, "needs_manual_review.txt")
+    queued_identities = {}
+    if os.path.isfile(queue_path):
+        with open(queue_path, "r", encoding="utf-8") as source:
+            for raw_line in source:
+                value = raw_line.strip()
+                if not value:
+                    continue
+                notice_id, separator, case_type = value.partition(" | ")
+                identity = (notice_id.strip(), case_type.strip() if separator else "")
+                if identity[0]:
+                    queued_identities[identity] = None
+
+    processed_identities = {notice_identity(row) for row in processed_rows}
+    for identity in processed_identities:
+        queued_identities.pop(identity, None)
+    for notice_id, case_type in unresolved_notice_ids:
+        queued_identities[(str(notice_id).strip(), str(case_type).strip())] = None
+
+    if queued_identities:
+        with open(queue_path, "w", encoding="utf-8") as output:
+            output.write(
+                "\n".join(
+                    f"{notice_id} | {case_type}" if case_type else notice_id
+                    for notice_id, case_type in sorted(queued_identities)
+                )
+                + "\n"
+            )
+    elif os.path.exists(queue_path):
+        os.remove(queue_path)
+
+
+def has_complete_saved_case_artifacts(row):
+    if not row or str(row.get("PDF_Downloaded", "")).strip().casefold() != "yes":
+        return False
+
+    pdf_paths = [value.strip() for value in str(row.get("PDF_Files", "")).split("|") if value.strip()]
+    tab_paths = [value.strip() for value in str(row.get("Tab_CSV_Files", "")).split("|") if value.strip()]
+    if not pdf_paths or not tab_paths:
+        return False
+
+    for saved_path in pdf_paths:
+        path = saved_path
+        if not os.path.isabs(path):
+            path = os.path.join(BASE_DIR, path)
+        if not is_valid_pdf_file(path):
+            return False
+
+    for saved_path in tab_paths:
+        path = saved_path
+        if not os.path.isabs(path):
+            path = os.path.join(BASE_DIR, path)
+        if not os.path.isfile(path) or os.path.getsize(path) == 0:
+            return False
+
+    return True
+
+
 def run_single_account(
     known_notice_ids=None,
     progress_callback=None,
@@ -2564,6 +2623,10 @@ def run_single_account(
         print(f"Date details checkpoint saved to {DATE_OUTPUT_CSV}")
 
         for index, row in enumerate(main_rows, start=1):
+            saved_case_row = enriched_rows[row_output_indices[id(row)]]
+            saved_artifacts_complete = has_complete_saved_case_artifacts(
+                saved_case_row
+            )
             emit_progress(
                 progress_callback,
                 phase="processing",
@@ -2833,20 +2896,31 @@ def run_single_account(
                         f"  (!) Could not finish tabs for {identity_label} "
                         f"after 3 attempts: {pending_tabs}"
                     )
-                    if notice_identity(row) not in unresolved_notice_ids:
-                        unresolved_notice_ids.append(notice_identity(row))
-                    detail["Needs_Manual_Review"] = "Yes"
+                    if saved_artifacts_complete:
+                        print(
+                            f"  ✓ Keeping verified saved artifacts for "
+                            f"{identity_label}; portal tabs were unavailable."
+                        )
+                    else:
+                        if notice_identity(row) not in unresolved_notice_ids:
+                            unresolved_notice_ids.append(notice_identity(row))
+                        detail["Needs_Manual_Review"] = "Yes"
                 pdf_files = support_files + pdf_files
                 detail_not_found_count += support_not_found_count
                 if not tabs_data:
-                    if notice_identity(row) not in unresolved_notice_ids:
-                        unresolved_notice_ids.append(notice_identity(row))
-                    detail["Needs_Manual_Review"] = "Yes"
+                    if not saved_artifacts_complete:
+                        if notice_identity(row) not in unresolved_notice_ids:
+                            unresolved_notice_ids.append(notice_identity(row))
+                        detail["Needs_Manual_Review"] = "Yes"
                 detail.update(detail_banner)
-                detail["PDF_Downloaded"] = "Yes" if pdf_files else "No"
-                detail["PDF_Files"] = " | ".join(pdf_files)
-                detail["Tab_CSV_Files"] = " | ".join(tab_csv_files)
-                detail["Docs_Not_Found_On_Portal"] = str(detail_not_found_count)
+                if saved_artifacts_complete and (failed_tabs or not tabs_data):
+                    detail.update(saved_case_row)
+                    detail["Needs_Manual_Review"] = "No"
+                else:
+                    detail["PDF_Downloaded"] = "Yes" if pdf_files else "No"
+                    detail["PDF_Files"] = " | ".join(pdf_files)
+                    detail["Tab_CSV_Files"] = " | ".join(tab_csv_files)
+                    detail["Docs_Not_Found_On_Portal"] = str(detail_not_found_count)
                 print("  Step 3/3: Updating summary CSV checkpoint...")
             except Exception as error:
                 if str(error) == "DIRECT_PDF_FALLBACK":
@@ -2854,7 +2928,9 @@ def run_single_account(
                 else:
                     print(f"    (!) Could not extract case details: {error}")
                     portal_miss_count = int(detail.get("Docs_Not_Found_On_Portal", "0") or "0")
-                    if portal_miss_count > 0 or detail.get("PDF_Files"):
+                    if portal_miss_count > 0 or detail.get("PDF_Files") or saved_artifacts_complete:
+                        if saved_artifacts_complete:
+                            detail.update(saved_case_row)
                         detail["Needs_Manual_Review"] = "No"
                     else:
                         if notice_identity(row) not in unresolved_notice_ids:
@@ -2904,15 +2980,8 @@ def run_single_account(
     write_summary_csv(enriched_rows, path=OUTPUT_CSV)
     write_date_details_csv(enriched_rows, path=DATE_OUTPUT_CSV)
 
+    update_manual_review_queue(main_rows, unresolved_notice_ids)
     if unresolved_notice_ids:
-        with open("needs_manual_review.txt", "w", encoding="utf-8") as f:
-            f.write(
-                "\n".join(
-                    f"{notice_id} | {notice_type}"
-                    for notice_id, notice_type in unresolved_notice_ids
-                )
-                + "\n"
-            )
         print(
             f"⚠ {len(unresolved_notice_ids)} case(s) could not be read automatically "
             "— see needs_manual_review.txt"
