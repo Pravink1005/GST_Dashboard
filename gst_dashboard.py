@@ -1332,7 +1332,428 @@ def api_download_pdf(
     )
 
 
+def generate_dossier_summary_text(
+    timeline_data: dict[str, Any],
+    pdf_files: list[tuple[Path, str]],
+    tab_files: list[tuple[Path, str]],
+) -> str:
+    lines = [
+        "=" * 80,
+        "                      GST CASE DOSSIER SUMMARY",
+        "=" * 80,
+        f"Generated At:    {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        f"Account ID:      {timeline_data.get('account_id', '')}",
+        f"Notice/Order ID: {timeline_data.get('notice_id', '')}",
+        f"Case ID:         {timeline_data.get('case_id') or 'N/A'}",
+        f"GSTIN:           {timeline_data.get('gstin') or 'N/A'}",
+        f"Legal / Trade:   {timeline_data.get('legal_name') or 'N/A'}",
+        f"Case Category:   {timeline_data.get('case_type', '')}",
+        f"Current Status:  {timeline_data.get('case_status') or 'N/A'}",
+        f"Date of Issue:   {timeline_data.get('issue_date') or 'N/A'}",
+        f"Officer:         {timeline_data.get('officer') or 'N/A'}",
+        f"Tax Period(s):   {timeline_data.get('tax_periods') or 'N/A'}",
+        "-" * 80,
+    ]
+    pre_deposit = timeline_data.get("pre_deposit")
+    if pre_deposit:
+        lines.extend([
+            "PRE-DEPOSIT / PAYMENT DETAILS:",
+            f"  Nature:       {pre_deposit.get('nature', 'N/A')}",
+            f"  Declared %:   {pre_deposit.get('percent', 'N/A')}%",
+            f"  Total Amount: Rs. {pre_deposit.get('total', '0')}",
+            f"  CGST:         Rs. {pre_deposit.get('cgst', '0')}",
+            f"  SGST:         Rs. {pre_deposit.get('sgst', '0')}",
+            f"  IGST:         Rs. {pre_deposit.get('igst', '0')}",
+            "-" * 80,
+        ])
+    lines.append(f"INCLUDED DOCUMENTS ({len(pdf_files)} PDFs):")
+    for idx, (p, arcname) in enumerate(pdf_files, 1):
+        sz_kb = round(p.stat().st_size / 1024, 1) if p.is_file() else 0
+        lines.append(f"  {idx}. {arcname} ({sz_kb} KB)")
+    if tab_files:
+        lines.extend([
+            "-" * 80,
+            f"EXTRACTED TAB DATA ({len(tab_files)} CSVs):",
+        ])
+        for idx, (p, arcname) in enumerate(tab_files, 1):
+            lines.append(f"  {idx}. {arcname}")
+    lines.extend([
+        "=" * 80,
+        "GST Extractor & Compliance Archive | Auto-Generated Case Package",
+        "=" * 80,
+    ])
+    return "\n".join(lines)
+
+
+def get_case_timeline_data(
+    account_id: str,
+    notice_id: str,
+    case_type: str = "",
+    downloads_dir: Path | None = None,
+    database_path: Path | None = None,
+) -> dict[str, Any]:
+    downloads_dir = downloads_dir or DOWNLOADS_DIR
+    database_path = database_path or DATABASE_PATH
+    initialize_database(database_path)
+    norm_type = normalize_case_type(case_type) if case_type else ""
+    with connect_database(database_path) as connection:
+        notice_row = connection.execute(
+            """SELECT * FROM notices
+               WHERE account_id = ? AND notice_id = ?
+                 AND (? = '' OR case_type = ?)
+               LIMIT 1""",
+            (account_id, notice_id, norm_type, norm_type),
+        ).fetchone()
+        if not notice_row:
+            notice_row = connection.execute(
+                """SELECT * FROM notices WHERE account_id = ? AND notice_id = ? LIMIT 1""",
+                (account_id, notice_id),
+            ).fetchone()
+
+        doc_rows = [
+            dict(r)
+            for r in connection.execute(
+                """SELECT document_id, filename, file_path, document_type, case_type
+                   FROM documents
+                   WHERE account_id = ? AND notice_id = ?
+                     AND (? = '' OR case_type = ?)
+                     AND lower(filename) LIKE '%.pdf'
+                   ORDER BY document_type, filename""",
+                (account_id, notice_id, norm_type, norm_type),
+            ).fetchall()
+        ]
+
+    # Read summary CSV for rich yellow banner & metadata
+    banner_info: dict[str, str] = {}
+    summary_path = downloads_dir / account_id / f"gst_notices_orders_{account_id}.csv"
+    if summary_path.is_file():
+        try:
+            with summary_path.open("r", encoding="utf-8-sig") as source:
+                for row in csv.DictReader(source):
+                    if row.get("Notice_Demand_Order_Id", "").strip() == notice_id:
+                        banner_info = row
+                        break
+        except Exception:
+            pass
+
+    # Locate physical case folder on disk
+    case_folder: Path | None = None
+    account_dir = downloads_dir / account_id
+    if account_dir.is_dir():
+        for candidate in account_dir.glob(f"*/*{notice_id}*"):
+            if candidate.is_dir():
+                case_folder = candidate
+                break
+
+    if case_folder and (case_folder / "banner.json").is_file():
+        try:
+            with (case_folder / "banner.json").open("r", encoding="utf-8") as bf:
+                banner_info.update(json.load(bf))
+        except Exception:
+            pass
+
+    # Read tab_data CSV tables
+    tab_data_tables: list[dict[str, Any]] = []
+    pre_deposit_info: dict[str, str] | None = None
+    orders_table_info: list[dict[str, str]] = []
+
+    if case_folder and (case_folder / "tab_data").is_dir():
+        for csv_file in sorted((case_folder / "tab_data").glob("*.csv")):
+            try:
+                with csv_file.open("r", encoding="utf-8-sig") as source:
+                    reader = csv.DictReader(source)
+                    rows = [dict(row) for row in reader]
+                    tab_data_tables.append({
+                        "table_name": csv_file.stem,
+                        "headers": reader.fieldnames or [],
+                        "rows": rows[:50],
+                    })
+                    if csv_file.stem == "APPLICATIONS":
+                        for row in rows:
+                            total_amt = row.get("Total (₹)") or row.get("Total") or row.get("total") or ""
+                            has_predep = (
+                                row.get("Nature of Pre-deposit")
+                                or row.get("% Pre-deposit(as declared by Taxpayer)")
+                                or row.get("% Pre-deposit")
+                                or ("APL" in row.get("Form", "") and total_amt)
+                            )
+                            if has_predep and not pre_deposit_info:
+                                pre_deposit_info = {
+                                    "nature": row.get("Nature of Pre-deposit") or "Tax/Cess",
+                                    "percent": row.get("% Pre-deposit(as declared by Taxpayer)") or row.get("% Pre-deposit") or "10",
+                                    "total": total_amt,
+                                    "cgst": row.get("CGST") or "0",
+                                    "sgst": row.get("SGST") or "0",
+                                    "igst": row.get("IGST") or "0",
+                                }
+                    elif csv_file.stem == "ORDERS":
+                        orders_table_info.extend(rows)
+            except Exception:
+                pass
+
+    resolved_case_type = (
+        case_type
+        or (notice_row["case_type"] if notice_row else "")
+        or banner_info.get("Type", "")
+    )
+
+    # Format documents with sizes and URLs
+    docs_payload: list[dict[str, Any]] = []
+    for d in doc_rows:
+        file_path = BASE_DIR / d["file_path"]
+        sz = file_path.stat().st_size if file_path.is_file() else 0
+        sz_formatted = f"{round(sz / 1024, 1)} KB" if sz < 1024 * 1024 else f"{round(sz / (1024 * 1024), 2)} MB"
+        docs_payload.append({
+            "document_id": d["document_id"],
+            "filename": d["filename"],
+            "document_type": d["document_type"],
+            "file_size": sz_formatted,
+            "download_url": f"/api/download-pdf?document_id={d['document_id']}&account={account_id}&notice={notice_id}&case_type={resolved_case_type}",
+            "preview_url": f"/api/download-pdf?document_id={d['document_id']}&account={account_id}&notice={notice_id}&case_type={resolved_case_type}",
+            "relative_path": d["file_path"],
+        })
+
+    # Group documents into statutory lifecycle stages
+    origin_docs = [
+        d for d in docs_payload
+        if any(k in d["filename"].upper() for k in ("DRC07", "DRC_07", "DEMAND", "SCN", "DRC01", "DRC_01", "FINAL_SIGN", "ADT01", "ASMT10"))
+    ]
+    app_docs = [
+        d for d in docs_payload
+        if d not in origin_docs
+        and any(k in d["filename"].upper() or k in d["document_type"].upper() for k in ("APL-01", "APL_01", "ANNEXURE", "LETTER", "CONDONATION", "REPLY", "REPLIES", "APPLICATIONS"))
+    ]
+    order_docs = [
+        d for d in docs_payload
+        if d not in origin_docs and d not in app_docs
+        and any(k in d["filename"].upper() or k in d["document_type"].upper() for k in ("ORDER", "ORDERS", "APL-02", "APL_02", "ADMIT"))
+    ]
+    remaining_docs = [
+        d for d in docs_payload
+        if d not in origin_docs and d not in app_docs and d not in order_docs
+    ]
+
+    timeline_stages: list[dict[str, Any]] = []
+    is_appeal = "APPEAL" in resolved_case_type.upper()
+
+    # Stage 1: Demand Order / Notice Origin
+    if origin_docs or is_appeal:
+        origin_date = banner_info.get("Date_of_Issuance") or (notice_row["issue_date"] if notice_row else "")
+        for od in origin_docs:
+            m = re.search(r"(\d{4})(\d{2})(\d{2})", od["filename"])
+            if m:
+                origin_date = f"{m.group(3)}/{m.group(2)}/{m.group(1)}"
+                break
+        timeline_stages.append({
+            "stage_id": "origin",
+            "title": "Demand Order (Under Appeal)" if is_appeal else "Notice / Demand Order Issued",
+            "date": origin_date or "Originating Order",
+            "badge": "Form DRC-07" if is_appeal else "Notice Issued",
+            "category": "origin",
+            "status": "Issued",
+            "description": "Original Assessment Order issued creating tax demand." if is_appeal else "Show cause notice or demand order issued by the GST department.",
+            "documents": origin_docs,
+        })
+
+    # Stage 2: Application / Reply
+    if app_docs or pre_deposit_info or is_appeal:
+        app_date = banner_info.get("Date_of_Application") or banner_info.get("Date_of_Issuance") or ""
+        app_desc = "Taxpayer filed legal submissions on portal."
+        if is_appeal:
+            app_desc = "Appeal memorandum filed before the Appellate Authority."
+            if pre_deposit_info and pre_deposit_info.get("total"):
+                try:
+                    tot_num = int(float(pre_deposit_info["total"]))
+                    app_desc += f" Statutory Pre-deposit declared: ₹{tot_num:,} ({pre_deposit_info.get('percent', '10')}%)."
+                except ValueError:
+                    app_desc += f" Statutory Pre-deposit: ₹{pre_deposit_info['total']}."
+        timeline_stages.append({
+            "stage_id": "application",
+            "title": "Appeal Application Filed" if is_appeal else "Reply / Application Submitted",
+            "date": app_date or "Filed on Portal",
+            "badge": "Form GST APL-01" if is_appeal else "Submissions",
+            "category": "application",
+            "status": "Submitted",
+            "description": app_desc,
+            "documents": app_docs,
+        })
+
+    # Stage 3: Adjudication / Final Order
+    order_date = ""
+    order_cat = ""
+    officer_name = ""
+    if orders_table_info:
+        first_order = orders_table_info[0]
+        order_date = first_order.get("Date of Order") or first_order.get("Date_of_Order") or ""
+        order_cat = first_order.get("Order Category") or first_order.get("Order_Category") or ""
+        officer_name = first_order.get("Passed By") or first_order.get("Passed_By") or ""
+    if not order_date and notice_row:
+        order_date = notice_row["issue_date"]
+    if not order_cat and notice_row:
+        order_cat = notice_row["case_status"]
+
+    order_desc = f"Order Category: {order_cat or 'Adjudication Order'}."
+    if officer_name:
+        order_desc += f" Passed By: {officer_name}."
+
+    timeline_stages.append({
+        "stage_id": "order",
+        "title": "Appeal Admission Order" if is_appeal else "Final Order / Adjudication",
+        "date": order_date or "Recorded",
+        "badge": order_cat or "Order Passed",
+        "category": "order",
+        "status": "Admitted" if "ADMIT" in (order_cat or "").upper() else "Active",
+        "description": order_desc,
+        "documents": order_docs,
+    })
+
+    if remaining_docs:
+        timeline_stages.append({
+            "stage_id": "other",
+            "title": "Additional Case Documents",
+            "date": "Attached Files",
+            "badge": f"{len(remaining_docs)} Document(s)",
+            "category": "other",
+            "status": "Attached",
+            "description": "Additional supporting schedules, remand materials, or rectifications.",
+            "documents": remaining_docs,
+        })
+
+    # Calculate statutory appeal limitation deadline (90 days from Order Date)
+    deadline_info = None
+    if order_date:
+        for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y"):
+            try:
+                dt = datetime.strptime(order_date.strip(), fmt)
+                limitation_date = dt + timedelta(days=90)
+                days_left = (limitation_date.date() - datetime.now().date()).days
+                deadline_info = {
+                    "limitation_date": limitation_date.strftime("%d/%m/%Y"),
+                    "days_remaining": days_left,
+                    "is_expired": days_left < 0,
+                    "statutory_section": "Section 107 (Appeals to Appellate Authority - 90 Days)",
+                }
+                break
+            except Exception:
+                pass
+
+    return {
+        "account_id": account_id,
+        "notice_id": notice_id,
+        "case_type": resolved_case_type,
+        "case_id": banner_info.get("Case_ID", "") or (notice_row["notice_id"] if notice_row else ""),
+        "gstin": banner_info.get("Additional_Banner_GSTIN_UIN") or banner_info.get("GSTIN") or "",
+        "legal_name": banner_info.get("Additional_Banner_Legal_Name_Trade_Name", ""),
+        "officer": officer_name or banner_info.get("Additional_Banner_Appeal_Assigned_to", ""),
+        "tax_periods": banner_info.get("Tax_Periods") or banner_info.get("Additional_Banner_Tax_Periods_s", ""),
+        "issue_date": banner_info.get("Date_of_Issuance") or (notice_row["issue_date"] if notice_row else ""),
+        "due_date": banner_info.get("Due_Date") or (notice_row["due_date"] if notice_row else ""),
+        "case_status": banner_info.get("Status") or (notice_row["case_status"] if notice_row else ""),
+        "description": banner_info.get("Description") or (notice_row["description"] if notice_row else ""),
+        "pre_deposit": pre_deposit_info,
+        "documents": docs_payload,
+        "timeline": timeline_stages,
+        "tab_tables": tab_data_tables,
+        "deadline_info": deadline_info,
+        "dossier_zip_url": f"/api/download-case-dossier?account={account_id}&notice={notice_id}&case_type={resolved_case_type}",
+        "all_pdfs_zip_url": f"/api/download-pdf-folder?account={account_id}&notice={notice_id}&case_type={resolved_case_type}",
+    }
+
+
+def create_case_dossier_archive(
+    account_id: str,
+    notice_id: str,
+    case_type: str = "",
+    downloads_dir: Path | None = None,
+    database_path: Path | None = None,
+    archive_dir: Path | None = None,
+) -> tuple[Path, str]:
+    downloads_dir = downloads_dir or DOWNLOADS_DIR
+    database_path = database_path or DATABASE_PATH
+    initialize_database(database_path)
+    timeline_data = get_case_timeline_data(
+        account_id, notice_id, case_type, downloads_dir, database_path
+    )
+    resolved_type = timeline_data.get("case_type") or case_type or "Case"
+
+    downloads_root = downloads_dir.resolve()
+    account_folder = downloads_root / account_id
+    case_folder: Path | None = None
+    if account_folder.is_dir():
+        for candidate in account_folder.glob(f"*/*{notice_id}*"):
+            if candidate.is_dir():
+                case_folder = candidate
+                break
+
+    pdf_files: list[tuple[Path, str]] = []
+    for doc in timeline_data.get("documents", []):
+        file_path = (BASE_DIR / doc["relative_path"]).resolve()
+        if not file_path.is_file():
+            continue
+        rel_in_case = (
+            file_path.relative_to(case_folder).as_posix()
+            if case_folder and file_path.is_relative_to(case_folder)
+            else f"{doc.get('document_type', 'DOCS')}/{file_path.name}"
+        )
+        pdf_files.append((file_path, rel_in_case))
+
+    if not pdf_files:
+        raise FileNotFoundError("No indexed PDF files found for this case.")
+
+    archive_dir = archive_dir or APP_DATA_DIR / "archives"
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    safe_name = re.sub(
+        r"[^A-Za-z0-9_.-]+", "_", f"{account_id}_{notice_id}_{resolved_type}_PDFs"
+    ).strip("._")
+    descriptor, archive_path = tempfile.mkstemp(
+        prefix=f"{safe_name}_", suffix=".zip", dir=archive_dir
+    )
+    os.close(descriptor)
+    try:
+        with zipfile.ZipFile(
+            archive_path, "w", compression=zipfile.ZIP_DEFLATED
+        ) as archive:
+            for file_path, arcname in pdf_files:
+                archive.write(file_path, arcname=arcname)
+    except Exception:
+        os.remove(archive_path)
+        raise
+    return Path(archive_path), f"{safe_name}.zip"
+
+
+@app.get("/api/case-timeline")
+def api_case_timeline(
+    account: str,
+    notice: str,
+    case_type: str = "",
+) -> dict[str, Any]:
+    return get_case_timeline_data(account.strip(), notice.strip(), case_type.strip())
+
+
+@app.get("/api/download-case-dossier")
+def api_download_case_dossier(
+    account: str,
+    notice: str,
+    case_type: str = "",
+) -> FileResponse:
+    try:
+        archive_path, archive_name = create_case_dossier_archive(
+            account.strip(),
+            notice.strip(),
+            case_type.strip(),
+        )
+    except FileNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    return FileResponse(
+        archive_path,
+        media_type="application/zip",
+        filename=archive_name,
+        background=BackgroundTask(os.remove, archive_path),
+    )
+
+
 if __name__ == "__main__":
     import uvicorn
 
     uvicorn.run(app, host="127.0.0.1", port=8765, reload=False)
+

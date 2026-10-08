@@ -548,3 +548,143 @@ def test_reset_all_generated_data_removes_database_and_generated_dirs(
     assert not legacy_root.exists()
     assert not down_root.exists()
     assert not manual_review.exists()
+
+
+def test_case_timeline_data_and_dossier_archive(tmp_path, monkeypatch):
+    monkeypatch.setattr(gst_dashboard, "BASE_DIR", tmp_path)
+    downloads = tmp_path / "downloads"
+    account_root = downloads / "SRS_Imp17"
+    database_path = tmp_path / "state" / "dashboard.sqlite3"
+    case_root = account_root / "Appeal" / "ZD3306260176099__Appeal"
+
+    # 1. Yellow banner
+    case_root.mkdir(parents=True)
+    banner_data = {
+        "Case_ID": "AD3304260524457",
+        "Type": "Appeal",
+        "Additional_Banner_GSTIN_UIN": "33AABCS1429B1ZX",
+        "Additional_Banner_Legal_Name_Trade_Name": "SRS IMPORT AND EXPORT",
+        "Additional_Banner_Appeal_Assigned_to": "Appellate Authority",
+        "Date_of_Issuance": "27/12/2025",
+        "Status": "Appeal Admitted",
+    }
+    (case_root / "banner.json").write_text(json.dumps(banner_data), encoding="utf-8")
+
+    # 2. Tab CSVs
+    (case_root / "tab_data").mkdir(parents=True)
+    (case_root / "tab_data" / "APPLICATIONS.csv").write_text(
+        "Table_Name,Form,Date,CGST,SGST,IGST,Total\nAPPLICATIONS_1,GST APL-01,28/01/2026,0,0,61016,61016\n",
+        encoding="utf-8",
+    )
+    (case_root / "tab_data" / "ORDERS.csv").write_text(
+        "Table_Name,Order Category,Date of Order,Passed By\nORDERS_1,Appeal Admission Order,15/02/2026,Joint Commissioner (Appeals)\n",
+        encoding="utf-8",
+    )
+
+    # 3. Documents
+    (case_root / "APPLICATIONS").mkdir()
+    (case_root / "APPLICATIONS" / "GST_APL-01.pdf").write_bytes(b"%PDF-apl01")
+    (case_root / "APPLICATIONS" / "Annexure_form.pdf").write_bytes(b"%PDF-annexure")
+    (case_root / "ORDERS").mkdir()
+    (case_root / "ORDERS" / "GST_APL-02.pdf").write_bytes(b"%PDF-apl02")
+
+    # 4. Summary CSV & sync
+    summary_path = account_root / "gst_notices_orders_SRS_Imp17.csv"
+    write_summary(
+        summary_path,
+        [
+            {
+                "Notice_Demand_Order_Id": "ZD3306260176099",
+                "Type": "Appeal",
+                "Date_of_Issuance": "27/12/2025",
+                "Status": "Appeal Admitted",
+            }
+        ],
+    )
+    gst_dashboard.sync_local_exports(downloads, database_path)
+
+    # Verify timeline data extraction
+    timeline_data = gst_dashboard.get_case_timeline_data(
+        "SRS_Imp17",
+        "ZD3306260176099",
+        "Appeal",
+        downloads_dir=downloads,
+        database_path=database_path,
+    )
+
+    assert timeline_data["case_id"] == "AD3304260524457"
+    assert timeline_data["gstin"] == "33AABCS1429B1ZX"
+    assert timeline_data["legal_name"] == "SRS IMPORT AND EXPORT"
+    assert timeline_data["officer"] == "Joint Commissioner (Appeals)"
+    assert timeline_data["pre_deposit"]["total"] == "61016"
+    assert len(timeline_data["documents"]) == 3
+    assert len(timeline_data["timeline"]) >= 2
+    assert timeline_data["deadline_info"]["statutory_section"] == "Section 107 (Appeals to Appellate Authority - 90 Days)"
+    assert timeline_data["deadline_info"]["limitation_date"] == "16/05/2026"
+
+    # Verify case dossier archive creation
+    archive_dir = tmp_path / "archives"
+    archive_path, archive_name = gst_dashboard.create_case_dossier_archive(
+        "SRS_Imp17",
+        "ZD3306260176099",
+        "Appeal",
+        downloads_dir=downloads,
+        database_path=database_path,
+        archive_dir=archive_dir,
+    )
+
+    assert archive_path.is_file()
+    assert archive_name == "SRS_Imp17_ZD3306260176099_Appeal_PDFs.zip"
+
+    with zipfile.ZipFile(archive_path) as archive:
+        namelist = set(archive.namelist())
+        assert namelist == {
+            "APPLICATIONS/GST_APL-01.pdf",
+            "APPLICATIONS/Annexure_form.pdf",
+            "ORDERS/GST_APL-02.pdf",
+        }
+        assert "00_Case_Dossier_Summary.txt" not in namelist
+        assert not any("02_Tab_Data" in n for n in namelist)
+
+    archive_path.unlink()
+
+
+def test_api_case_timeline_and_dossier_download_endpoints(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(gst_dashboard, "BASE_DIR", tmp_path)
+    downloads = tmp_path / "downloads"
+    account_root = downloads / "SRS_Imp17"
+    database_path = tmp_path / "state" / "dashboard.sqlite3"
+    case_root = account_root / "Appeal" / "ZD3306260176099__Appeal"
+
+    case_root.mkdir(parents=True)
+    (case_root / "ORDERS").mkdir()
+    (case_root / "ORDERS" / "GST_APL-02.pdf").write_bytes(b"%PDF-apl02")
+    summary_path = account_root / "gst_notices_orders_SRS_Imp17.csv"
+    write_summary(
+        summary_path,
+        [{"Notice_Demand_Order_Id": "ZD3306260176099", "Type": "Appeal"}],
+    )
+    gst_dashboard.sync_local_exports(downloads, database_path)
+
+    monkeypatch.setattr(gst_dashboard, "DATABASE_PATH", database_path)
+    monkeypatch.setattr(gst_dashboard, "DOWNLOADS_DIR", downloads)
+
+    client = TestClient(gst_dashboard.app)
+
+    # 1. Test /api/case-timeline
+    res_timeline = client.get("/api/case-timeline?account=SRS_Imp17&notice=ZD3306260176099&case_type=Appeal")
+    assert res_timeline.status_code == 200
+    timeline_json = res_timeline.json()
+    assert timeline_json["notice_id"] == "ZD3306260176099"
+    assert timeline_json["case_type"] == "Appeal"
+    assert "dossier_zip_url" in timeline_json
+    assert len(timeline_json["documents"]) == 1
+
+    # 2. Test /api/download-case-dossier
+    res_dossier = client.get("/api/download-case-dossier?account=SRS_Imp17&notice=ZD3306260176099&case_type=Appeal")
+    assert res_dossier.status_code == 200
+    assert "application/zip" in res_dossier.headers["content-type"]
+    assert "SRS_Imp17_ZD3306260176099_Appeal_PDFs.zip" in res_dossier.headers.get("content-disposition", "")
+

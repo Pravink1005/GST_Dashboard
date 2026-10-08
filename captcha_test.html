@@ -1,0 +1,145 @@
+
+<!DOCTYPE html>
+
+<html>
+
+<head>
+
+<title>Local CAPTCHA Lab</title>
+
+<style>
+
+body {
+    font-family: Arial;
+    background: #f2f2f2;
+}
+
+.container {
+    width: 420px;
+    margin: 100px auto;
+    padding: 30px;
+    background: white;
+    border-radius: 10px;
+}
+
+input {
+    width: 100%;
+    padding: 10px;
+    margin: 8px 0;
+    box-sizing: border-box;
+}
+
+button {
+    padding: 10px 20px;
+    cursor: pointer;
+}
+
+#captchaImage {
+    display: block;
+    margin: 15px 0;
+    border: 1px solid #ccc;
+}
+
+#message {
+    margin-top: 15px;
+    font-weight: bold;
+}
+
+</style>
+
+</head>
+
+
+<body>
+
+
+<div class="container">
+
+<h2>Local CAPTCHA Lab</h2>
+
+
+<input
+    id="username"
+    placeholder="Username"
+/>
+
+
+<input
+    id="password"
+    type="password"
+    placeholder="Password"
+/>
+
+
+<img
+    id="captchaImage"
+    src="captcha.png"
+/>
+
+
+<input
+    id="captcha"
+    placeholder="Enter CAPTCHA"
+/>
+
+
+<button id="reloadCaptcha">
+    Refresh CAPTCHA
+</button>
+
+
+<button id="login">
+    Login
+</button>
+
+
+<div id="message"></div>
+
+
+</div>
+
+
+<script>
+
+document
+.getElementById("reloadCaptcha")
+.addEventListener("click", function() {
+
+    document
+    .getElementById("captchaImage")
+    .src = "captcha.png?t=" + Date.now();
+
+});
+
+
+document
+.getElementById("login")
+.addEventListener("click", function() {
+
+    const entered =
+        document.getElementById("captcha").value;
+
+    if (entered === window.correctCaptcha) {
+
+        document
+        .getElementById("message")
+        .innerText =
+            "LOGIN SUCCESS";
+
+    } else {
+
+        document
+        .getElementById("message")
+        .innerText =
+            "Invalid CAPTCHA";
+
+    }
+
+});
+
+</script>
+
+
+</body>
+
+</html>
