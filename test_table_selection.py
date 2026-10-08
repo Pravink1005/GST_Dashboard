@@ -47,3 +47,43 @@ def test_tables_from_one_tab_combine_into_one_row_set():
             "Total": "61016",
         },
     ]
+
+
+def test_download_control_selector_targets_secure_links_and_excludes_wrapper_spans():
+    from main import DOWNLOAD_CONTROL_SELECTOR
+    from playwright.sync_api import sync_playwright
+
+    html = """
+    <table>
+      <tbody>
+        <tr>
+          <td>
+            <span title="Attachments" ng-repeat="doc in notice.sdtls.dtscn.maindocs">
+              <p>
+                <a download-doc-secure url="trans.DC_URL_NEW" hashkey="doc1">SRS Import and Export - SCN 2022 23.pdf</a>
+              </p>
+            </span>
+            <span title="Attachments" ng-repeat="doc in notice.sdtls.dtscn.maindocs">
+              <p>
+                <a download-doc-secure url="trans.DC_URL_NEW" hashkey="doc2">FORM GST DRC - 01.pdf</a>
+              </p>
+            </span>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    """
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.set_content(html)
+        controls = page.locator(DOWNLOAD_CONTROL_SELECTOR)
+        control_texts = [controls.nth(i).inner_text().strip() for i in range(controls.count())]
+        control_tags = [controls.nth(i).evaluate("el => el.tagName.toLowerCase()") for i in range(controls.count())]
+        browser.close()
+
+    assert "span" not in control_tags
+    assert control_texts == [
+        "SRS Import and Export - SCN 2022 23.pdf",
+        "FORM GST DRC - 01.pdf",
+    ]

@@ -120,6 +120,9 @@ def resolve_accounts():
 def set_active_account(account):
     """Apply the selected account details to the runtime globals."""
     global USERNAME, PASSWORD, OUTPUT_CSV, DATE_OUTPUT_CSV
+    if isinstance(account, str):
+        matching = [acc for acc in ACCOUNTS if acc.get("username") == account]
+        account = matching[0] if matching else {"username": account}
     account = account or {}
     USERNAME = str(account.get("username") or os.getenv("GST_USERNAME") or "")
     PASSWORD = str(account.get("password") or os.getenv("GST_PASSWORD") or "")
@@ -857,6 +860,27 @@ def emit_progress(progress_callback, **values):
 
 def return_to_notices_list(page, list_url=None):
     """Return to the main Notices list. Handles session expiration."""
+    try:
+        context = getattr(page, "context", None)
+        if context:
+            open_pages = [p for p in context.pages if not p.is_closed()]
+            main_candidates = [
+                p for p in open_pages
+                if "services.gst.gov.in" in p.url and "download" not in p.url.lower()
+            ]
+            target_page = main_candidates[0] if main_candidates else (open_pages[0] if open_pages else page)
+            for p in open_pages:
+                if p != target_page:
+                    try:
+                        p.close()
+                    except Exception:
+                        pass
+            page = target_page
+            if not page.is_closed():
+                page.bring_to_front()
+    except Exception:
+        pass
+
     dismiss_popups(page)
     
     # Check for session expired message
@@ -1625,19 +1649,17 @@ def document_identity(label, href):
     return ""
 
 
-def unique_download_path(folder, filename):
+def unique_download_path(folder, filename, allow_reuse=True):
     """Reuse an existing valid PDF when rerunning the same case; otherwise append numeric suffixes."""
     safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", filename).strip("._") or "document.pdf"
     if not safe_name.lower().endswith(".pdf"):
         safe_name = f"{safe_name}.pdf"
     path = os.path.join(folder, safe_name)
-    if os.path.exists(path) and is_valid_pdf_file(path):
+    if allow_reuse and os.path.exists(path) and is_valid_pdf_file(path):
         return path
     stem, extension = os.path.splitext(safe_name)
     counter = 2
     while os.path.exists(path):
-        if is_valid_pdf_file(path):
-            return path
         path = os.path.join(folder, f"{stem}_{counter}{extension}")
         counter += 1
     return path
@@ -1655,9 +1677,13 @@ def is_valid_pdf_file(path):
 
 
 DOWNLOAD_CONTROL_SELECTOR = (
-    "a, button, [role='button'], [download-doc-secure], [ng-click], "
-    "[data-ng-click], [onclick], [title], [aria-label], "
-    ".cursor, [class*='download'], [class*='attachment']"
+    "a, button, [role='button'], [download-doc-secure], "
+    "[ng-click]:not(table):not(tbody):not(tr):not(td), "
+    "[data-ng-click]:not(table):not(tbody):not(tr):not(td), "
+    "[onclick]:not(table):not(tbody):not(tr):not(td), "
+    "[title*='download' i], [title*='view' i], [title*='document' i], [title*='pdf' i], "
+    "[aria-label*='download' i], [aria-label*='view' i], [aria-label*='pdf' i], "
+    ".cursor:not(table):not(tbody):not(tr):not(td), [class*='download']"
 )
 
 
@@ -1776,6 +1802,20 @@ def click_and_capture(page, candidate, context, folder, base_filename):
         return path
 
     href = candidate.get_attribute("href") or ""
+    ng_href = candidate.get_attribute("ng-href") or ""
+    if not href and not ng_href:
+        try:
+            closest_a = candidate.locator("xpath=ancestor-or-self::a[1]")
+            if closest_a.count() > 0:
+                href = closest_a.get_attribute("href") or ""
+                ng_href = closest_a.get_attribute("ng-href") or ""
+        except Exception:
+            pass
+    meta_url = f"{href} {ng_href}".lower()
+    if "docid=undefined" in meta_url or "doc_id=undefined" in meta_url:
+        print(f"      ⊘ Document ID is undefined on portal: {base_filename}")
+        return "NOT_FOUND_ON_PORTAL"
+
     if href and href not in ("#", "javascript:void(0)"):
         from urllib.parse import urljoin
         direct_url = urljoin(page.url, href)
@@ -1817,16 +1857,35 @@ def click_and_capture(page, candidate, context, folder, base_filename):
             or "/download" in response.url.lower()
             or "attachment" in disposition
             or ".pdf" in disposition
+            or "documentcenter" in response.url.lower()
+            or "dc_url" in response.url.lower()
         ):
             return
 
     page.on("response", capture_response)
     try:
-        with page.expect_download(timeout=15000) as download_info:
-            candidate.click(timeout=5000, force=True)
+        with page.expect_download(timeout=30000) as download_info:
+            try:
+                candidate.scroll_into_view_if_needed(timeout=3000)
+            except Exception:
+                pass
+            try:
+                candidate.evaluate("""el => {
+                    el.click();
+                    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+                }""")
+            except Exception:
+                try:
+                    candidate.click(timeout=5000)
+                except Exception:
+                    candidate.click(timeout=5000, force=True)
         download = download_info.value
-        filename = download.suggested_filename or base_filename
-        path = unique_download_path(folder, filename)
+        generic_names = ("document.pdf", "download.pdf", "attachment.pdf", "file.pdf")
+        if base_filename and (not download.suggested_filename or download.suggested_filename.lower() in generic_names):
+            filename = base_filename
+        else:
+            filename = download.suggested_filename or base_filename
+        path = unique_download_path(folder, filename, allow_reuse=False)
         download.save_as(path)
         if not is_valid_pdf_file(path):
             try:
@@ -1892,6 +1951,16 @@ def click_and_capture(page, candidate, context, folder, base_filename):
         return None
     finally:
         page.remove_listener("response", capture_response)
+        for p in context.pages:
+            if p != page and not p.is_closed():
+                try:
+                    p.close()
+                except Exception:
+                    pass
+        try:
+            page.bring_to_front()
+        except Exception:
+            pass
 
 
 def download_tab_pdfs(page, reference_number, tab_name, context, case_type=""):
@@ -1992,6 +2061,22 @@ def download_tab_pdfs(page, reference_number, tab_name, context, case_type=""):
                 break
             candidate = candidates.nth(j)
             try:
+                candidate_tag = candidate.evaluate("el => el.tagName.toLowerCase()").strip()
+            except Exception:
+                candidate_tag = ""
+
+            # If candidate is a non-actionable container (e.g. span, div, p) that
+            # wraps child actionable controls (a, button, [download-doc-secure]),
+            # skip the wrapper so only the true child control is clicked.
+            if candidate_tag not in ("a", "button"):
+                try:
+                    if candidate.locator("a, button, [download-doc-secure]").count() > 0:
+                        j += 1
+                        continue
+                except Exception:
+                    pass
+
+            try:
                 label = candidate.inner_text().strip()
                 href = candidate.get_attribute("href") or ""
                 ng_click = candidate.get_attribute("ng-click") or ""
@@ -2045,8 +2130,6 @@ def download_tab_pdfs(page, reference_number, tab_name, context, case_type=""):
                 if file_identity and file_identity in document_seen:
                     continue
                 seen.add(unique_key)
-                if file_identity:
-                    document_seen.add(file_identity)
                 # Display what we're downloading
                 display_label = label[:40] if label else "Attachment"
                 print(f"      [{tab_name}] Downloading: {display_label}")
@@ -2093,11 +2176,14 @@ def download_tab_pdfs(page, reference_number, tab_name, context, case_type=""):
                     not_found_count += 1
                     continue
                 if path is None:
+                    seen.discard(unique_key)
                     print(f"      (!) [{tab_name}] Download failed: {display_label}")
                     continue
                 saved.append(os.path.relpath(path))
                 total_pdf_count += 1
                 row_pdf_count += 1
+                if file_identity:
+                    document_seen.add(file_identity)
                 page.wait_for_timeout(500)
             except Exception as error:
                 seen.discard(unique_key)
@@ -2361,12 +2447,10 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
                     tabs_data[tab] = []
                     if has_visible_no_records(page, tab):
                         print(f"    ⊘ No records in '{tab}' tab")
-                        completed_tabs.add(tab_key)
-                        continue
-                    failed_tabs[tab_key] = tab
-                    raise RuntimeError(
-                        f"No table or empty-state detected for tab '{tab}'"
-                    )
+                    else:
+                        print(f"    ⊘ No data rows in '{tab}' tab")
+                    completed_tabs.add(tab_key)
+                    continue
 
                 merged_headers, merged_rows = combine_tab_tables(tab, table_results)
                 tab_csv_file = save_tab_csv(
@@ -2384,12 +2468,10 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
                 tabs_data[tab] = []
                 if has_visible_no_records(page, tab):
                     print(f"    ⊘ No records in '{tab}' tab")
-                    completed_tabs.add(tab_key)
-                    continue
-                failed_tabs[tab_key] = tab
-                raise RuntimeError(
-                    f"No table or empty-state detected for tab '{tab}'"
-                )
+                else:
+                    print(f"    ⊘ No data tables in '{tab}' tab")
+                completed_tabs.add(tab_key)
+                continue
             
             # Download PDFs from this tab
             tab_pdfs, tab_not_found_count = download_tab_pdfs(
@@ -2605,8 +2687,7 @@ def run_single_account(
             }
 
         existing_rows = []
-        if known_notice_ids is not None:
-            if os.path.isfile(OUTPUT_CSV):
+        if os.path.isfile(OUTPUT_CSV):
                 try:
                     with open(
                         OUTPUT_CSV,

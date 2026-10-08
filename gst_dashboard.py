@@ -648,6 +648,21 @@ def index_account_files(
             ),
         )
         file_count += 1
+
+    existing_records = connection.execute(
+        "SELECT document_id, file_path FROM documents WHERE account_id = ?",
+        (account_id,),
+    ).fetchall()
+    stale_ids = [
+        row["document_id"]
+        for row in existing_records
+        if not (BASE_DIR / row["file_path"]).is_file()
+    ]
+    if stale_ids:
+        connection.executemany(
+            "DELETE FROM documents WHERE document_id = ?",
+            [(doc_id,) for doc_id in stale_ids],
+        )
     return file_count
 
 
