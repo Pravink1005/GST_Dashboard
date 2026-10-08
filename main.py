@@ -120,6 +120,9 @@ def resolve_accounts():
 def set_active_account(account):
     """Apply the selected account details to the runtime globals."""
     global USERNAME, PASSWORD, OUTPUT_CSV, DATE_OUTPUT_CSV
+    if isinstance(account, str):
+        matching = [acc for acc in ACCOUNTS if acc.get("username") == account]
+        account = matching[0] if matching else {"username": account}
     account = account or {}
     USERNAME = str(account.get("username") or os.getenv("GST_USERNAME") or "")
     PASSWORD = str(account.get("password") or os.getenv("GST_PASSWORD") or "")
@@ -486,8 +489,8 @@ def go_to_notices_and_orders(page):
     page.wait_for_selector("text=List of Notices & Orders", timeout=15000)
 
 
-def set_page_size_100(page, required=False):
-    """Best-effort select 100 rows per page and report whether it was verified."""
+def set_page_size_max(page, required=False):
+    """Select and verify the largest page-size option exposed by the portal."""
     for attempt in range(2):
         if has_visible_no_records(page):
             return True
@@ -498,10 +501,27 @@ def set_page_size_100(page, required=False):
             pass
 
         try:
-            size_button = page.get_by_text("100", exact=True).last
-            size_button.wait_for(state="visible", timeout=2000)
-            size_button.click(timeout=3000, force=True)
-            page.wait_for_timeout(1000)
+            size_buttons = page.locator('button[ng-click="params.count(count)"]')
+            available_sizes = []
+            for index in range(size_buttons.count()):
+                button = size_buttons.nth(index)
+                text = button.inner_text().strip()
+                if text.isdigit() and button.is_visible():
+                    available_sizes.append((int(text), button))
+            if not available_sizes:
+                raise RuntimeError("Portal page-size buttons were not found")
+
+            page_size, size_button = max(available_sizes, key=lambda item: item[0])
+            if not size_button.evaluate(
+                "element => element.classList.contains('active')"
+            ):
+                size_button.click(timeout=3000)
+                page.wait_for_timeout(500)
+            if size_button.evaluate(
+                "element => element.classList.contains('active')"
+            ):
+                return True
+
             table = find_main_table(page)
             summary = page.locator("body").inner_text()
             range_match = re.search(
@@ -513,16 +533,16 @@ def set_page_size_100(page, required=False):
                 return True
             if range_match:
                 start, end, total = map(int, range_match.groups())
-                if start == 1 and (end == 100 or end == total):
+                if start == 1 and (end == page_size or end == total):
                     return True
-            if table.count() > 0 and table.locator("tbody tr").count() == 100:
+            if table.count() > 0 and table.locator("tbody tr").count() == page_size:
                 return True
             return False
         except Exception:
             if attempt == 0:
                 page.wait_for_timeout(300)
 
-    message = "Could not select page size 100."
+    message = "Could not verify the portal's largest page size."
     if required:
         raise TimeoutError(message)
     print(f"(!) {message} Continuing with current page size.")
@@ -614,6 +634,16 @@ def select_unseen_notice_rows(
             )
             or notice_identity(row) in missing_identities
         )
+    ]
+
+
+def select_target_notice_rows(rows, target_identity):
+    """Select a notice ID, optionally narrowed to one case type."""
+    target = tuple(str(value or "").strip() for value in target_identity)
+    return [
+        row for row in rows
+        if notice_identity(row)[0] == target[0]
+        and (not target[1] or notice_identity(row)[1] == target[1])
     ]
 
 
@@ -779,7 +809,7 @@ def collect_all_main_rows(
                     "Page size could not be verified and portal pagination "
                     "controls or a total count are missing"
                 )
-            if len(rows) >= 100 and not total_match:
+            if len(rows) >= 50 and not total_match:
                 raise RuntimeError(
                     "A full page was read but pagination controls are missing; "
                     "cannot verify the portal list is complete"
@@ -830,6 +860,27 @@ def emit_progress(progress_callback, **values):
 
 def return_to_notices_list(page, list_url=None):
     """Return to the main Notices list. Handles session expiration."""
+    try:
+        context = getattr(page, "context", None)
+        if context:
+            open_pages = [p for p in context.pages if not p.is_closed()]
+            main_candidates = [
+                p for p in open_pages
+                if "services.gst.gov.in" in p.url and "download" not in p.url.lower()
+            ]
+            target_page = main_candidates[0] if main_candidates else (open_pages[0] if open_pages else page)
+            for p in open_pages:
+                if p != target_page:
+                    try:
+                        p.close()
+                    except Exception:
+                        pass
+            page = target_page
+            if not page.is_closed():
+                page.bring_to_front()
+    except Exception:
+        pass
+
     dismiss_popups(page)
     
     # Check for session expired message
@@ -919,7 +970,7 @@ def go_to_page_number(
     if expected_row_index is not None:
         table = find_main_table(page)
         if table.locator("tbody tr").count() <= expected_row_index:
-            set_page_size_100(page, required=False)
+            set_page_size_max(page, required=False)
             if table.locator("tbody tr").count() <= expected_row_index:
                 raise RuntimeError(
                     "Could not resolve the collected row after pagination changed"
@@ -1267,8 +1318,11 @@ def extract_table_data(table):
         sanitize_csv_header(header_cells.nth(index).inner_text(), index)
         for index in range(header_cells.count())
     ]
-    body_rows = table.locator("tbody tr")
-    if not headers:
+    body_rows = table.locator("> tbody > tr")
+    if body_rows.count() == 0:
+        body_rows = table.locator("tbody tr")
+    if body_rows.count() == 0:
+        body_rows = table.locator("tr")
         column_count = max(
             (body_rows.nth(index).locator("td").count()
              for index in range(body_rows.count())),
@@ -1598,10 +1652,14 @@ def document_identity(label, href):
     return ""
 
 
-def unique_download_path(folder, filename):
-    """Return a non-overwriting path for repeated portal filenames."""
+def unique_download_path(folder, filename, allow_reuse=True):
+    """Reuse an existing valid PDF when rerunning the same case; otherwise append numeric suffixes."""
     safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", filename).strip("._") or "document.pdf"
+    if not safe_name.lower().endswith(".pdf"):
+        safe_name = f"{safe_name}.pdf"
     path = os.path.join(folder, safe_name)
+    if allow_reuse and os.path.exists(path) and is_valid_pdf_file(path):
+        return path
     stem, extension = os.path.splitext(safe_name)
     counter = 2
     while os.path.exists(path):
@@ -1622,9 +1680,13 @@ def is_valid_pdf_file(path):
 
 
 DOWNLOAD_CONTROL_SELECTOR = (
-    "a, button, [role='button'], [download-doc-secure], [ng-click], "
-    "[data-ng-click], [onclick], [title], [aria-label], "
-    ".cursor, [class*='download'], [class*='attachment']"
+    "a, button, [role='button'], [download-doc-secure], "
+    "[ng-click]:not(table):not(tbody):not(tr):not(td), "
+    "[data-ng-click]:not(table):not(tbody):not(tr):not(td), "
+    "[onclick]:not(table):not(tbody):not(tr):not(td), "
+    "[title*='download' i], [title*='view' i], [title*='document' i], [title*='pdf' i], "
+    "[aria-label*='download' i], [aria-label*='view' i], [aria-label*='pdf' i], "
+    ".cursor:not(table):not(tbody):not(tr):not(td), [class*='download']"
 )
 
 
@@ -1667,6 +1729,9 @@ def find_data_tables(page):
                 "documents",
                 "view document",
                 "view documents",
+                "supporting document",
+                "supporting documents",
+                "supporting doc",
             ):
                 attachment_index = header_index
                 break
@@ -1743,6 +1808,27 @@ def click_and_capture(page, candidate, context, folder, base_filename):
         return path
 
     href = candidate.get_attribute("href") or ""
+    ng_href = candidate.get_attribute("ng-href") or ""
+    if not href and not ng_href:
+        try:
+            closest_a = candidate.locator("xpath=ancestor-or-self::a[1]")
+            if closest_a.count() > 0:
+                href = closest_a.get_attribute("href") or ""
+                ng_href = closest_a.get_attribute("ng-href") or ""
+        except Exception:
+            pass
+    ng_click = (candidate.get_attribute("ng-click") or "").lower()
+    onclick = (candidate.get_attribute("onclick") or "").lower()
+    meta_url = f"{href} {ng_href} {ng_click} {onclick}".lower()
+    if (
+        "docid=undefined" in meta_url
+        or "doc_id=undefined" in meta_url
+        or "download(undefined)" in meta_url
+        or "downloaddoc(undefined)" in meta_url
+    ):
+        print(f"      ⊘ Document ID is undefined on portal: {base_filename}")
+        return "NOT_FOUND_ON_PORTAL"
+
     if href and href not in ("#", "javascript:void(0)"):
         from urllib.parse import urljoin
         direct_url = urljoin(page.url, href)
@@ -1784,31 +1870,83 @@ def click_and_capture(page, candidate, context, folder, base_filename):
             or "/download" in response.url.lower()
             or "attachment" in disposition
             or ".pdf" in disposition
+            or "documentcenter" in response.url.lower()
+            or "dc_url" in response.url.lower()
         ):
             return
 
     page.on("response", capture_response)
     try:
-        with page.expect_download(timeout=15000) as download_info:
-            candidate.click(timeout=5000, force=True)
-        download = download_info.value
-        filename = download.suggested_filename or base_filename
-        path = unique_download_path(folder, filename)
-        download.save_as(path)
-        if not is_valid_pdf_file(path):
+        with page.expect_download(timeout=12000) as download_info:
             try:
-                os.remove(path)
+                candidate.scroll_into_view_if_needed(timeout=2000)
+            except Exception:
+                pass
+            try:
+                candidate.click(timeout=3000)
+            except Exception:
+                try:
+                    candidate.evaluate("el => el.click()")
+                except Exception:
+                    candidate.click(timeout=3000, force=True)
+        download = download_info.value
+        generic_names = ("document.pdf", "download.pdf", "attachment.pdf", "file.pdf")
+        if base_filename and (not download.suggested_filename or download.suggested_filename.lower() in generic_names):
+            filename = base_filename
+        else:
+            filename = download.suggested_filename or base_filename
+
+        safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", filename).strip("._") or "document.pdf"
+        if not safe_name.lower().endswith(".pdf"):
+            safe_name = f"{safe_name}.pdf"
+
+        target_path = os.path.join(folder, safe_name)
+        temp_name = f"_dl_{int(time.time() * 1000)}.tmp"
+        temp_path = os.path.join(folder, temp_name)
+        download.save_as(temp_path)
+
+        if not is_valid_pdf_file(temp_path):
+            try:
+                os.remove(temp_path)
             except OSError:
                 pass
             return None
-        print(f"      Stored: {path}")
-        return path
+
+        # If a file already exists at target_path, check if identical
+        if os.path.isfile(target_path) and is_valid_pdf_file(target_path):
+            if os.path.getsize(target_path) == os.path.getsize(temp_path):
+                try:
+                    os.remove(temp_path)
+                except OSError:
+                    pass
+                print(f"      Stored (verified existing): {target_path}")
+                return target_path
+
+        if os.path.exists(target_path):
+            target_path = unique_download_path(folder, safe_name, allow_reuse=False)
+
+        if os.path.exists(target_path):
+            try:
+                os.remove(target_path)
+            except OSError:
+                pass
+        os.replace(temp_path, target_path)
+        print(f"      Stored: {target_path}")
+        return target_path
     except PWTimeout:
         for response in reversed(captured_responses):
             saved_path = save_response_pdf(response)
             if saved_path is not None:
                 return saved_path
         new_pages = [item for item in context.pages if item not in before_pages]
+        for p in new_pages:
+            p_url = (p.url or "").lower()
+            if "docid=undefined" in p_url or "doc_id=undefined" in p_url:
+                try:
+                    p.close()
+                except Exception:
+                    pass
+                return "NOT_FOUND_ON_PORTAL"
         viewer = new_pages[-1] if new_pages else page
         try:
             viewer.wait_for_load_state("domcontentloaded", timeout=10000)
@@ -1859,234 +1997,333 @@ def click_and_capture(page, candidate, context, folder, base_filename):
         return None
     finally:
         page.remove_listener("response", capture_response)
+        for p in context.pages:
+            if p != page and not p.is_closed():
+                try:
+                    p.close()
+                except Exception:
+                    pass
+        try:
+            page.bring_to_front()
+        except Exception:
+            pass
 
 
 def download_tab_pdfs(page, reference_number, tab_name, context, case_type=""):
     """
-    Download all PDFs from the current tab.
+    Download all PDFs from the current tab across all visible tables and sections.
     Creates: downloads/[ACCOUNT]/[TYPE]/[Reference_Number]/[TAB_NAME]/
-    Prevents duplicate downloads with better deduplication.
+    Prevents duplicate downloads and handles multi-table tabs.
     """
     saved = []
     seen = set()
     document_seen = set()
     total_pdf_count = 0
     not_found_count = 0
-    
-    # Check if tab has no data
-    # Prefer the table that owns the attachment/document column. The case
-    # page can contain other tables before the active tab's data table.
-    table, attachment_index = find_document_table(page)
 
-    if table is None:
-        # Keep a fallback for tabs whose portal markup has no table headers.
-        if table is None:
-            return saved, not_found_count
+    folder = account_type_root(
+        case_type,
+        re.sub(r"[^A-Za-z0-9_.-]", "_", reference_number),
+        tab_name,
+    )
+    os.makedirs(folder, exist_ok=True)
 
-    n = None
-    i = 0
-    
-    if table.locator("tbody tr").count() == 0:
-        return saved, not_found_count
-    
-    while True:
-        current_table, current_attachment_index = find_document_table(page)
-        if current_table is None:
-            current_table = table
-        else:
-            attachment_index = current_attachment_index
-        table = current_table
-        body_rows = table.locator("tbody tr")
-        current_count = body_rows.count()
-        if n is None:
-            n = current_count
-        if i >= n:
-            break
-        row = body_rows.nth(i)
-        # Create folder
-        folder = account_type_root(
-            case_type,
-            re.sub(r"[^A-Za-z0-9_.-]", "_", reference_number),
-            tab_name,
+    def is_ignored_element(el, label=""):
+        norm = re.sub(r"\s+", " ", label).strip().lower()
+        ignore_words = (
+            "financial year wise",
+            "financial year-wise",
+            "year wise details",
+            "details of form",
+            "no records found",
         )
-        
-        if attachment_index is not None:
-            cells = row.locator("td")
-            if cells.count() <= attachment_index:
-                i += 1
-                continue
-            candidates = cells.nth(attachment_index).locator(
-                DOWNLOAD_CONTROL_SELECTOR
-            )
-        else:
-            candidates = row.locator(DOWNLOAD_CONTROL_SELECTOR)
+        if any(w in norm for w in ignore_words):
+            return True
+        if norm in (
+            "na", "n/a", "none", "-",
+            "document", "documents",
+            "attachment", "attachments",
+            "view document", "view documents",
+        ):
+            return True
+        try:
+            is_bad = el.evaluate("""el => {
+                const href = (el.getAttribute('href') || '').toLowerCase();
+                const ngClick = (el.getAttribute('ng-click') || '').toLowerCase();
+                const onclick = (el.getAttribute('onclick') || '').toLowerCase();
+                const meta = `${href} ${ngClick} ${onclick}`;
+                if (meta.includes('docid=undefined') || meta.includes('doc_id=undefined')) return true;
+                if (meta.includes('download(undefined)') || meta.includes('downloaddoc(undefined)')) return true;
+                if (window.angular) {
+                    try {
+                        const sc = window.angular.element(el).scope();
+                        if (sc && sc.doc && sc.doc.docId === undefined && !sc.doc.documentId && !sc.doc.id) return true;
+                    } catch(e) {}
+                }
+                return false;
+            }""")
+            if is_bad:
+                return True
+        except Exception:
+            pass
+        return False
 
-        # Some GST templates render the document control outside the named
-        # column. Fall back to the whole row when the attachment cell is empty.
-        if attachment_index is not None and candidates.count() == 0:
-            candidates = row.locator(DOWNLOAD_CONTROL_SELECTOR)
-
-        candidate_count = candidates.count()
-        if candidate_count == 0:
-            print(f"      (!) [{tab_name}] No download control in row {i + 1}")
-        
-        row_pdf_count = 0
-        j = 0
-        while j < candidate_count:
-            # Download directives can re-render the row. Re-query before
-            # every click so this never uses a detached element.
-            live_table, live_attachment_index = find_document_table(page)
-            if live_table is not None:
-                table = live_table
-                attachment_index = live_attachment_index
-                live_body_rows = table.locator("tbody tr")
-                if i >= live_body_rows.count():
-                    break
-                row = live_body_rows.nth(i)
-            if attachment_index is not None:
-                cells = row.locator("td")
-                if cells.count() <= attachment_index:
-                    break
-                candidates = cells.nth(attachment_index).locator(
-                    DOWNLOAD_CONTROL_SELECTOR
-                )
-            else:
-                candidates = row.locator(DOWNLOAD_CONTROL_SELECTOR)
-            if attachment_index is not None and candidates.count() == 0:
-                candidates = row.locator(DOWNLOAD_CONTROL_SELECTOR)
-            candidate_count = candidates.count()
-            if j >= candidate_count:
-                break
-            candidate = candidates.nth(j)
+    def resolve_candidate_label(el):
+        try:
+            lbl = el.inner_text().strip()
+        except Exception:
+            lbl = ""
+        if not lbl:
+            lbl = (el.get_attribute("title") or "").strip()
+        if not lbl:
+            lbl = (el.get_attribute("aria-label") or "").strip()
+        if not lbl:
             try:
-                label = candidate.inner_text().strip()
-                href = candidate.get_attribute("href") or ""
-                ng_click = candidate.get_attribute("ng-click") or ""
-                onclick = candidate.get_attribute("onclick") or ""
-                title = candidate.get_attribute("title") or ""
-                aria_label = candidate.get_attribute("aria-label") or ""
-                hashkey = candidate.get_attribute("hashkey") or ""
-                ekey = candidate.get_attribute("ekey") or ""
-                has_download_directive = (
-                    candidate.get_attribute("download-doc-secure") is not None
-                )
-                
-                # Skip empty elements
-                if not any((
-                    label,
-                    href,
-                    ng_click,
-                    onclick,
-                    title,
-                    aria_label,
-                    hashkey,
-                    ekey,
-                    has_download_directive,
-                )):
-                    continue
-                
-                # Build metadata for detection
-                metadata = " ".join((label, href, ng_click, onclick, title, aria_label)).lower()
-                
-                # Check if this looks like a download/PDF link
-                is_pdf = ".pdf" in metadata
-                is_likely_doc = any(x in metadata for x in [
-                    "download", "view", "attachment", "file", "document",
-                    "pdf", "annexure", "schedule", "letter"
-                ])
-                is_likely_doc = is_likely_doc or has_download_directive
-                
-                # Attachment/document cells can contain icon-only links.
-                if attachment_index is None and not (is_pdf or is_likely_doc):
-                    continue
-                
-                # GST often reuses the same label (for example, "Download")
-                # for documents in different rows. Include the row and the
-                # directive's document identity in the deduplication key.
-                unique_key = (
-                    f"{i}|{href}|{label}|{ng_click}|{hashkey}|{ekey}"
-                )
-                if unique_key in seen:
-                    continue
-                file_identity = document_identity(label, href)
-                if file_identity and file_identity in document_seen:
-                    continue
-                seen.add(unique_key)
-                if file_identity:
-                    document_seen.add(file_identity)
-                # Display what we're downloading
-                display_label = label[:40] if label else "Attachment"
+                td_txt = el.evaluate("""el => {
+                    const td = el.closest('td');
+                    return td ? td.innerText.trim() : '';
+                }""").strip()
+                if td_txt and not any(w in td_txt.lower() for w in ("na", "n/a", "none", "-")):
+                    lbl = td_txt
+            except Exception:
+                pass
+        return lbl
+
+    def compute_unique_key(el, label, tbl_idx, row_idx, cand_idx=0):
+        norm = re.sub(r"\s+", " ", label).strip().lower()
+        generic_words = {"download", "view", "click here", "document", "attachment", "file", "na", "n/a"}
+        if norm and norm not in generic_words:
+            return f"label|{norm}"
+
+        href = (el.get_attribute("href") or "").strip()
+        doc_id = document_identity(label, href)
+        if doc_id:
+            return f"doc|{doc_id}"
+
+        if href and href not in ("#", "javascript:void(0)", "javascript:;", ""):
+            return f"href|{href.lower()}"
+
+        hashkey = (el.get_attribute("hashkey") or "").strip()
+        ekey = (el.get_attribute("ekey") or "").strip()
+        if hashkey or ekey:
+            return f"key|{tbl_idx}|{row_idx}|{cand_idx}|{hashkey}|{ekey}"
+
+        ng_click = (el.get_attribute("ng-click") or "").strip()
+        if ng_click:
+            return f"ng|{tbl_idx}|{row_idx}|{cand_idx}|{ng_click}|{norm}"
+
+        onclick = (el.get_attribute("onclick") or "").strip()
+        if onclick:
+            return f"onclick|{tbl_idx}|{row_idx}|{cand_idx}|{onclick}|{norm}"
+
+        return f"generic|{tbl_idx}|{row_idx}|{cand_idx}|{norm}"
+
+    tab_tables = find_data_tables(page)
+    tables_to_process = [
+        t for t in tab_tables
+        if t["table"].locator(DOWNLOAD_CONTROL_SELECTOR).count() > 0
+    ]
+    if not tables_to_process and tab_tables:
+        best_table, best_attachment_index = find_document_table(page)
+        if best_table is not None:
+            tables_to_process = [{"table": best_table, "attachment_index": best_attachment_index}]
+
+    if not tables_to_process:
+        return saved, not_found_count
+
+    for tbl_idx in range(len(tables_to_process)):
+        live_tables = find_data_tables(page)
+        live_matches = [
+            t for t in live_tables
+            if t["table"].locator(DOWNLOAD_CONTROL_SELECTOR).count() > 0
+        ]
+        if tbl_idx >= len(live_matches):
+            break
+        table_info = live_matches[tbl_idx]
+        table = table_info["table"]
+        attachment_index = table_info.get("attachment_index")
+
+        body_rows = table.locator("> tbody > tr")
+        if body_rows.count() == 0:
+            body_rows = table.locator("tbody tr")
+        if body_rows.count() == 0:
+            body_rows = table.locator("tr")
+        row_count = body_rows.count()
+
+        for row_idx in range(row_count):
+            row_pdf_count = 0
+            while True:
+                re_tables = find_data_tables(page)
+                re_matches = [
+                    t for t in re_tables
+                    if t["table"].locator(DOWNLOAD_CONTROL_SELECTOR).count() > 0
+                ]
+                if tbl_idx >= len(re_matches):
+                    break
+                r_tbl = re_matches[tbl_idx]["table"]
+                r_att = re_matches[tbl_idx].get("attachment_index")
+                r_rows = r_tbl.locator("> tbody > tr")
+                if r_rows.count() == 0:
+                    r_rows = r_tbl.locator("tbody tr")
+                if r_rows.count() == 0:
+                    r_rows = r_tbl.locator("tr")
+                if row_idx >= r_rows.count():
+                    break
+                curr_row = r_rows.nth(row_idx)
+
+                if r_att is not None and curr_row.locator("td").count() > r_att:
+                    cand_locator = curr_row.locator("td").nth(r_att).locator(DOWNLOAD_CONTROL_SELECTOR)
+                else:
+                    cand_locator = curr_row.locator(DOWNLOAD_CONTROL_SELECTOR)
+
+                cand_count = cand_locator.count()
+                target_cand = None
+                target_key = None
+                target_label = None
+
+                for c_i in range(cand_count):
+                    candidate = cand_locator.nth(c_i)
+                    try:
+                        c_tag = candidate.evaluate("el => el.tagName.toLowerCase()").strip()
+                    except Exception:
+                        c_tag = ""
+
+                    if c_tag not in ("a", "button"):
+                        try:
+                            if candidate.locator("a, button, [download-doc-secure]").count() > 0:
+                                continue
+                        except Exception:
+                            pass
+
+                    label = resolve_candidate_label(candidate)
+
+                    if is_ignored_element(candidate, label):
+                        continue
+
+                    key = compute_unique_key(candidate, label, tbl_idx, row_idx, c_i)
+                    if key in seen:
+                        continue
+
+                    href = candidate.get_attribute("href") or ""
+                    ng_click = candidate.get_attribute("ng-click") or ""
+                    onclick = candidate.get_attribute("onclick") or ""
+                    title = candidate.get_attribute("title") or ""
+                    aria_label = candidate.get_attribute("aria-label") or ""
+                    has_sec = candidate.get_attribute("download-doc-secure") is not None
+                    if not any((label, href, ng_click, onclick, title, aria_label, has_sec)):
+                        continue
+
+                    metadata = " ".join((label, href, ng_click, onclick, title, aria_label)).lower()
+                    is_pdf = ".pdf" in metadata
+                    is_likely_doc = any(x in metadata for x in [
+                        "download", "view", "attachment", "file", "document",
+                        "pdf", "annexure", "schedule", "letter", "apl", "drc", "form",
+                    ]) or has_sec
+
+                    if not (is_pdf or is_likely_doc):
+                        continue
+
+                    norm = re.sub(r"\s+", " ", label).strip().lower()
+                    if norm in ("view", "download") and not is_pdf:
+                        try:
+                            has_named_sibling = candidate.evaluate("""el => {
+                                const td = el.closest('td');
+                                if (!td) return false;
+                                const links = td.querySelectorAll('a, button');
+                                for (const link of links) {
+                                    if (link === el) continue;
+                                    const txt = link.innerText.trim();
+                                    const h = link.getAttribute('href') || '';
+                                    if (txt.toLowerCase().includes('.pdf') || h.toLowerCase().includes('.pdf') || txt.length > 5) {
+                                        return true;
+                                    }
+                                }
+                                return false;
+                            }""")
+                            if has_named_sibling:
+                                continue
+                        except Exception:
+                            pass
+
+                    target_cand = candidate
+                    target_key = key
+                    target_label = label
+                    break
+
+                if target_cand is None:
+                    break
+
+                seen.add(target_key)
+                display_label = target_label[:60] if target_label else "Attachment"
                 print(f"      [{tab_name}] Downloading: {display_label}")
-                
-                filename_hint = display_label or f"attachment_{total_pdf_count + 1}.pdf"
+                filename_hint = target_label or f"attachment_{total_pdf_count + 1}.pdf"
+
                 path = None
                 for download_attempt in range(3):
-                    # The portal often rerenders the row after a failed click.
-                    # Resolve the control again before every retry.
-                    live_table, live_attachment_index = find_document_table(page)
-                    if live_table is not None:
-                        table = live_table
-                        attachment_index = live_attachment_index
-                        live_body_rows = table.locator("tbody tr")
-                        if i >= live_body_rows.count():
-                            break
-                        row = live_body_rows.nth(i)
-                    if attachment_index is not None:
-                        cells = row.locator("td")
-                        if cells.count() <= attachment_index:
-                            break
-                        candidates = cells.nth(attachment_index).locator(
-                            DOWNLOAD_CONTROL_SELECTOR
-                        )
+                    re_tables = find_data_tables(page)
+                    re_matches = [
+                        t for t in re_tables
+                        if t["table"].locator(DOWNLOAD_CONTROL_SELECTOR).count() > 0
+                    ]
+                    if tbl_idx >= len(re_matches):
+                        break
+                    r_tbl = re_matches[tbl_idx]["table"]
+                    r_att = re_matches[tbl_idx].get("attachment_index")
+                    r_rows = r_tbl.locator("> tbody > tr")
+                    if r_rows.count() == 0:
+                        r_rows = r_tbl.locator("tbody tr")
+                    if r_rows.count() == 0:
+                        r_rows = r_tbl.locator("tr")
+                    if row_idx >= r_rows.count():
+                        break
+                    curr_row = r_rows.nth(row_idx)
+
+                    if r_att is not None and curr_row.locator("td").count() > r_att:
+                        cand_locator = curr_row.locator("td").nth(r_att).locator(DOWNLOAD_CONTROL_SELECTOR)
                     else:
-                        candidates = row.locator(DOWNLOAD_CONTROL_SELECTOR)
-                    if attachment_index is not None and candidates.count() == 0:
-                        candidates = row.locator(DOWNLOAD_CONTROL_SELECTOR)
-                    if j >= candidates.count():
-                        break
-                    candidate = candidates.nth(j)
-                    path = click_and_capture(
-                        page, candidate, context, folder, filename_hint
-                    )
-                    if path is not None:
-                        break
+                        cand_locator = curr_row.locator(DOWNLOAD_CONTROL_SELECTOR)
+
+                    fresh_cand = None
+                    for c_i in range(cand_locator.count()):
+                        cand_el = cand_locator.nth(c_i)
+                        lbl = resolve_candidate_label(cand_el)
+                        if compute_unique_key(cand_el, lbl, tbl_idx, row_idx, c_i) == target_key:
+                            fresh_cand = cand_el
+                            break
+                    if fresh_cand is None and cand_locator.count() > 0:
+                        fresh_cand = cand_locator.first
+
+                    if fresh_cand is not None:
+                        path = click_and_capture(page, fresh_cand, context, folder, filename_hint)
+                        if path is not None:
+                            break
                     if download_attempt == 0:
-                        print(
-                            f"      (!) [{tab_name}] Retrying document: "
-                            f"{display_label}"
-                        )
+                        print(f"      (!) [{tab_name}] Retrying document: {display_label}")
+
                 if path == "NOT_FOUND_ON_PORTAL":
                     print(f"      ⊘ [{tab_name}] Document not found on portal: {display_label}")
                     not_found_count += 1
                     continue
                 if path is None:
+                    seen.discard(target_key)
                     print(f"      (!) [{tab_name}] Download failed: {display_label}")
                     continue
-                saved.append(os.path.relpath(path))
-                total_pdf_count += 1
-                row_pdf_count += 1
+
+                rel_path = os.path.relpath(path)
+                if rel_path not in saved:
+                    saved.append(rel_path)
+                    total_pdf_count += 1
+                    row_pdf_count += 1
                 page.wait_for_timeout(500)
-            except Exception as error:
-                seen.discard(unique_key)
-                if file_identity:
-                    document_seen.discard(file_identity)
-                print(
-                    f"      (!) [{tab_name}] Download failed in row {i + 1}: "
-                    f"{type(error).__name__}: {str(error)[:100]}"
-                )
-                continue
-            finally:
-                j += 1
-        
-        if row_pdf_count > 0:
-            print(f"      ✓ [{tab_name}] Downloaded {row_pdf_count} PDF(s) from row {i+1}")
-        i += 1
-    
+
+            if row_pdf_count > 0:
+                print(f"      ✓ [{tab_name}] Downloaded {row_pdf_count} PDF(s) from table {tbl_idx + 1}, row {row_idx + 1}")
+
     if total_pdf_count > 0:
         print(f"      ✓ [{tab_name}] Total: {total_pdf_count} PDF(s)")
     if not_found_count > 0:
         print(f"      ⊘ [{tab_name}] Documents not found on portal: {not_found_count}")
-    
+
     return saved, not_found_count
 
 
@@ -2328,12 +2565,10 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
                     tabs_data[tab] = []
                     if has_visible_no_records(page, tab):
                         print(f"    ⊘ No records in '{tab}' tab")
-                        completed_tabs.add(tab_key)
-                        continue
-                    failed_tabs[tab_key] = tab
-                    raise RuntimeError(
-                        f"No table or empty-state detected for tab '{tab}'"
-                    )
+                    else:
+                        print(f"    ⊘ No data rows in '{tab}' tab")
+                    completed_tabs.add(tab_key)
+                    continue
 
                 merged_headers, merged_rows = combine_tab_tables(tab, table_results)
                 tab_csv_file = save_tab_csv(
@@ -2351,12 +2586,10 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
                 tabs_data[tab] = []
                 if has_visible_no_records(page, tab):
                     print(f"    ⊘ No records in '{tab}' tab")
-                    completed_tabs.add(tab_key)
-                    continue
-                failed_tabs[tab_key] = tab
-                raise RuntimeError(
-                    f"No table or empty-state detected for tab '{tab}'"
-                )
+                else:
+                    print(f"    ⊘ No data tables in '{tab}' tab")
+                completed_tabs.add(tab_key)
+                continue
             
             # Download PDFs from this tab
             tab_pdfs, tab_not_found_count = download_tab_pdfs(
@@ -2399,11 +2632,71 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
 # Main
 # ---------------------------------------------------------------------------
 
+def update_manual_review_queue(processed_rows, unresolved_notice_ids):
+    queue_path = os.path.join(BASE_DIR, "needs_manual_review.txt")
+    queued_identities = {}
+    if os.path.isfile(queue_path):
+        with open(queue_path, "r", encoding="utf-8") as source:
+            for raw_line in source:
+                value = raw_line.strip()
+                if not value:
+                    continue
+                notice_id, separator, case_type = value.partition(" | ")
+                identity = (notice_id.strip(), case_type.strip() if separator else "")
+                if identity[0]:
+                    queued_identities[identity] = None
+
+    processed_identities = {notice_identity(row) for row in processed_rows}
+    for identity in processed_identities:
+        queued_identities.pop(identity, None)
+    for notice_id, case_type in unresolved_notice_ids:
+        queued_identities[(str(notice_id).strip(), str(case_type).strip())] = None
+
+    if queued_identities:
+        with open(queue_path, "w", encoding="utf-8") as output:
+            output.write(
+                "\n".join(
+                    f"{notice_id} | {case_type}" if case_type else notice_id
+                    for notice_id, case_type in sorted(queued_identities)
+                )
+                + "\n"
+            )
+    elif os.path.exists(queue_path):
+        os.remove(queue_path)
+
+
+def has_complete_saved_case_artifacts(row):
+    if not row or str(row.get("PDF_Downloaded", "")).strip().casefold() != "yes":
+        return False
+
+    pdf_paths = [value.strip() for value in str(row.get("PDF_Files", "")).split("|") if value.strip()]
+    tab_paths = [value.strip() for value in str(row.get("Tab_CSV_Files", "")).split("|") if value.strip()]
+    if not pdf_paths or not tab_paths:
+        return False
+
+    for saved_path in pdf_paths:
+        path = saved_path
+        if not os.path.isabs(path):
+            path = os.path.join(BASE_DIR, path)
+        if not is_valid_pdf_file(path):
+            return False
+
+    for saved_path in tab_paths:
+        path = saved_path
+        if not os.path.isabs(path):
+            path = os.path.join(BASE_DIR, path)
+        if not os.path.isfile(path) or os.path.getsize(path) == 0:
+            return False
+
+    return True
+
+
 def run_single_account(
     known_notice_ids=None,
     progress_callback=None,
     known_notice_identities=None,
     missing_notice_identities=(),
+    target_identity=None,
 ):
     enriched_rows = []
     unresolved_notice_ids = []
@@ -2430,7 +2723,7 @@ def run_single_account(
 
         print("Navigating to Notices & Orders list...")
         go_to_notices_and_orders(page)
-        page_size_verified = set_page_size_100(page, required=False)
+        page_size_verified = set_page_size_max(page, required=False)
         notices_list_url = page.url
 
         print("Collecting rows from every page...")
@@ -2444,7 +2737,15 @@ def run_single_account(
             for row in portal_rows
             if row.get("Notice_Demand_Order_Id", "").strip()
         }
-        if known_notice_ids is None:
+        if target_identity is not None:
+            main_rows = select_target_notice_rows(portal_rows, target_identity)
+            if not main_rows:
+                raise RuntimeError(
+                    "The requested case was not found in the current portal list: "
+                    f"{target_identity[0]} | {target_identity[1]}"
+                )
+            new_notice_ids = set()
+        elif known_notice_ids is None:
             main_rows = portal_rows
             new_notice_ids = portal_notice_ids
         else:
@@ -2463,6 +2764,8 @@ def run_single_account(
             for row in main_rows
             if notice_identity(row) in missing_identity_set
         }
+        if target_identity is not None:
+            retry_identities.update(notice_identity(row) for row in main_rows)
         print(f"Total rows collected: {len(portal_rows)}")
         emit_progress(
             progress_callback,
@@ -2472,9 +2775,13 @@ def run_single_account(
             retry_cases=len(retry_identities),
             total_cases=len(main_rows),
             message=(
-                f"Portal list complete: {len(portal_notice_ids)} IDs found; "
-                f"{len(new_notice_ids)} are new; "
-                f"{len(retry_identities)} known folders are missing."
+                f"Target case verified: {notice_identity_text(main_rows[0])}."
+                if target_identity is not None
+                else (
+                    f"Portal list complete: {len(portal_notice_ids)} IDs found; "
+                    f"{len(new_notice_ids)} are new; "
+                    f"{len(retry_identities)} known folders are missing."
+                )
             ),
         )
 
@@ -2498,15 +2805,14 @@ def run_single_account(
             }
 
         existing_rows = []
-        if known_notice_ids is not None:
-            if os.path.isfile(OUTPUT_CSV):
+        if os.path.isfile(OUTPUT_CSV):
                 try:
                     with open(
                         OUTPUT_CSV,
                         newline="",
                         encoding="utf-8-sig",
                     ) as source:
-                        enriched_rows = list(csv.DictReader(source))
+                        existing_rows = list(csv.DictReader(source))
                 except (OSError, csv.Error, UnicodeError) as error:
                     raise RuntimeError(
                         f"Could not preserve the existing summary CSV: {error}"
@@ -2520,6 +2826,10 @@ def run_single_account(
         print(f"Date details checkpoint saved to {DATE_OUTPUT_CSV}")
 
         for index, row in enumerate(main_rows, start=1):
+            saved_case_row = enriched_rows[row_output_indices[id(row)]]
+            saved_artifacts_complete = has_complete_saved_case_artifacts(
+                saved_case_row
+            )
             emit_progress(
                 progress_callback,
                 phase="processing",
@@ -2789,20 +3099,31 @@ def run_single_account(
                         f"  (!) Could not finish tabs for {identity_label} "
                         f"after 3 attempts: {pending_tabs}"
                     )
-                    if notice_identity(row) not in unresolved_notice_ids:
-                        unresolved_notice_ids.append(notice_identity(row))
-                    detail["Needs_Manual_Review"] = "Yes"
+                    if saved_artifacts_complete:
+                        print(
+                            f"  ✓ Keeping verified saved artifacts for "
+                            f"{identity_label}; portal tabs were unavailable."
+                        )
+                    else:
+                        if notice_identity(row) not in unresolved_notice_ids:
+                            unresolved_notice_ids.append(notice_identity(row))
+                        detail["Needs_Manual_Review"] = "Yes"
                 pdf_files = support_files + pdf_files
                 detail_not_found_count += support_not_found_count
                 if not tabs_data:
-                    if notice_identity(row) not in unresolved_notice_ids:
-                        unresolved_notice_ids.append(notice_identity(row))
-                    detail["Needs_Manual_Review"] = "Yes"
+                    if not saved_artifacts_complete:
+                        if notice_identity(row) not in unresolved_notice_ids:
+                            unresolved_notice_ids.append(notice_identity(row))
+                        detail["Needs_Manual_Review"] = "Yes"
                 detail.update(detail_banner)
-                detail["PDF_Downloaded"] = "Yes" if pdf_files else "No"
-                detail["PDF_Files"] = " | ".join(pdf_files)
-                detail["Tab_CSV_Files"] = " | ".join(tab_csv_files)
-                detail["Docs_Not_Found_On_Portal"] = str(detail_not_found_count)
+                if saved_artifacts_complete and (failed_tabs or not tabs_data):
+                    detail.update(saved_case_row)
+                    detail["Needs_Manual_Review"] = "No"
+                else:
+                    detail["PDF_Downloaded"] = "Yes" if pdf_files else "No"
+                    detail["PDF_Files"] = " | ".join(pdf_files)
+                    detail["Tab_CSV_Files"] = " | ".join(tab_csv_files)
+                    detail["Docs_Not_Found_On_Portal"] = str(detail_not_found_count)
                 print("  Step 3/3: Updating summary CSV checkpoint...")
             except Exception as error:
                 if str(error) == "DIRECT_PDF_FALLBACK":
@@ -2810,7 +3131,9 @@ def run_single_account(
                 else:
                     print(f"    (!) Could not extract case details: {error}")
                     portal_miss_count = int(detail.get("Docs_Not_Found_On_Portal", "0") or "0")
-                    if portal_miss_count > 0 or detail.get("PDF_Files"):
+                    if portal_miss_count > 0 or detail.get("PDF_Files") or saved_artifacts_complete:
+                        if saved_artifacts_complete:
+                            detail.update(saved_case_row)
                         detail["Needs_Manual_Review"] = "No"
                     else:
                         if notice_identity(row) not in unresolved_notice_ids:
@@ -2860,15 +3183,8 @@ def run_single_account(
     write_summary_csv(enriched_rows, path=OUTPUT_CSV)
     write_date_details_csv(enriched_rows, path=DATE_OUTPUT_CSV)
 
+    update_manual_review_queue(main_rows, unresolved_notice_ids)
     if unresolved_notice_ids:
-        with open("needs_manual_review.txt", "w", encoding="utf-8") as f:
-            f.write(
-                "\n".join(
-                    f"{notice_id} | {notice_type}"
-                    for notice_id, notice_type in unresolved_notice_ids
-                )
-                + "\n"
-            )
         print(
             f"⚠ {len(unresolved_notice_ids)} case(s) could not be read automatically "
             "— see needs_manual_review.txt"
@@ -2905,11 +3221,26 @@ def main():
     if not ACCOUNTS:
         sys.exit("ERROR: No GST accounts configured. Add entries in config/accounts.json or set GST_USERNAME / GST_PASSWORD in .env")
 
+    import argparse
+    parser = argparse.ArgumentParser(description="GST Notices & Orders Extraction")
+    parser.add_argument("notice_id", nargs="?", default="", help="Optional target Notice/Order ID")
+    parser.add_argument("notice_type", nargs="?", default="", help="Optional target Notice Type")
+    parser.add_argument("--account", default="", help="Optional account username or name")
+    args = parser.parse_args()
+
+    target_identity = (args.notice_id, args.notice_type) if args.notice_id else None
+
     for account in ACCOUNTS:
+        if args.account and args.account.lower() not in (
+            str(account.get("username", "")).lower(),
+            str(account.get("name", "")).lower(),
+        ):
+            continue
         set_active_account(account)
         print(f"\n=== Processing account: {USERNAME} ===")
-        run_single_account()
+        run_single_account(target_identity=target_identity)
 
 
 if __name__ == "__main__":
     main()
+

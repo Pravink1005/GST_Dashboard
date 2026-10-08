@@ -1,4 +1,6 @@
+import csv
 import sqlite3
+from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
@@ -70,12 +72,252 @@ def test_failed_case_summary_deduplicates_manual_review_ids():
     )
 
 
+def test_finish_job_preserves_total_case_count(tmp_path):
+    database_path = tmp_path / "portal-jobs.sqlite3"
+    gst_dashboard.initialize_database(database_path)
+    with gst_dashboard.connect_database(database_path) as connection:
+        connection.execute(
+            """INSERT INTO portal_jobs(
+                job_id, account_id, status, phase, message, started_at, updated_at
+            ) VALUES ('job-2', 'account-2', 'queued', 'queued', '', 'start', 'start')"""
+        )
+
+    gst_portal_worker._finish_job(
+        "job-2",
+        "completed",
+        "Finished.",
+        result={
+            "total_ids": 9,
+            "new_ids": 3,
+            "retry_cases": 1,
+            "processed_cases": 2,
+            "total_cases": 5,
+            "failed_cases": 0,
+        },
+        database_path=database_path,
+    )
+
+    with gst_dashboard.connect_database(database_path) as connection:
+        job = connection.execute(
+            "SELECT total_cases, processed_cases, retry_cases FROM portal_jobs WHERE job_id = 'job-2'"
+        ).fetchone()
+
+    assert job["total_cases"] == 5
+    assert job["processed_cases"] == 2
+    assert job["retry_cases"] == 1
+
+
+def test_unique_download_path_reuses_existing_valid_pdf(tmp_path):
+    folder = tmp_path / "case"
+    folder.mkdir()
+    existing = folder / "file.pdf"
+    existing.write_bytes(b"%PDF-1.4\n1234")
+
+    reused = main.unique_download_path(str(folder), "file.pdf")
+
+    assert reused == str(existing)
+
+
+def test_complete_saved_case_artifacts_survive_temporary_portal_failure(tmp_path):
+    pdf_path = tmp_path / "case.pdf"
+    tab_path = tmp_path / "APPLICATIONS.csv"
+    pdf_path.write_bytes(b"%PDF-1.4\nvalid")
+    tab_path.write_text("Column\nvalue\n", encoding="utf-8")
+    saved_row = {
+        "PDF_Downloaded": "Yes",
+        "PDF_Files": str(pdf_path),
+        "Tab_CSV_Files": str(tab_path),
+    }
+
+    assert main.has_complete_saved_case_artifacts(saved_row)
+
+    tab_path.unlink()
+
+    assert not main.has_complete_saved_case_artifacts(saved_row)
+
+
+def test_single_case_api_reports_complete_local_data_without_starting_job(
+    tmp_path, monkeypatch
+):
+    downloads = tmp_path / "downloads"
+    account_root = downloads / "AccountOne"
+    pdf_path = account_root / "Appeal" / "ID-1__Appeal" / "ORDERS" / "order.pdf"
+    tab_path = account_root / "Appeal" / "ID-1__Appeal" / "tab_data" / "ORDERS.csv"
+    pdf_path.parent.mkdir(parents=True)
+    tab_path.parent.mkdir(parents=True)
+    pdf_path.write_bytes(b"%PDF-1.4\nvalid")
+    tab_path.write_text("Order\nIssued\n", encoding="utf-8")
+    summary_path = account_root / "gst_notices_orders_AccountOne.csv"
+    summary_path.parent.mkdir(parents=True, exist_ok=True)
+    fields = [
+        "Notice_Demand_Order_Id", "Type", "PDF_Downloaded", "PDF_Files",
+        "Tab_CSV_Files",
+    ]
+    with summary_path.open("w", newline="", encoding="utf-8") as output:
+        writer = csv.DictWriter(output, fieldnames=fields)
+        writer.writeheader()
+        writer.writerow({
+            "Notice_Demand_Order_Id": "ID-1",
+            "Type": "Appeal",
+            "PDF_Downloaded": "Yes",
+            "PDF_Files": str(pdf_path),
+            "Tab_CSV_Files": str(tab_path),
+        })
+
+    monkeypatch.setattr(main, "PDF_ROOT", str(downloads))
+    monkeypatch.setattr(
+        main,
+        "resolve_accounts",
+        lambda: [{"username": "AccountOne", "password": "unused"}],
+    )
+    monkeypatch.setattr(
+        gst_portal_worker,
+        "start_portal_job",
+        lambda *args, **kwargs: pytest.fail("available data must not start a portal job"),
+    )
+
+    result = gst_dashboard.api_extract_single_case(
+        gst_dashboard.SingleCaseExtractPayload(
+            account_id="AccountOne",
+            notice_id="ID-1",
+        )
+    )
+
+    assert result == {
+        "status": "available",
+        "notice_id": "ID-1",
+        "case_type": "Appeal",
+        "pdf_count": 1,
+        "tab_csv_count": 1,
+    }
+
+
+def test_single_case_api_starts_target_job_when_data_is_not_available(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(main, "PDF_ROOT", str(tmp_path / "downloads"))
+    monkeypatch.setattr(
+        main,
+        "resolve_accounts",
+        lambda: [{"username": "AccountOne", "password": "unused"}],
+    )
+    started = {}
+
+    def start_job(*args, **kwargs):
+        started["args"] = args
+        started["kwargs"] = kwargs
+        return {"job_id": "job-1", "status": "queued", "account_id": args[0]}
+
+    monkeypatch.setattr(gst_portal_worker, "start_portal_job", start_job)
+
+    result = gst_dashboard.api_extract_single_case(
+        gst_dashboard.SingleCaseExtractPayload(
+            account_id="AccountOne",
+            notice_id="ID-NEW",
+        )
+    )
+
+    assert result == {
+        "job_id": "job-1",
+        "status": "queued",
+        "account_id": "AccountOne",
+        "notice_id": "ID-NEW",
+        "case_type": "",
+    }
+    assert started["kwargs"] == {
+        "target_notice_id": "ID-NEW",
+        "target_case_type": "",
+    }
+
+
+def test_manual_review_queue_clears_processed_cases_and_keeps_unrelated_entries(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(main, "BASE_DIR", str(tmp_path))
+    queue_path = tmp_path / "needs_manual_review.txt"
+    queue_path.write_text(
+        "resolved | Appeal\nunrelated | Audit\n",
+        encoding="utf-8",
+    )
+    processed_rows = [
+        {"Notice_Demand_Order_Id": "resolved", "Type": "Appeal"},
+        {"Notice_Demand_Order_Id": "failed", "Type": "Appeal"},
+    ]
+
+    main.update_manual_review_queue(processed_rows, [("failed", "Appeal")])
+
+    assert queue_path.read_text(encoding="utf-8").splitlines() == [
+        "failed | Appeal",
+        "unrelated | Audit",
+    ]
+
+    main.update_manual_review_queue(
+        [{"Notice_Demand_Order_Id": "failed", "Type": "Appeal"}],
+        [],
+    )
+
+    assert queue_path.read_text(encoding="utf-8").splitlines() == [
+        "unrelated | Audit",
+    ]
+
+
 def test_start_portal_job_rejects_unconfigured_account_without_launching_browser():
     with pytest.raises(HTTPException) as error:
         gst_portal_worker.start_portal_job("not-a-configured-account")
 
     assert error.value.status_code == 404
     assert not gst_portal_worker._job_lock.locked()
+
+
+def test_start_portal_job_dispatches_exact_target_identity(tmp_path, monkeypatch):
+    database_path = tmp_path / "dashboard.sqlite3"
+    gst_dashboard.initialize_database(database_path)
+    monkeypatch.setattr(gst_dashboard, "DATABASE_PATH", database_path)
+    connect_database = gst_dashboard.connect_database
+    monkeypatch.setattr(
+        gst_dashboard,
+        "connect_database",
+        lambda path=None: connect_database(path or database_path),
+    )
+    monkeypatch.setattr(
+        main,
+        "resolve_accounts",
+        lambda: [{"username": "SRS_Imp17", "password": "unused-in-test"}],
+    )
+    with gst_dashboard.connect_database(database_path) as connection:
+        connection.execute(
+            "INSERT INTO accounts VALUES ('SRS_Imp17', 'SRS_Imp17', 'downloads/SRS_Imp17', 'now')"
+        )
+        connection.execute(
+            """INSERT INTO notices(
+                account_id, notice_id, case_type, first_seen_at, last_seen_at
+            ) VALUES ('SRS_Imp17', 'ID-1', 'Appeal', 'now', 'now')"""
+        )
+
+    started_threads = []
+
+    class FakeThread:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+            started_threads.append(self)
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(gst_portal_worker.threading, "Thread", FakeThread)
+    try:
+        result = gst_portal_worker.start_portal_job(
+            "SRS_Imp17",
+            target_notice_id="ID-1",
+            target_case_type="Appeal",
+        )
+    finally:
+        if gst_portal_worker._job_lock.locked():
+            gst_portal_worker._job_lock.release()
+
+    assert result["status"] == "queued"
+    assert len(started_threads) == 1
+    assert started_threads[0].kwargs["args"][2] == ("ID-1", "Appeal")
 
 
 def test_folder_detector_marks_only_the_case_whose_folder_was_deleted(

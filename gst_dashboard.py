@@ -192,6 +192,29 @@ class SubmissionPayload(BaseModel):
     notes: str = Field(default="", max_length=2000)
 
 
+class AccountCredentialsPayload(BaseModel):
+    username: str = Field(min_length=1, max_length=120)
+    password: str = Field(min_length=1, max_length=512)
+
+
+class PortalRetryPayload(BaseModel):
+    account_id: str = Field(min_length=1, max_length=120)
+    notice_id: str = Field(min_length=1, max_length=180)
+    case_type: str = Field(max_length=180)
+
+
+class SingleCaseExtractPayload(BaseModel):
+    account_id: str = Field(min_length=1, max_length=120)
+    notice_id: str = Field(min_length=1, max_length=180)
+    case_type: str = Field(default="", max_length=180)
+
+
+class ArchiveDeletePayload(BaseModel):
+    account_id: str = Field(min_length=1, max_length=120)
+    case_type: str = Field(max_length=180)
+    notice_id: str | None = Field(default=None, max_length=180)
+
+
 def list_submissions(
     account_id: str = "",
     database_path: Path | None = None,
@@ -251,6 +274,53 @@ def save_submission(
         return dict(row)
 
 
+def read_manual_review_entries(path: Path = BASE_DIR / "needs_manual_review.txt") -> list[dict[str, str]]:
+    if not path.exists():
+        return []
+    entries: list[dict[str, str]] = []
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        value = raw_line.strip()
+        if not value:
+            continue
+        if " | " in value:
+            notice_id, case_type = value.split(" | ", 1)
+        else:
+            notice_id, case_type = value, ""
+        notice_id = notice_id.strip()
+        case_type = case_type.strip()
+        if notice_id:
+            entries.append({"notice_id": notice_id, "case_type": case_type})
+    return entries
+
+
+def write_manual_review_entries(entries: list[dict[str, str]], path: Path = BASE_DIR / "needs_manual_review.txt") -> None:
+    unique_entries: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for entry in entries:
+        notice_id = str(entry.get("notice_id", "")).strip()
+        case_type = str(entry.get("case_type", "")).strip()
+        item = (notice_id, case_type)
+        if not notice_id or item in seen:
+            continue
+        seen.add(item)
+        unique_entries.append({"notice_id": notice_id, "case_type": case_type})
+    if not unique_entries:
+        path.unlink(missing_ok=True)
+        return
+    path.write_text(
+        "\n".join(
+            f"{entry['notice_id']} | {entry['case_type']}" if entry['case_type'] else entry['notice_id']
+            for entry in unique_entries
+        ) + "\n",
+        encoding="utf-8",
+    )
+
+
+class ManualReviewPayload(BaseModel):
+    notice_id: str = Field(default="", max_length=180)
+    case_type: str = Field(default="", max_length=180)
+
+
 def reset_all_generated_data() -> dict[str, Any]:
     """Clear indexed data and generated archives while preserving app source files."""
     deleted_paths: list[str] = []
@@ -305,6 +375,154 @@ def reset_all_generated_data() -> dict[str, Any]:
         "status": "reset",
         "deleted_paths": deleted_paths,
         "message": "Deleted local archive database and generated folders.",
+    }
+
+
+def _remove_summary_rows(
+    path: Path,
+    case_type: str,
+    notice_id: str | None,
+) -> int:
+    if not path.is_file():
+        return 0
+    with path.open("r", newline="", encoding="utf-8-sig") as source:
+        reader = csv.DictReader(source)
+        fieldnames = reader.fieldnames or []
+        rows = list(reader)
+    retained = [
+        row for row in rows
+        if not (
+            (row.get("Type") or "").strip() == case_type
+            and (notice_id is None
+                 or (row.get("Notice_Demand_Order_Id") or "").strip() == notice_id)
+        )
+    ]
+    removed = len(rows) - len(retained)
+    if removed:
+        temporary_path = path.with_name(f"{path.name}.tmp")
+        with temporary_path.open("w", newline="", encoding="utf-8-sig") as output:
+            writer = csv.DictWriter(output, fieldnames=fieldnames)
+            writer.writeheader()
+            writer.writerows(retained)
+        temporary_path.replace(path)
+    return removed
+
+
+def delete_archive_scope(
+    account_id: str,
+    case_type: str,
+    notice_id: str | None = None,
+    *,
+    database_path: Path | None = None,
+    downloads_dir: Path | None = None,
+    base_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Delete one case or one account/category from the local archive."""
+    import main as scraper
+
+    database_path = Path(database_path or DATABASE_PATH)
+    downloads_dir = Path(downloads_dir or DOWNLOADS_DIR).resolve()
+    base_dir = Path(base_dir or BASE_DIR).resolve()
+    account_id = account_id.strip()
+    case_type = case_type.strip()
+    notice_id = notice_id.strip() if notice_id is not None else None
+    initialize_database(database_path)
+
+    with connect_database(database_path) as connection:
+        active_job = connection.execute(
+            """SELECT 1 FROM portal_jobs WHERE status IN (
+                   'queued', 'waiting_login', 'navigating', 'scanning',
+                   'processing', 'comparing'
+               ) LIMIT 1"""
+        ).fetchone()
+        if active_job:
+            raise HTTPException(
+                status_code=409,
+                detail="Archive deletion is unavailable while a portal check is running.",
+            )
+        account = connection.execute(
+            "SELECT root_path FROM accounts WHERE account_id = ?",
+            (account_id,),
+        ).fetchone()
+        if account is None:
+            raise HTTPException(status_code=404, detail="Archive account not found.")
+        account_root = (base_dir / account["root_path"]).resolve()
+        if not account_root.is_relative_to(downloads_dir):
+            raise HTTPException(status_code=409, detail="Archive path is outside downloads.")
+
+        if notice_id is None:
+            records = connection.execute(
+                """SELECT notice_id FROM notices
+                   WHERE account_id = ? AND case_type = ?""",
+                (account_id, case_type),
+            ).fetchall()
+        else:
+            records = connection.execute(
+                """SELECT notice_id FROM notices
+                   WHERE account_id = ? AND case_type = ? AND notice_id = ?""",
+                (account_id, case_type, notice_id),
+            ).fetchall()
+        if not records:
+            raise HTTPException(status_code=404, detail="Archive case/category not found.")
+
+        params = (account_id, case_type) if notice_id is None else (
+            account_id, case_type, notice_id
+        )
+        if notice_id is None:
+            connection.execute(
+                "DELETE FROM documents WHERE account_id = ? AND case_type = ?", params
+            )
+            connection.execute(
+                "DELETE FROM submissions WHERE account_id = ? AND case_type = ?", params
+            )
+            connection.execute(
+                "DELETE FROM notices WHERE account_id = ? AND case_type = ?", params
+            )
+        else:
+            connection.execute(
+                """DELETE FROM documents
+                   WHERE account_id = ? AND case_type = ? AND notice_id = ?""",
+                params,
+            )
+            connection.execute(
+                """DELETE FROM submissions
+                   WHERE account_id = ? AND case_type = ? AND notice_id = ?""",
+                params,
+            )
+            connection.execute(
+                """DELETE FROM notices
+                   WHERE account_id = ? AND case_type = ? AND notice_id = ?""",
+                params,
+            )
+
+    safe_type = scraper.normalize_case_type_name(case_type)
+    category_root = (account_root / safe_type).resolve()
+    if not category_root.is_relative_to(account_root):
+        raise HTTPException(status_code=409, detail="Category path is outside account folder.")
+    target_root = category_root
+    if notice_id is not None:
+        target_root = (
+            category_root / scraper.notice_folder_name(notice_id, case_type)
+        ).resolve()
+        if not target_root.is_relative_to(category_root):
+            raise HTTPException(status_code=409, detail="Case path is outside category folder.")
+    if target_root.is_dir():
+        shutil.rmtree(target_root)
+
+    export_name = scraper.sanitize_account_name(account_id)
+    summary_path = account_root / f"gst_notices_orders_{export_name}.csv"
+    dates_path = account_root / f"gst_notices_orders_dates_{export_name}.csv"
+    removed_rows = _remove_summary_rows(summary_path, case_type, notice_id)
+    _remove_summary_rows(dates_path, case_type, notice_id)
+    return {
+        "status": "deleted",
+        "deleted_records": len(records),
+        "deleted_summary_rows": removed_rows,
+        "message": (
+            f"Deleted {notice_id} from {case_type or 'Uncategorized'}."
+            if notice_id is not None
+            else f"Deleted category {case_type or 'Uncategorized'}."
+        ),
     }
 
 
@@ -430,6 +648,21 @@ def index_account_files(
             ),
         )
         file_count += 1
+
+    existing_records = connection.execute(
+        "SELECT document_id, file_path FROM documents WHERE account_id = ?",
+        (account_id,),
+    ).fetchall()
+    stale_ids = [
+        row["document_id"]
+        for row in existing_records
+        if not (BASE_DIR / row["file_path"]).is_file()
+    ]
+    if stale_ids:
+        connection.executemany(
+            "DELETE FROM documents WHERE document_id = ?",
+            [(doc_id,) for doc_id in stale_ids],
+        )
     return file_count
 
 
@@ -559,6 +792,7 @@ def read_dashboard_state(
     case_type: str = "",
     database_path: Path = DATABASE_PATH,
     max_notices: int | None = 500,
+    sort_by_issue_date: bool = False,
 ) -> dict[str, Any]:
     initialize_database(database_path)
     with connect_database(database_path) as connection:
@@ -617,9 +851,6 @@ def read_dashboard_state(
             pattern = f"%{query}%"
             parameters.extend((pattern, pattern, pattern))
         where_clause = f"WHERE {' AND '.join(filters)}" if filters else ""
-        limit_clause = " LIMIT ?" if max_notices is not None else ""
-        if max_notices is not None:
-            parameters.append(max_notices)
         notices = [dict(row) for row in connection.execute(
             f"""SELECT n.account_id, n.notice_id, n.case_type, n.description,
                        n.issue_date, n.due_date, n.case_status
@@ -627,9 +858,30 @@ def read_dashboard_state(
                 {where_clause}
                 GROUP BY n.account_id, n.notice_id, n.case_type
                 ORDER BY n.last_seen_at DESC, n.notice_id DESC
-                {limit_clause}""",
+                """,
             parameters,
         )]
+        if sort_by_issue_date:
+            def issue_date_sort_key(notice: dict[str, Any]) -> tuple[Any, ...]:
+                issue_date = str(notice.get("issue_date") or "").strip()
+                parsed_date = None
+                for date_format in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y"):
+                    try:
+                        parsed_date = datetime.strptime(issue_date, date_format).date()
+                        break
+                    except ValueError:
+                        continue
+                return (
+                    parsed_date is not None,
+                    parsed_date or date.min,
+                    str(notice.get("notice_id") or "").casefold(),
+                    str(notice.get("case_type") or "").casefold(),
+                    str(notice.get("account_id") or "").casefold(),
+                )
+
+            notices.sort(key=issue_date_sort_key, reverse=True)
+        if max_notices is not None:
+            notices = notices[:max_notices]
         document_counts = {
             (row["account_id"], row["notice_id"], row["case_type"]): row["pdf_count"]
             for row in connection.execute(
@@ -638,6 +890,14 @@ def read_dashboard_state(
                    GROUP BY account_id, notice_id, case_type"""
             )
         }
+        manual_review_entries = read_manual_review_entries()
+        manual_review_notice_ids = {
+            entry["notice_id"].strip() for entry in manual_review_entries if entry.get("notice_id", "").strip()
+        }
+        manual_review_identities = {
+            (entry["notice_id"].strip(), normalize_case_type(entry.get("case_type", "").strip()))
+            for entry in manual_review_entries if entry.get("notice_id", "").strip()
+        }
         for notice in notices:
             case_key = (
                 notice["account_id"],
@@ -645,6 +905,13 @@ def read_dashboard_state(
                 normalize_case_type(notice["case_type"]),
             )
             notice["pdf_count"] = document_counts.get(case_key, 0)
+            notice["manual_review"] = (
+                notice["notice_id"].strip() in manual_review_notice_ids
+                or (
+                    notice["notice_id"].strip(),
+                    normalize_case_type(notice["case_type"]),
+                ) in manual_review_identities
+            )
         last_run_row = connection.execute(
             "SELECT * FROM runs ORDER BY run_id DESC LIMIT 1"
         ).fetchone()
@@ -692,7 +959,50 @@ def dashboard() -> HTMLResponse:
 
 @app.get("/api/state")
 def api_state(q: str = "", account: str = "", case_type: str = "") -> dict[str, Any]:
-    return read_dashboard_state(q.strip(), account.strip(), case_type.strip())
+    return read_dashboard_state(
+        q.strip(),
+        account.strip(),
+        case_type.strip(),
+        sort_by_issue_date=True,
+    )
+
+
+@app.post("/api/accounts")
+def api_add_account(payload: AccountCredentialsPayload) -> dict[str, str]:
+    username = payload.username.strip()
+    account_id = re.sub(r"[^A-Za-z0-9_.-]", "_", username).strip("._")
+    if not username or not account_id:
+        raise HTTPException(status_code=422, detail="Enter a valid GST username.")
+
+    config_path = ACCOUNT_CONFIG_PATH
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+    except (OSError, json.JSONDecodeError) as error:
+        raise HTTPException(status_code=500, detail="Could not read account configuration.") from error
+    if not isinstance(config, dict) or not isinstance(config.get("accounts", []), list):
+        raise HTTPException(status_code=500, detail="Account configuration has an invalid format.")
+
+    accounts = config.get("accounts", [])
+    for configured in accounts:
+        configured_username = str(configured.get("username") or "").strip() if isinstance(configured, dict) else ""
+        configured_id = re.sub(r"[^A-Za-z0-9_.-]", "_", configured_username).strip("._")
+        if configured_id == account_id:
+            raise HTTPException(status_code=409, detail="That GST username is already configured.")
+
+    config["accounts"] = [*accounts, {"username": username, "password": payload.password}]
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        dir=config_path.parent,
+        suffix=".tmp",
+        delete=False,
+    ) as temporary:
+        json.dump(config, temporary, indent=2)
+        temporary.write("\n")
+        temporary_path = Path(temporary.name)
+    os.replace(temporary_path, config_path)
+    return {"status": "created", "account_id": account_id}
 
 
 @app.get("/api/archive")
@@ -703,6 +1013,31 @@ def api_archive(account: str = "", case_type: str = "") -> dict[str, Any]:
         database_path=DATABASE_PATH,
         max_notices=None,
     )
+
+
+@app.get("/api/manual-review")
+def api_manual_review() -> dict[str, Any]:
+    return {"entries": read_manual_review_entries()}
+
+
+@app.post("/api/manual-review/clear")
+def api_clear_manual_review(payload: ManualReviewPayload) -> dict[str, Any]:
+    entries = read_manual_review_entries()
+    if not payload.notice_id.strip():
+        write_manual_review_entries([])
+        return {"status": "cleared", "cleared": len(entries), "entries": []}
+    filtered = [
+        entry for entry in entries
+        if not (
+            entry["notice_id"].strip() == payload.notice_id.strip()
+            and (
+                not payload.case_type.strip()
+                or entry.get("case_type", "").strip() == payload.case_type.strip()
+            )
+        )
+    ]
+    write_manual_review_entries(filtered)
+    return {"status": "cleared", "cleared": len(entries) - len(filtered), "entries": filtered}
 
 
 @app.get("/api/submissions")
@@ -768,11 +1103,119 @@ def api_reset_all() -> dict[str, Any]:
     return reset_all_generated_data()
 
 
+@app.post("/api/archive/delete-category")
+def api_delete_archive_category(payload: ArchiveDeletePayload) -> dict[str, Any]:
+    if payload.notice_id is not None:
+        raise HTTPException(
+            status_code=422,
+            detail="Category deletion cannot include a notice ID.",
+        )
+    return delete_archive_scope(payload.account_id, payload.case_type)
+
+
+@app.post("/api/archive/delete-case")
+def api_delete_archive_case(payload: ArchiveDeletePayload) -> dict[str, Any]:
+    if payload.notice_id is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Case deletion requires a notice ID.",
+        )
+    return delete_archive_scope(
+        payload.account_id,
+        payload.case_type,
+        payload.notice_id,
+    )
+
+
 @app.post("/api/portal-check")
 def api_start_portal_check(account: str) -> dict[str, str]:
     from gst_portal_worker import start_portal_job
 
     return start_portal_job(account.strip())
+
+
+@app.post("/api/portal-retry")
+def api_start_portal_retry(payload: PortalRetryPayload) -> dict[str, str]:
+    from gst_portal_worker import start_portal_job
+
+    return start_portal_job(
+        payload.account_id.strip(),
+        target_notice_id=payload.notice_id.strip(),
+        target_case_type=payload.case_type.strip(),
+    )
+
+
+@app.post("/api/portal-extract-case")
+def api_extract_single_case(payload: SingleCaseExtractPayload) -> dict[str, Any]:
+    import main as scraper
+    from gst_portal_worker import start_portal_job
+
+    account_id = payload.account_id.strip()
+    notice_id = payload.notice_id.strip()
+    requested_type = payload.case_type.strip()
+    if not notice_id:
+        raise HTTPException(status_code=422, detail="Enter a Notice / Demand Order ID.")
+
+    account = next(
+        (
+            configured
+            for configured in scraper.resolve_accounts()
+            if scraper.sanitize_account_name(configured.get("username") or "")
+            == account_id
+        ),
+        None,
+    )
+    if account is None:
+        raise HTTPException(status_code=404, detail="Select a configured GST account first.")
+
+    scraper.set_active_account(account)
+    saved_rows = []
+    if os.path.isfile(scraper.OUTPUT_CSV):
+        try:
+            with open(scraper.OUTPUT_CSV, newline="", encoding="utf-8-sig") as source:
+                saved_rows = [
+                    row for row in csv.DictReader(source)
+                    if row.get("Notice_Demand_Order_Id", "").strip() == notice_id
+                    and (
+                        not requested_type
+                        or row.get("Type", "").strip() == requested_type
+                    )
+                ]
+        except (OSError, csv.Error, UnicodeError) as error:
+            raise HTTPException(
+                status_code=500,
+                detail="Could not read the account’s saved extraction summary.",
+            ) from error
+
+    matching_types = sorted({row.get("Type", "").strip() for row in saved_rows})
+    if not requested_type and len(matching_types) > 1:
+        return {
+            "status": "choose_category",
+            "notice_id": notice_id,
+            "case_types": matching_types,
+        }
+    case_type = requested_type or (matching_types[0] if matching_types else "")
+
+    for row in saved_rows:
+        if scraper.has_complete_saved_case_artifacts(row):
+            return {
+                "status": "available",
+                "notice_id": notice_id,
+                "case_type": row.get("Type", "").strip(),
+                "pdf_count": len([
+                    path for path in row.get("PDF_Files", "").split("|") if path.strip()
+                ]),
+                "tab_csv_count": len([
+                    path for path in row.get("Tab_CSV_Files", "").split("|") if path.strip()
+                ]),
+            }
+
+    job = start_portal_job(
+        account_id,
+        target_notice_id=notice_id,
+        target_case_type=case_type,
+    )
+    return {**job, "notice_id": notice_id, "case_type": case_type}
 
 
 @app.get("/api/portal-jobs/{job_id}")

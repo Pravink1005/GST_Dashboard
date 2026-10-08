@@ -7,38 +7,38 @@
   <style>
     :root {
       color-scheme: light;
-      --paper: #edf2f7;
+      --paper: #f3f6f2;
       --surface: #ffffff;
-      --ink: #1a2b3b;
-      --muted: #5c6d7b;
-      --line: #dde5ed;
-      --navy: #173f5c;
-      --navy-strong: #0f2f46;
-      --blue: #2f6ecf;
-      --blue-soft: #edf4ff;
-      --green: #2e8b57;
-      --green-soft: #edf9f1;
+      --ink: #17312e;
+      --muted: #61736f;
+      --line: #d8e2dc;
+      --navy: #174b42;
+      --navy-strong: #103a34;
+      --blue: #356eb5;
+      --blue-soft: #edf3f8;
+      --green: #34885f;
+      --green-soft: #eef7f1;
       --red: #d95c5c;
       --red-soft: #fff1f1;
       --gold: #e3b461;
-      --shadow: 0 10px 22px rgba(17, 38, 58, 0.07);
-      font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+      --shadow: 0 8px 22px rgba(23, 49, 46, 0.06);
+      font-family: "Bahnschrift", "Segoe UI", sans-serif;
     }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
     body { margin: 0; background: var(--paper); color: var(--ink); }
     button, input, select { font: inherit; }
-    .topline { height: 5px; background: linear-gradient(90deg, var(--navy) 0 62%, var(--blue) 62% 82%, var(--gold) 82%); }
-    .shell { max-width: 1320px; margin: 0 auto; padding: 0 24px 52px; }
+    .topline { height: 4px; background: linear-gradient(90deg, var(--navy) 0 58%, var(--blue) 58% 84%, var(--gold) 84%); }
+    .shell { max-width: 1400px; margin: 0 auto; padding: 0 30px 52px; }
     header {
-      height: 76px; display: flex; align-items: center; justify-content: space-between; gap: 18px;
-      background: #ffffff; border-bottom: 1px solid var(--line); padding: 0 18px; box-shadow: inset 0 -1px 0 rgba(20, 46, 66, 0.04);
+      height: 70px; display: flex; align-items: center; justify-content: space-between; gap: 18px;
+      background: #ffffff; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 12px 12px; padding: 0 20px;
+      box-shadow: 0 4px 14px rgba(23, 49, 46, 0.035);
     }
     .brand { display: flex; align-items: center; gap: 12px; }
     .brand-mark {
-      width: 30px; height: 30px; display: grid; place-items: center; border-radius: 7px;
-      color: white; background: linear-gradient(135deg, var(--navy) 0%, var(--blue) 100%);
-      font-size: 14px; font-weight: 800; box-shadow: var(--shadow);
+      width: 34px; height: 34px; display: grid; place-items: center; border-radius: 8px;
+      color: white; background: var(--navy); font-size: 14px; font-weight: 800;
     }
     .brand-stack { display: flex; flex-direction: column; line-height: 1; }
     .brand-word { font-size: 28px; font-weight: 900; letter-spacing: .04em; color: var(--navy); }
@@ -50,8 +50,8 @@
       cursor: pointer; white-space: nowrap;
     }
     .nav-tab.active {
-      background: var(--blue-soft); border-color: rgba(47, 110, 207, 0.35); color: var(--blue);
-      box-shadow: inset 0 0 0 1px rgba(47, 110, 207, 0.08);
+      background: var(--navy); border-color: var(--navy); color: white;
+      box-shadow: 0 4px 10px rgba(23, 75, 66, 0.15);
     }
     .nav-tab:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid rgba(47, 110, 207, .28); outline-offset: 2px; }
     .header-user {
@@ -62,46 +62,70 @@
       width: 30px; height: 30px; border-radius: 50%; background: linear-gradient(135deg, #eee, #dfeafb); border: 1px solid var(--line);
       display: grid; place-items: center; font-size: 12px; color: var(--navy);
     }
-    .intro { display: flex; align-items: end; justify-content: space-between; gap: 24px; padding: 30px 0 22px; }
-    .actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-    .eyebrow { color: var(--navy); text-transform: uppercase; font-size: 11px; font-weight: 800; letter-spacing: .12em; }
-    h1 { margin: 8px 0 5px; font-size: 34px; font-weight: 800; color: var(--ink); }
+    .intro { display: flex; align-items: center; justify-content: space-between; gap: 28px; padding: 25px 0 16px; border-bottom: 1px solid var(--line); margin-bottom: 13px; }
+    .actions { display: grid; gap: 7px; width: min(100%, 470px); }
+    .portal-command { display: grid; grid-template-columns: minmax(150px, 1fr) auto; gap: 8px; }
+    .single-case-form { display: grid; grid-template-columns: auto minmax(180px, 1fr) minmax(130px, auto) auto; align-items: center; gap: 9px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .single-case-label { color: var(--navy); font-size: 12px; font-weight: 800; }
+    .single-case-form input { width: 100%; }
+    .single-case-result { grid-column: 2 / -1; min-height: 16px; color: var(--muted); font-size: 12px; }
+    .single-case-result[data-state="available"] { color: var(--green); font-weight: 700; }
+    .single-case-result[data-state="error"] { color: #a73636; }
+    .utility-actions { display: flex; justify-content: flex-end; gap: 7px; }
+    .eyebrow { color: var(--green); text-transform: uppercase; font-size: 10px; font-weight: 800; letter-spacing: .12em; }
+    h1 { margin: 6px 0 4px; font: 700 36px/1.08 Georgia, "Times New Roman", serif; color: var(--ink); }
     .intro p { margin: 0; color: var(--muted); font-size: 14px; }
-    .primary { border: 0; border-radius: 7px; padding: 11px 16px; background: linear-gradient(135deg, var(--blue) 0%, var(--navy) 100%); color: #fff; font-weight: 700; cursor: pointer; min-height: 42px; box-shadow: var(--shadow); }
-    .primary:hover { filter: brightness(1.04); }
-    .primary:disabled { cursor: wait; opacity: .65; }
-    .secondary { border: 1px solid var(--line); border-radius: 7px; padding: 10px 13px; background: white; color: var(--navy); font-weight: 700; cursor: pointer; min-height: 42px; }
-    .secondary:hover { background: #f5f9ff; }
+    .primary { border: 0; border-radius: 7px; padding: 10px 15px; background: var(--navy); color: #fff; font-weight: 700; cursor: pointer; min-height: 40px; box-shadow: 0 4px 12px rgba(23, 75, 66, .16); transition: transform .16s ease, background .16s ease, box-shadow .16s ease; }
+    .primary:hover { background: var(--navy-strong); transform: translateY(-1px); box-shadow: 0 6px 14px rgba(23, 75, 66, .2); }
+    .primary:disabled { cursor: wait; opacity: .65; transform: none; }
+    .secondary { border: 1px solid var(--line); border-radius: 7px; padding: 9px 12px; background: white; color: var(--navy); font-weight: 700; cursor: pointer; min-height: 38px; transition: border-color .16s ease, background .16s ease; }
+    .secondary:hover { background: #f7faf8; border-color: #b9cdc2; }
     .secondary:disabled { cursor: wait; opacity: .6; }
     .danger {
       border-color: #e8b7b7; background: #fff7f7; color: #a73636;
     }
     .danger:hover { background: #fff1f1; }
-    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 0 0 20px; }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 0 14px; overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 14px rgba(23, 49, 46, .035); }
     .metric {
-      min-height: 112px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px;
-      box-shadow: var(--shadow); display: flex; flex-direction: column; justify-content: center; position: relative; overflow: hidden;
+      appearance: none; min-width: 0; min-height: 88px; background: transparent; border: 0; border-right: 1px solid var(--line); border-radius: 0; padding: 15px 18px 13px;
+      color: inherit; text-align: left; display: flex; flex-direction: column; justify-content: center; position: relative; overflow: hidden; cursor: pointer;
+      transition: background .16s ease;
     }
     .metric::before {
-      content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--blue-soft);
+      content: ""; position: absolute; inset: 0 auto auto 18px; width: 24px; height: 3px; background: var(--green);
     }
     .metric:nth-child(2)::before { background: var(--blue); }
     .metric:nth-child(3)::before { background: var(--green); }
     .metric:nth-child(4)::before { background: var(--gold); }
-    .metric-label { color: var(--muted); font-size: 12px; font-weight: 700; text-transform: none; }
-    .metric-value { margin-top: 8px; font-size: 30px; font-weight: 800; line-height: 1; color: var(--ink); }
-    .notice { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; margin-bottom: 22px; background: #fff7ea; border-left: 3px solid var(--gold); color: #6d5722; font-size: 13px; line-height: 1.5; border-radius: 8px; }
+    .metric:last-child { border-right: 0; }
+    .metric:hover { background: #f7faf8; }
+    .metric:focus-visible { position: relative; z-index: 1; outline-offset: -3px; }
+    .metric-label { color: var(--muted); font-size: 11px; font-weight: 700; }
+    .metric-value { margin-top: 7px; font-size: 26px; font-weight: 800; line-height: 1; color: var(--ink); }
+    .notice { display: flex; gap: 12px; align-items: flex-start; padding: 11px 14px; margin-bottom: 20px; background: #fff8ed; border: 1px solid #f0e2c8; border-left: 3px solid var(--gold); color: #6d5722; font-size: 12px; line-height: 1.5; border-radius: 8px; }
     .notice strong { color: #4d3a12; }
-    .portal-progress { margin: 0 0 22px; padding: 15px 17px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); }
+    .portal-progress { margin: 0 0 13px; padding: 12px 15px; border: 1px solid var(--line); border-left: 3px solid var(--blue); border-radius: 9px; background: var(--surface); box-shadow: 0 3px 12px rgba(23, 49, 46, .035); }
     .progress-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .progress-label { min-width: 0; display: flex; align-items: center; gap: 9px; }
     .progress-head strong { font-size: 13px; }
-    .progress-head span, .portal-message, .portal-failures { color: var(--muted); font-size: 12px; }
-    .progress-track { height: 8px; margin-top: 12px; overflow: hidden; background: #edf2f7; border-radius: 999px; }
-    .progress-fill { width: 0; height: 100%; background: linear-gradient(90deg, var(--blue) 0%, var(--navy) 100%); transition: width .2s ease; }
+    .portal-indicator { width: 26px; height: 26px; flex: 0 0 26px; display: grid; place-items: center; border-radius: 50%; background: var(--blue-soft); color: var(--blue); font-size: 16px; font-weight: 800; }
+    #portalCounts { max-width: 65%; padding: 5px 9px; border-radius: 999px; background: #f3f6f4; color: var(--muted); font-size: 11px; text-align: right; }
+    .portal-message, .portal-failures { color: var(--muted); font-size: 12px; }
+    .progress-track { height: 4px; margin-top: 9px; overflow: hidden; background: #edf2ef; border-radius: 999px; }
+    .progress-fill { width: 0; height: 100%; background: var(--blue); transition: width .35s ease, background .2s ease; }
     .portal-progress[data-status="failed"], .portal-progress[data-status="completed_with_errors"] { border-color: #f0c9c9; }
     .portal-progress[data-status="failed"] .progress-fill, .portal-progress[data-status="completed_with_errors"] .progress-fill { background: linear-gradient(90deg, var(--red) 0%, #cc4c4c 100%); }
-    .portal-message { margin: 9px 0 0; line-height: 1.45; }
-    .portal-failures { margin: 5px 0 0; color: var(--red); }
+    .portal-progress[data-status="resolved"] { border: 1px solid #b8d8c3; border-left: 3px solid var(--green); background: #f4faf6; animation: portal-resolved .45s ease-out; }
+    .portal-progress[data-status="resolved"] .progress-fill { background: var(--green); }
+    .portal-progress[data-status="resolved"] .progress-head strong { color: var(--green); }
+    .portal-progress[data-status="resolved"] .portal-indicator { background: var(--green); color: white; }
+    .portal-progress[data-status="resolved"] #portalCounts { background: #e4f2e8; color: #276d49; }
+    @keyframes portal-resolved { from { box-shadow: 0 0 0 0 rgba(46, 139, 87, .24); } to { box-shadow: var(--shadow); } }
+    .portal-indicator.is-running { animation: portal-spin 1.2s linear infinite; }
+    @keyframes portal-spin { to { transform: rotate(360deg); } }
+    .portal-message { margin: 5px 0 0 35px; line-height: 1.45; }
+    .portal-failures { margin: 4px 0 0 35px; color: var(--red); }
+    .portal-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0 0 35px; }
     .section-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 12px; }
     h2 { margin: 0; font-size: 17px; }
     .run-summary { color: var(--muted); font-size: 12px; text-align: right; }
@@ -188,6 +212,10 @@
       min-height: 42px;
     }
     .archive-browser { margin: 26px 0 8px; }
+    .account-entry { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; gap: 12px; align-items: end; padding: 16px 0; border-bottom: 1px solid var(--line); }
+    .account-entry-field { display: grid; gap: 6px; color: var(--muted); font-size: 11px; font-weight: 800; }
+    .account-entry-field input { width: 100%; }
+    .account-entry-actions { display: flex; gap: 8px; }
     .archive-level[hidden] { display: none; }
     .archive-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; }
     .archive-account, .category-card, .notice-card {
@@ -201,9 +229,11 @@
     .archive-heading { margin: 0 0 14px; }
     .archive-back { margin-bottom: 14px; }
     .category-card {
-      padding: 17px; text-align: left; color: var(--ink); cursor: pointer; transition: transform .15s ease, border-color .15s ease;
+      padding: 15px; display: grid; gap: 12px; min-width: 0;
+      border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow);
     }
-    .category-card:hover { transform: translateY(-2px); border-color: #a9c3ed; }
+    .category-open { border: 0; padding: 2px; background: transparent; text-align: left; cursor: pointer; }
+    .category-open:hover .category-name { color: var(--blue); }
     .category-name { display: block; font-size: 15px; font-weight: 800; color: var(--navy); }
     .category-count { display: block; margin-top: 8px; color: var(--muted); font-size: 12px; }
     .notice-card { padding: 16px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
@@ -237,21 +267,30 @@
       header > div:first-child { flex-wrap: wrap; gap: 10px !important; }
       .top-nav { margin-left: 0; gap: 2px; flex-wrap: wrap; }
       .nav-tab { padding: 8px 9px; font-size: 12px; }
-      .header-user { margin-left: auto; }
       .local-state { font-size: 11px; }
       .intro { align-items: flex-start; flex-direction: column; padding: 25px 0 18px; }
-      .actions { justify-content: flex-start; width: 100%; }
-      .actions select { flex: 1 1 100%; }
-      h1 { font-size: 29px; }
-      .metrics { gap: 8px; }
-      .metric { padding: 13px 11px; min-height: 87px; }
+      .actions { width: 100%; }
+      .portal-command { grid-template-columns: minmax(0, 1fr) auto; }
+      .single-case-form { grid-template-columns: minmax(0, 1fr) auto; }
+      .single-case-label { grid-column: 1 / -1; }
+      .single-case-form input, .single-case-form select { min-width: 0; }
+      .single-case-result { grid-column: 1 / -1; }
+      .utility-actions > button { flex: 1; }
+      h1 { font-size: 31px; }
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .metric { padding: 13px 14px; min-height: 78px; }
+      .metric:nth-child(2) { border-right: 0; }
+      .metric:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
       .metric-label { font-size: 10px; }
-      .metric-value { font-size: 23px; }
+      .metric-value { font-size: 22px; }
+      .progress-head { align-items: flex-start; flex-wrap: wrap; }
+      #portalCounts { max-width: 100%; margin-left: 35px; text-align: left; }
       .section-head { align-items: flex-start; flex-direction: column; }
       .run-summary { text-align: left; }
       .filters { flex-direction: column; }
       input, select { width: 100%; }
       .submission-grid { grid-template-columns: minmax(0, 1fr); }
+      .account-entry { grid-template-columns: minmax(0, 1fr); }
       .table-wrap { overflow-x: auto; border: 1px solid var(--line); background: white; }
       table { display: table; min-width: 760px; }
       thead { display: table-header-group; }
@@ -280,10 +319,8 @@
           <button class="nav-tab" type="button" data-view-target="archiveView" aria-pressed="false">Accounts</button>
           <button class="nav-tab" type="button" data-view-target="noticeView" aria-pressed="false">Notice</button>
           <!--<button class="nav-tab" type="button" data-view-target="submissionView" aria-pressed="false">Submission</button>-->
-          <button class="nav-tab" type="button" data-view-target="allUsersView" aria-pressed="false">All Users</button>
         </nav>
       </div>
-      <div class="header-user"><span class="user-avatar">A</span><span>Pravin Kumar A</span></div>
     </header>
 
     <main>
@@ -295,32 +332,58 @@
             <p>Notice archive, portal extraction, and filing follow-up in one place.</p>
           </div>
           <div class="actions">
-            <select id="portalAccount" aria-label="GST account for portal check"><option value="">Choose account</option></select>
-            <button class="primary" id="portalCheckButton" type="button">Check portal</button>
-            <button class="secondary" id="syncButton" type="button">Sync local files</button>
-            <button class="secondary danger" id="resetButton" type="button">Delete all data</button>
+            <div class="portal-command">
+              <select id="portalAccount" aria-label="GST account for portal check"><option value="">Choose account</option></select>
+              <button class="primary" id="portalCheckButton" type="button">Check portal</button>
+            </div>
+            <div class="utility-actions">
+              <button class="secondary" id="syncButton" type="button">Sync local files</button>
+              <button class="secondary danger" id="resetButton" type="button">Delete all data</button>
+            </div>
+          </div>
+        </section>
+
+        <form class="single-case-form" id="singleCaseForm">
+          <label class="single-case-label" for="singleCaseNoticeId">Single case</label>
+          <input id="singleCaseNoticeId" name="notice_id" type="search" maxlength="180" placeholder="Enter Notice / Order ID" autocomplete="off" required>
+          <select id="singleCaseType" name="case_type" aria-label="Case category" hidden><option value="">Choose category</option></select>
+          <button class="secondary" id="singleCaseSubmit" type="submit">Find or extract</button>
+          <span class="single-case-result" id="singleCaseResult" role="status" aria-live="polite">Saved data is checked first; missing data is extracted for this case only.</span>
+        </form>
+
+        <section class="portal-progress" id="portalProgress" data-status="idle" aria-live="polite">
+          <div class="progress-head">
+            <div class="progress-label"><span class="portal-indicator" id="portalIndicator" aria-hidden="true">•</span><strong id="portalPhase">Portal check status</strong></div>
+            <span id="portalCounts">No portal check run yet</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill" id="portalProgressFill"></div></div>
+          <p class="portal-message" id="portalMessage">Choose an account to check for new notice IDs.</p>
+          <p class="portal-failures" id="portalFailures"></p>
+          <div class="portal-actions">
+            <button class="secondary" id="rerunManualReviewButton" type="button" hidden>Re-run failed case(s)</button>
+            <button class="secondary" id="markCorrectedButton" type="button" hidden>Mark corrected</button>
           </div>
         </section>
 
         <section class="metrics" aria-label="Archive totals">
-          <div class="metric"><div class="metric-label">GST accounts</div><div class="metric-value" id="accountTotal">0</div></div>
-          <div class="metric"><div class="metric-label">Notice / order IDs</div><div class="metric-value" id="noticeTotal">0</div></div>
-          <div class="metric"><div class="metric-label">PDF files</div><div class="metric-value" id="pdfTotal">0</div></div>
-          <div class="metric"><div class="metric-label">New notice / order IDs (24h)</div><div class="metric-value" id="newIdsLastDay">0</div></div>
+          <button class="metric" type="button" data-open-view="archiveView" aria-label="Open GST accounts">
+            <span class="metric-label">GST accounts</span><span class="metric-value" id="accountTotal">0</span>
+          </button>
+          <button class="metric" type="button" data-open-view="noticeView" aria-label="Open notice register">
+            <span class="metric-label">Notice / order IDs</span><span class="metric-value" id="noticeTotal">0</span>
+          </button>
+          <button class="metric" type="button" data-open-view="archiveView" aria-label="Open PDF archive">
+            <span class="metric-label">PDF files</span><span class="metric-value" id="pdfTotal">0</span>
+          </button>
+          <button class="metric" type="button" data-open-view="noticeView" aria-label="Open notice register">
+            <span class="metric-label">New notice / order IDs (24h)</span><span class="metric-value" id="newIdsLastDay">0</span>
+          </button>
         </section>
 
         <aside class="notice">
           <span aria-hidden="true">!</span>
           <div><strong>Portal check opens a visible browser.</strong> Complete the CAPTCHA and login there when prompted. Filing stages and ARN details are recorded manually in Submission.</div>
         </aside>
-
-        <section class="portal-progress" id="portalProgress" data-status="idle" aria-live="polite">
-          <div class="progress-head"><strong id="portalPhase">Portal check status</strong><span id="portalCounts">No portal check run yet</span></div>
-          <div class="progress-track"><div class="progress-fill" id="portalProgressFill"></div></div>
-          <p class="portal-message" id="portalMessage">Choose an account to check for new notice IDs.</p>
-          <p class="portal-failures" id="portalFailures"></p>
-        </section>
-
       </section>
 
       <section class="app-view" id="archiveView" data-view hidden>
@@ -329,9 +392,24 @@
           <h1>Accounts</h1>
           <p>Accounts, case categories, and notice records.</p>
         </section>
+        <div class="section-head archive-heading">
+          <h2>Choose an account</h2>
+          <button class="secondary" id="addAccountButton" type="button" aria-expanded="false">Add GST account</button>
+        </div>
+        <form class="account-entry" id="gstAccountForm" hidden>
+          <label class="account-entry-field" for="gstUsername">GST username
+            <input id="gstUsername" name="username" type="text" maxlength="120" autocomplete="username" required>
+          </label>
+          <label class="account-entry-field" for="gstPassword">GST password
+            <input id="gstPassword" name="password" type="password" maxlength="512" autocomplete="new-password" required>
+          </label>
+          <div class="account-entry-actions">
+            <button class="primary" id="saveGstAccountButton" type="submit">Save account</button>
+            <button class="secondary" id="cancelGstAccountButton" type="button">Cancel</button>
+          </div>
+        </form>
         <section class="archive-browser" aria-label="Browse saved notice files">
           <div class="archive-level" id="archiveAccountsLevel">
-            <div class="section-head archive-heading"><h2>Choose an account</h2></div>
             <div class="archive-grid" id="archiveAccountGrid"></div>
           </div>
           <div class="archive-level" id="archiveCategoriesLevel" hidden>
@@ -437,18 +515,6 @@
         </div>
       </section>
 
-      <section class="app-view" id="allUsersView" data-view hidden>
-        <section class="view-intro">
-          <div class="eyebrow">Account administration</div>
-          <h1>All GST accounts</h1>
-          <p>Configured accounts and their indexed notice and document totals.</p>
-        </section>
-        <div class="section-head">
-          <h2>Account overview</h2>
-          <span class="run-summary" id="allUsersCount">0 accounts</span>
-        </div>
-        <div id="accountGrid" class="account-grid" aria-live="polite"></div>
-      </section>
     </main>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -462,7 +528,9 @@
     const resetButton = document.getElementById('resetButton');
     const portalAccount = document.getElementById('portalAccount');
     const portalCheckButton = document.getElementById('portalCheckButton');
+    const singleCaseForm = document.getElementById('singleCaseForm');
     const submissionForm = document.getElementById('submissionForm');
+    const gstAccountForm = document.getElementById('gstAccountForm');
     const submissionRows = document.getElementById('submissionRows');
     let submissionRecords = [];
     let toastTimer;
@@ -535,10 +603,13 @@
       const categories = accountCaseTypes.filter(item => item.account_id === account.account_id);
       document.getElementById('archiveCategoryGrid').innerHTML = categories.length
         ? categories.map(item => `
-            <button class="category-card" type="button" data-archive-category="${escapeHtml(item.case_type || '__UNCATEGORIZED__')}">
-              <span class="category-name">${escapeHtml(item.case_type || 'Uncategorized')}</span>
-              <span class="category-count">${Number(item.notice_count || 0).toLocaleString()} notice / order IDs</span>
-            </button>`).join('')
+            <article class="category-card">
+              <button class="category-open" type="button" data-archive-category="${escapeHtml(item.case_type || '__UNCATEGORIZED__')}">
+                <span class="category-name">${escapeHtml(item.case_type || 'Uncategorized')}</span>
+                <span class="category-count">${Number(item.notice_count || 0).toLocaleString()} notice / order IDs</span>
+              </button>
+              <button class="table-action" type="button" data-delete-category data-account="${escapeHtml(item.account_id)}" data-case-type="${escapeHtml(item.case_type || '__UNCATEGORIZED__')}">Delete category</button>
+            </article>`).join('')
         : '<div class="archive-empty">No indexed categories for this account yet.</div>';
 
       if (archiveCaseType === null) return;
@@ -557,7 +628,7 @@
               <span class="tag">${escapeHtml(notice.case_type || 'Uncategorized')}</span>
               ${notice.description ? `<div class="sub">${escapeHtml(notice.description)}</div>` : ''}
               <div class="notice-card-meta"><span>${escapeHtml(notice.case_status || 'Status not recorded')}</span><span>Issued ${escapeHtml(notice.issue_date || 'date not recorded')}</span></div>
-              <div class="notice-card-actions">${download}<button class="table-action" type="button" data-track-notice data-account="${escapeHtml(notice.account_id)}" data-notice="${escapeHtml(notice.notice_id)}" data-case-type="${escapeHtml(notice.case_type || '')}">Track filing</button></div>
+              <div class="notice-card-actions">${download}<button class="table-action" type="button" data-track-notice data-account="${escapeHtml(notice.account_id)}" data-notice="${escapeHtml(notice.notice_id)}" data-case-type="${escapeHtml(notice.case_type || '')}">Track filing</button><button class="table-action" type="button" data-rerun-case data-account="${escapeHtml(notice.account_id)}" data-notice="${escapeHtml(notice.notice_id)}" data-case-type="${escapeHtml(notice.case_type || '')}">Re-run extraction</button><button class="table-action" type="button" data-delete-case data-account="${escapeHtml(notice.account_id)}" data-notice="${escapeHtml(notice.notice_id)}" data-case-type="${escapeHtml(notice.case_type || '')}">Delete case</button></div>
             </article>`;
           }).join('')
         : '<div class="archive-empty">No notice records found for this category.</div>';
@@ -571,44 +642,6 @@
       const state = await response.json();
       if (!response.ok) throw new Error(state.detail || 'Could not load the PDF archive.');
       renderArchive(state);
-    }
-
-    function renderAccounts(accounts, accountCaseTypes = []) {
-      const grid = document.getElementById('accountGrid');
-      document.getElementById('allUsersCount').textContent = `${accounts.length} account${accounts.length === 1 ? '' : 's'}`;
-      grid.innerHTML = accounts.length
-        ? accounts.map(account => {
-            const types = accountCaseTypes.filter(entry => entry.account_id === account.account_id);
-            const pills = types.length
-              ? types.map(entry => `<button class="account-pill" type="button" data-account-case-type="${escapeHtml(account.account_id)}|${escapeHtml(entry.case_type)}">${escapeHtml(entry.case_type)} · ${Number(entry.notice_count || 0).toLocaleString()}</button>`).join('')
-              : '<span class="account-pill empty">No case types</span>';
-            return `
-              <article class="account-card">
-                <div class="account-card-header">
-                  <div class="account-card-notes">
-                    <span class="account-name">${escapeHtml(account.display_name)}</span>
-                    <span class="account-sub">${escapeHtml(account.account_id)}</span>
-                  </div>
-                  <button class="table-action" type="button" data-account-notices="${escapeHtml(account.account_id)}">View notices</button>
-                </div>
-                <div class="account-card-stats">
-                  <div class="stat-box">
-                    <span class="stat-label">Notices</span>
-                    <span class="stat-value">${Number(account.notice_count || 0).toLocaleString()}</span>
-                  </div>
-                  <div class="stat-box">
-                    <span class="stat-label">PDFs</span>
-                    <span class="stat-value">${Number(account.document_count || 0).toLocaleString()}</span>
-                  </div>
-                </div>
-                <div>
-                  <div class="sub" style="margin-bottom:8px;">Case categories</div>
-                  <div class="account-pills">${pills}</div>
-                </div>
-              </article>
-            `;
-          }).join('')
-        : '<div class="empty" style="padding:40px 16px;">No configured accounts found.</div>';
     }
 
     function renderSubmissions(records) {
@@ -667,27 +700,48 @@
 
     function renderPortalJob(job) {
       if (!job) return;
+      const reviewCount = manualReviewCases.length;
+      const reviewResolved = job.status === 'completed_with_errors'
+        && Number(job.failed_cases || 0) > 0
+        && reviewCount === 0;
       const progress = document.getElementById('portalProgress');
-      progress.dataset.status = job.status;
-      document.getElementById('portalPhase').textContent = job.phase.replaceAll('_', ' ');
-      document.getElementById('portalMessage').textContent = job.message;
+      const indicator = document.getElementById('portalIndicator');
+      progress.dataset.status = reviewResolved ? 'resolved' : job.status;
+      indicator.textContent = reviewResolved
+        ? '✓'
+        : job.status === 'failed' || (job.status === 'completed_with_errors' && reviewCount)
+          ? '!'
+          : terminalJobStatuses.has(job.status) ? '✓' : '↻';
+      indicator.classList.toggle('is-running', !terminalJobStatuses.has(job.status));
+      document.getElementById('portalPhase').textContent = reviewResolved
+        ? 'Review cleared'
+        : job.phase.replaceAll('_', ' ');
+      document.getElementById('portalMessage').textContent = reviewResolved
+        ? 'Manual review queue is clear.'
+        : job.message;
       const counts = [];
-      if (job.pages_read) counts.push(`${job.pages_read} page(s) scanned`);
-      if (job.total_ids) counts.push(`${job.new_ids} new of ${job.total_ids} IDs`);
-      if (job.retry_cases) counts.push(`${job.retry_cases} missing folder(s) to recover`);
-      if (job.total_cases) counts.push(`${job.processed_cases}/${job.total_cases} cases processed`);
-      if (job.failed_cases) counts.push(`${job.failed_cases} need review`);
+      if (reviewResolved) {
+        counts.push('All review items corrected');
+      } else {
+        if (job.pages_read) counts.push(`${job.pages_read} page(s) scanned`);
+        if (job.total_ids) counts.push(`${job.new_ids} new of ${job.total_ids} IDs`);
+        if (job.retry_cases) counts.push(`${job.retry_cases} missing folder(s) re-extracted`);
+        if (job.total_cases) counts.push(`${job.processed_cases}/${job.total_cases} cases processed`);
+        if (reviewCount) counts.push(`${reviewCount} need review`);
+      }
       document.getElementById('portalCounts').textContent = counts.join(' · ') || job.status;
-      document.getElementById('portalFailures').textContent = job.failed_cases
-        ? `${job.failed_cases} case(s) failed or need manual review.`
+      document.getElementById('portalFailures').textContent = reviewCount
+        ? `${reviewCount} case(s) failed or need manual review.`
         : '';
-      const percent = job.total_cases
+      const percent = reviewResolved ? 100 : job.total_cases
         ? Math.round((job.processed_cases / job.total_cases) * 100)
         : (terminalJobStatuses.has(job.status) ? 100 : 8);
       document.getElementById('portalProgressFill').style.width = `${percent}%`;
       const jobIsActive = !terminalJobStatuses.has(job.status) && job.status !== 'idle';
       portalCheckButton.disabled = jobIsActive;
       syncButton.disabled = jobIsActive;
+      document.querySelectorAll('[data-rerun-case], [data-delete-case], [data-delete-category]')
+        .forEach(button => { button.disabled = jobIsActive; });
       if (terminalJobStatuses.has(job.status)) activePortalJobId = '';
     }
 
@@ -731,6 +785,26 @@
       caseTypeFilter.value = availableTypes.includes(selectedCaseType) ? selectedCaseType : '';
     }
 
+    let manualReviewCases = [];
+
+    async function loadManualReviewCases() {
+      const response = await fetch('/api/manual-review', {cache: 'no-store'});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || 'Could not load manual review queue.');
+      manualReviewCases = result.entries || [];
+      const rerunButton = document.getElementById('rerunManualReviewButton');
+      const correctedButton = document.getElementById('markCorrectedButton');
+      if (rerunButton) {
+        rerunButton.hidden = manualReviewCases.length === 0;
+        rerunButton.textContent = manualReviewCases.length
+          ? `Re-run failed case(s) (${manualReviewCases.length})`
+          : 'Re-run failed case(s)';
+      }
+      if (correctedButton) {
+        correctedButton.hidden = manualReviewCases.length === 0;
+      }
+    }
+
     async function loadState() {
       const params = new URLSearchParams();
       if (searchInput.value.trim()) params.set('q', searchInput.value.trim());
@@ -764,9 +838,9 @@
         ? selectedSubmissionAccount
         : (state.accounts.length === 1 ? state.accounts[0].account_id : '');
       refreshCaseTypeFilter(state);
-      renderAccounts(state.accounts, state.account_case_types || []);
       renderNotices(state.notices);
       document.getElementById('resultCount').textContent = `Showing ${state.notices.length} case records (${state.totals.case_records} total); ${state.totals.notices} unique notice ID/type records indexed (maximum 500 records).`;
+      await loadManualReviewCases();
       if (state.last_run) {
         const date = new Date(state.last_run.finished_at).toLocaleString();
         document.getElementById('runSummary').textContent = `${date} · ${state.last_run.message}`;
@@ -783,7 +857,7 @@
       if (!document.getElementById('archiveView').hidden) await loadArchive();
     }
 
-    document.addEventListener('click', event => {
+    document.addEventListener('click', async event => {
       const navButton = event.target.closest('[data-view-target]');
       if (navButton) {
         showView(navButton.dataset.viewTarget);
@@ -795,6 +869,23 @@
       const openViewButton = event.target.closest('[data-open-view]');
       if (openViewButton) {
         showView(openViewButton.dataset.openView);
+        if (openViewButton.dataset.openView === 'archiveView') {
+          loadArchive().catch(error => showToast(error.message));
+        }
+        return;
+      }
+      const addAccountButton = event.target.closest('#addAccountButton');
+      if (addAccountButton) {
+        gstAccountForm.hidden = false;
+        addAccountButton.setAttribute('aria-expanded', 'true');
+        document.getElementById('gstUsername').focus();
+        return;
+      }
+      const cancelGstAccountButton = event.target.closest('#cancelGstAccountButton');
+      if (cancelGstAccountButton) {
+        gstAccountForm.reset();
+        gstAccountForm.hidden = true;
+        document.getElementById('addAccountButton').setAttribute('aria-expanded', 'false');
         return;
       }
       const archiveAccountButton = event.target.closest('[data-archive-account]');
@@ -802,6 +893,139 @@
         archiveAccountId = archiveAccountButton.dataset.archiveAccount;
         archiveCaseType = null;
         loadArchive().catch(error => showToast(error.message));
+        return;
+      }
+      const deleteCategoryButton = event.target.closest('[data-delete-category]');
+      if (deleteCategoryButton) {
+        const caseType = deleteCategoryButton.dataset.caseType === '__UNCATEGORIZED__'
+          ? '' : deleteCategoryButton.dataset.caseType;
+        const label = caseType || 'Uncategorized';
+        if (!window.confirm(`Delete all ${label} cases for ${deleteCategoryButton.dataset.account}, including PDFs and filing records? This cannot be undone.`)) return;
+        try {
+          const response = await fetch('/api/archive/delete-category', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({account_id: deleteCategoryButton.dataset.account, case_type: caseType})
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.detail || 'Could not delete category.');
+          showToast(result.message || 'Category deleted.');
+          await loadState();
+        } catch (error) {
+          showToast(error.message || 'Could not delete category.');
+        }
+        return;
+      }
+      const deleteCaseButton = event.target.closest('[data-delete-case]');
+      if (deleteCaseButton) {
+        const identity = `${deleteCaseButton.dataset.notice} | ${deleteCaseButton.dataset.caseType || 'Uncategorized'}`;
+        if (!window.confirm(`Delete ${identity}, including its PDFs and filing record? This cannot be undone.`)) return;
+        try {
+          const response = await fetch('/api/archive/delete-case', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+              account_id: deleteCaseButton.dataset.account,
+              notice_id: deleteCaseButton.dataset.notice,
+              case_type: deleteCaseButton.dataset.caseType
+            })
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.detail || 'Could not delete case.');
+          showToast(result.message || 'Case deleted.');
+          await loadState();
+        } catch (error) {
+          showToast(error.message || 'Could not delete case.');
+        }
+        return;
+      }
+      const rerunCaseButton = event.target.closest('[data-rerun-case]');
+      if (rerunCaseButton) {
+        try {
+          const response = await fetch('/api/portal-retry', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+              account_id: rerunCaseButton.dataset.account,
+              notice_id: rerunCaseButton.dataset.notice,
+              case_type: rerunCaseButton.dataset.caseType
+            })
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.detail || 'Could not rerun case.');
+          activePortalJobId = result.job_id;
+          renderPortalJob({status: 'queued', phase: 'queued', message: 'Starting targeted case rerun.'});
+          pollPortalJob(result.job_id);
+          showToast('Targeted rerun started. Complete CAPTCHA and login in the visible browser if prompted.');
+        } catch (error) {
+          showToast(error.message || 'Could not rerun case.');
+        }
+        return;
+      }
+      const rerunManualReviewButton = event.target.closest('#rerunManualReviewButton');
+      if (rerunManualReviewButton) {
+        const accountId = portalAccount.value || (document.getElementById('accountFilter').options[1]?.value || '');
+        if (!accountId) {
+          showToast('Choose an account before rerunning failed cases.');
+          return;
+        }
+        if (!manualReviewCases.length) {
+          showToast('No cases are waiting for manual review.');
+          return;
+        }
+        try {
+          let started = 0;
+          for (const entry of manualReviewCases) {
+            const response = await fetch('/api/portal-retry', {
+              method: 'POST',
+              headers: {'Content-Type': 'application/json'},
+              body: JSON.stringify({
+                account_id: accountId,
+                notice_id: entry.notice_id,
+                case_type: entry.case_type || ''
+              })
+            });
+            if (!response.ok) {
+              const result = await response.json().catch(() => ({}));
+              if (response.status === 409) {
+                showToast(result.detail || 'A portal check is already running.');
+                break;
+              }
+              throw new Error(result.detail || 'Could not rerun a failed case.');
+            }
+            started += 1;
+            const result = await response.json();
+            activePortalJobId = result.job_id;
+            renderPortalJob({status: 'queued', phase: 'queued', message: 'Starting rerun for failed/manual review case(s).'});
+            pollPortalJob(result.job_id);
+            if (started > 0) break;
+          }
+          if (started > 0) {
+            showToast('Failed/manual review case rerun started. Complete the visible portal login prompt if needed.');
+          }
+        } catch (error) {
+          showToast(error.message || 'Could not rerun failed cases.');
+        }
+        return;
+      }
+      const markCorrectedButton = event.target.closest('#markCorrectedButton');
+      if (markCorrectedButton) {
+        try {
+          const response = await fetch('/api/manual-review/clear', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({notice_id: '', case_type: ''})
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.detail || 'Could not clear manual review status.');
+          showToast(result.cleared ? 'Manual review queue cleared.' : 'Manual review queue was already clear.');
+          manualReviewCases = [];
+          await loadState();
+          document.getElementById('markCorrectedButton').hidden = true;
+          document.getElementById('rerunManualReviewButton').hidden = true;
+        } catch (error) {
+          showToast(error.message || 'Could not clear manual review status.');
+        }
         return;
       }
       const archiveCategoryButton = event.target.closest('[data-archive-category]');
@@ -816,23 +1040,6 @@
         archiveCaseType = null;
         if (archiveBackButton.dataset.archiveBack === 'accounts') archiveAccountId = '';
         loadArchive().catch(error => showToast(error.message));
-        return;
-      }
-      const accountButton = event.target.closest('[data-account-notices]');
-      if (accountButton) {
-        accountFilter.value = accountButton.dataset.accountNotices;
-        caseTypeFilter.value = '';
-        showView('noticeView');
-        loadState().catch(error => showToast(error.message));
-        return;
-      }
-      const accountCaseTypeButton = event.target.closest('[data-account-case-type]');
-      if (accountCaseTypeButton) {
-        const [accountId, caseType] = accountCaseTypeButton.dataset.accountCaseType.split('|');
-        accountFilter.value = accountId;
-        caseTypeFilter.value = caseType || '';
-        showView('noticeView');
-        loadState().catch(error => showToast(error.message));
         return;
       }
       const trackButton = event.target.closest('[data-track-notice]');
@@ -864,6 +1071,34 @@
       if (document.getElementById(viewId)?.matches('[data-view]')) {
         showView(viewId, false);
         if (viewId === 'archiveView') loadArchive().catch(error => showToast(error.message));
+      }
+    });
+
+    gstAccountForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      const payload = Object.fromEntries(new FormData(gstAccountForm));
+      const saveButton = document.getElementById('saveGstAccountButton');
+      saveButton.disabled = true;
+      saveButton.textContent = 'Saving...';
+      try {
+        const response = await fetch('/api/accounts', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(payload)
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || 'Could not add GST account.');
+        gstAccountForm.reset();
+        gstAccountForm.hidden = true;
+        document.getElementById('addAccountButton').setAttribute('aria-expanded', 'false');
+        await loadState();
+        portalAccount.value = result.account_id;
+        showToast(`Added ${result.account_id}. Credentials are saved locally.`);
+      } catch (error) {
+        showToast(error.message || 'Could not add GST account.');
+      } finally {
+        saveButton.disabled = false;
+        saveButton.textContent = 'Save account';
       }
     });
 
@@ -908,6 +1143,63 @@
       } catch (error) {
         portalCheckButton.disabled = false;
         showToast(error.message || 'Could not start portal check.');
+      }
+    });
+
+    singleCaseForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      const resultLabel = document.getElementById('singleCaseResult');
+      const caseTypeSelect = document.getElementById('singleCaseType');
+      const submitButton = document.getElementById('singleCaseSubmit');
+      if (!portalAccount.value) {
+        resultLabel.dataset.state = 'error';
+        resultLabel.textContent = 'Choose a GST account above first.';
+        return;
+      }
+
+      submitButton.disabled = true;
+      submitButton.textContent = 'Checking...';
+      resultLabel.dataset.state = 'checking';
+      resultLabel.textContent = 'Checking saved files for this Notice / Order ID...';
+      try {
+        const response = await fetch('/api/portal-extract-case', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            account_id: portalAccount.value,
+            notice_id: document.getElementById('singleCaseNoticeId').value.trim(),
+            case_type: caseTypeSelect.value
+          })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || 'Could not check this case.');
+        if (result.status === 'choose_category') {
+          caseTypeSelect.innerHTML = '<option value="">Choose category</option>'
+            + result.case_types.map(caseType => `<option value="${escapeHtml(caseType)}">${escapeHtml(caseType || 'Uncategorized')}</option>`).join('');
+          caseTypeSelect.hidden = false;
+          resultLabel.dataset.state = 'choose';
+          resultLabel.textContent = 'This ID exists in multiple categories. Choose the category, then submit again.';
+          caseTypeSelect.focus();
+          return;
+        }
+        caseTypeSelect.hidden = true;
+        if (result.status === 'available') {
+          resultLabel.dataset.state = 'available';
+          resultLabel.textContent = `Data already available: ${result.notice_id} | ${result.case_type || 'Uncategorized'} · ${result.pdf_count} PDFs · ${result.tab_csv_count} tab exports. No download started.`;
+          return;
+        }
+
+        activePortalJobId = result.job_id;
+        resultLabel.dataset.state = 'extracting';
+        resultLabel.textContent = `Extracting ${result.notice_id}${result.case_type ? ` | ${result.case_type}` : ''}. Complete CAPTCHA/login in the visible browser if prompted.`;
+        renderPortalJob({status: 'queued', phase: 'queued', message: `Starting extraction for ${result.notice_id}.`});
+        pollPortalJob(result.job_id);
+      } catch (error) {
+        resultLabel.dataset.state = 'error';
+        resultLabel.textContent = error.message || 'Could not check this case.';
+      } finally {
+        submitButton.disabled = false;
+        submitButton.textContent = 'Find or extract';
       }
     });
 

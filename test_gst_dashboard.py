@@ -1,4 +1,5 @@
 import csv
+import json
 import sqlite3
 import zipfile
 from datetime import datetime, timedelta, timezone
@@ -120,6 +121,44 @@ def test_local_sync_baselines_existing_ids_and_reports_only_new_ids(
     assert determination_case["pdf_count"] == 1
 
 
+def test_notice_register_sorts_latest_issue_date_first_before_limit(tmp_path):
+    database_path = tmp_path / "dashboard.sqlite3"
+    gst_dashboard.initialize_database(database_path)
+    with gst_dashboard.connect_database(database_path) as connection:
+        connection.execute(
+            "INSERT INTO accounts VALUES (?, ?, ?, ?)",
+            ("AccountA", "AccountA", "downloads/AccountA", "now"),
+        )
+        connection.executemany(
+            """INSERT INTO notices(
+                   account_id, notice_id, case_type, issue_date,
+                   first_seen_at, last_seen_at
+               ) VALUES (?, ?, ?, ?, ?, ?)""",
+            [
+                ("AccountA", "ID-05", "Audit", "05/10/2026", "now", "later"),
+                ("AccountA", "ID-06", "Audit", "06/10/2026", "older", "older"),
+                ("AccountA", "ID-ISO", "Appeal", "2026-10-04", "latest", "latest"),
+            ],
+        )
+
+    state = gst_dashboard.read_dashboard_state(
+        database_path=database_path,
+        sort_by_issue_date=True,
+    )
+    limited_state = gst_dashboard.read_dashboard_state(
+        database_path=database_path,
+        max_notices=1,
+        sort_by_issue_date=True,
+    )
+
+    assert [notice["notice_id"] for notice in state["notices"]] == [
+        "ID-06", "ID-05", "ID-ISO"
+    ]
+    assert [notice["notice_id"] for notice in limited_state["notices"]] == [
+        "ID-06"
+    ]
+
+
 def test_account_case_type_summary_groups_notices_and_documents(
     tmp_path, monkeypatch
 ):
@@ -221,6 +260,109 @@ def test_archive_returns_all_unique_notice_id_type_pairs(tmp_path, monkeypatch):
     assert sorted(notice_types) == ["Appeal", "Audit"]
 
 
+def test_delete_case_and_category_preserves_other_archive_data(tmp_path):
+    downloads = tmp_path / "downloads"
+    account_root = downloads / "SRS_Imp17"
+    database_path = tmp_path / "state" / "dashboard.sqlite3"
+    summary_rows = [
+        {"Notice_Demand_Order_Id": "ID-1", "Type": "Appeal"},
+        {"Notice_Demand_Order_Id": "ID-2", "Type": "Appeal"},
+        {"Notice_Demand_Order_Id": "ID-3", "Type": "Audit"},
+    ]
+    summary_path = account_root / "gst_notices_orders_SRS_Imp17.csv"
+    dates_path = account_root / "gst_notices_orders_dates_SRS_Imp17.csv"
+    write_summary(summary_path, summary_rows)
+    write_summary(dates_path, summary_rows)
+
+    case_paths = {}
+    for notice_id, case_type in (
+        ("ID-1", "Appeal"),
+        ("ID-2", "Appeal"),
+        ("ID-3", "Audit"),
+    ):
+        case_folder = account_root / case_type / f"{notice_id}__{case_type}"
+        pdf_path = case_folder / "ORDERS" / f"{notice_id}.pdf"
+        pdf_path.parent.mkdir(parents=True)
+        pdf_path.write_bytes(b"%PDF-test")
+        case_paths[(notice_id, case_type)] = pdf_path
+
+    gst_dashboard.initialize_database(database_path)
+    with gst_dashboard.connect_database(database_path) as connection:
+        connection.execute(
+            "INSERT INTO accounts VALUES (?, ?, ?, ?)",
+            ("SRS_Imp17", "SRS_Imp17", "downloads/SRS_Imp17", "now"),
+        )
+        connection.executemany(
+            """INSERT INTO notices(
+                account_id, notice_id, case_type, first_seen_at, last_seen_at
+            ) VALUES (?, ?, ?, 'now', 'now')""",
+            [
+                ("SRS_Imp17", notice_id, case_type)
+                for notice_id, case_type in case_paths
+            ],
+        )
+        connection.executemany(
+            """INSERT INTO documents(
+                account_id, notice_id, case_type, file_path, filename,
+                document_type, indexed_at
+            ) VALUES (?, ?, ?, ?, ?, 'ORDERS', 'now')""",
+            [
+                (
+                    "SRS_Imp17",
+                    notice_id,
+                    case_type,
+                    path.relative_to(tmp_path).as_posix(),
+                    path.name,
+                )
+                for (notice_id, case_type), path in case_paths.items()
+            ],
+        )
+        connection.executemany(
+            """INSERT INTO submissions(
+                account_id, notice_id, case_type, status, created_at, updated_at
+            ) VALUES (?, ?, ?, 'Draft', 'now', 'now')""",
+            [
+                ("SRS_Imp17", notice_id, case_type)
+                for notice_id, case_type in case_paths
+            ],
+        )
+
+    deleted_case = gst_dashboard.delete_archive_scope(
+        "SRS_Imp17",
+        "Appeal",
+        "ID-1",
+        database_path=database_path,
+        downloads_dir=downloads,
+        base_dir=tmp_path,
+    )
+
+    assert deleted_case["deleted_records"] == 1
+    assert not case_paths[("ID-1", "Appeal")].exists()
+    assert case_paths[("ID-2", "Appeal")].exists()
+    assert case_paths[("ID-3", "Audit")].exists()
+    with summary_path.open(newline="", encoding="utf-8-sig") as source:
+        assert [row["Notice_Demand_Order_Id"] for row in csv.DictReader(source)] == [
+            "ID-2", "ID-3"
+        ]
+
+    deleted_category = gst_dashboard.delete_archive_scope(
+        "SRS_Imp17",
+        "Appeal",
+        database_path=database_path,
+        downloads_dir=downloads,
+        base_dir=tmp_path,
+    )
+
+    assert deleted_category["deleted_records"] == 1
+    assert not case_paths[("ID-2", "Appeal")].exists()
+    assert case_paths[("ID-3", "Audit")].exists()
+    state = gst_dashboard.read_dashboard_state(database_path=database_path)
+    assert [(row["notice_id"], row["case_type"]) for row in state["notices"]] == [
+        ("ID-3", "Audit")
+    ]
+    assert len(gst_dashboard.list_submissions(database_path=database_path)) == 1
+
+
 def test_configured_account_is_available_before_first_database_sync(
     tmp_path, monkeypatch
 ):
@@ -244,6 +386,28 @@ def test_configured_account_is_available_before_first_database_sync(
         }
     ]
     assert "password" not in str(state)
+
+
+def test_add_account_stores_credentials_without_returning_password(tmp_path, monkeypatch):
+    config_path = tmp_path / "config" / "accounts.json"
+    monkeypatch.setattr(gst_dashboard, "ACCOUNT_CONFIG_PATH", config_path)
+
+    result = gst_dashboard.api_add_account(
+        gst_dashboard.AccountCredentialsPayload(
+            username="New_GST_User",
+            password="private-password",
+        )
+    )
+
+    saved = json.loads(config_path.read_text(encoding="utf-8"))
+    state = gst_dashboard.read_dashboard_state(database_path=tmp_path / "dashboard.sqlite3")
+    assert result == {"status": "created", "account_id": "New_GST_User"}
+    assert saved["accounts"] == [
+        {"username": "New_GST_User", "password": "private-password"}
+    ]
+    assert "private-password" not in str(result)
+    assert state["accounts"][0]["account_id"] == "New_GST_User"
+    assert "password" not in str(state["accounts"])
 
 
 def test_configured_accounts_do_not_override_notice_account_filter(
