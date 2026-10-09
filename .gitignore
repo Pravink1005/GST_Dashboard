@@ -13,3 +13,4 @@ __pycache__/
 *.txt
 debug_screenshots/
 test_fixed.py
+test.py

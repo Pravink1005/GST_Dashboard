@@ -688,3 +688,69 @@ def test_api_case_timeline_and_dossier_download_endpoints(tmp_path, monkeypatch)
     assert "application/zip" in res_dossier.headers["content-type"]
     assert "SRS_Imp17_ZD3306260176099_Appeal_PDFs.zip" in res_dossier.headers.get("content-disposition", "")
 
+
+def test_api_state_cases_grouped_chronologically_and_rendered_in_html(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    test_notices = [
+        {
+            "account_id": "ACC1",
+            "notice_id": "N2",
+            "case_id": "CASE100",
+            "case_type": "Audit",
+            "issue_date": "20/06/2024",
+            "description": "Final Audit Report",
+            "pdf_count": 2,
+        },
+        {
+            "account_id": "ACC1",
+            "notice_id": "N1",
+            "case_id": "CASE100",
+            "case_type": "Audit",
+            "issue_date": "10/05/2024",
+            "description": "Audit Intimation",
+            "pdf_count": 1,
+        },
+        {
+            "account_id": "ACC1",
+            "notice_id": "DIRECT1",
+            "case_id": "",
+            "case_type": "Recovery",
+            "issue_date": "01/01/2024",
+            "description": "Direct Order",
+            "pdf_count": 1,
+        },
+    ]
+
+    grouped = gst_dashboard.build_grouped_cases(test_notices)
+    assert len(grouped) == 2
+
+    # Case 100 should have 2 notices ordered chronologically
+    c100 = next(c for c in grouped if c["case_id"] == "CASE100")
+    assert c100["is_direct_order"] is False
+    assert c100["notice_count"] == 2
+    assert c100["total_pdfs"] == 3
+    assert c100["earliest_date"] == "10/05/2024"
+    assert c100["latest_date"] == "20/06/2024"
+    assert c100["notices"][0]["notice_id"] == "N1"
+    assert c100["notices"][0]["step_index"] == 1
+    assert c100["notices"][1]["notice_id"] == "N2"
+    assert c100["notices"][1]["step_index"] == 2
+
+    # Direct order
+    direct = next(c for c in grouped if c["is_direct_order"] is True)
+    assert direct["notices"][0]["notice_id"] == "DIRECT1"
+
+    # Verify HTML template contains Case ID elements
+    html_content = gst_dashboard.DASHBOARD_PATH.read_text(encoding="utf-8")
+    assert 'data-view-target="caseIdView"' in html_content
+    assert 'id="caseIdView"' in html_content
+    assert 'id="caseAccountsLevel"' in html_content
+    assert 'id="caseDetailLevel"' in html_content
+    assert 'id="caseAccountGrid"' in html_content
+    assert 'id="caseCardsContainer"' in html_content
+    assert 'id="caseCategoryFilter"' in html_content
+    assert 'id="caseCountBadge"' in html_content
+    assert 'renderCaseIdView' in html_content
+
+

@@ -154,7 +154,10 @@
     
     /* Metrics Grid */
     .metrics {
-      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 22px;
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-bottom: 22px;
+    }
+    @media (max-width: 1100px) {
+      .metrics { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
     }
     .metric {
       appearance: none; min-width: 0; min-height: 90px; background: var(--surface);
@@ -168,7 +171,8 @@
     }
     .metric:nth-child(2)::before { background: var(--green); }
     .metric:nth-child(3)::before { background: var(--amber); }
-    .metric:nth-child(4)::before { background: #8b5cf6; }
+    .metric:nth-child(4)::before { background: #06b6d4; }
+    .metric:nth-child(5)::before { background: #8b5cf6; }
     .metric:hover {
       transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--line-strong);
     }
@@ -294,7 +298,41 @@
     .status-tag.submitted { color: var(--amber); background: var(--amber-soft); border-color: #fde68a; }
     .status-tag.acknowledged { color: var(--green); background: var(--green-soft); border-color: var(--green-border); }
     .status-tag.rejected { color: var(--red); background: var(--red-soft); border-color: var(--red-border); }
-    
+
+    /* Case ID Timeline View */
+    .case-cards-container { display: grid; gap: 20px; }
+    .case-card {
+      border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface);
+      box-shadow: var(--shadow-card); overflow: hidden; transition: all .15s ease;
+    }
+    .case-card:hover { border-color: var(--line-strong); box-shadow: var(--shadow-md); }
+    .case-card-header {
+      padding: 16px 20px; background: var(--surface-subtle); border-bottom: 1px solid var(--line);
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+      cursor: pointer; user-select: none;
+    }
+    .case-id-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 16px; font-weight: 800; color: var(--accent); letter-spacing: -0.01em;
+    }
+    .case-card-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .case-step-pill {
+      width: 28px; height: 28px; border-radius: 50%; display: inline-grid; place-items: center;
+      font-size: 11px; font-weight: 800; background: var(--surface-subtle); color: var(--text-muted);
+      border: 1px solid var(--line);
+    }
+    .case-step-pill.first { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+    .case-step-pill.latest { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
+    .status-badge {
+      display: inline-block; padding: 3px 8px; border-radius: 4px; font-size: 11px; font-weight: 700;
+      white-space: nowrap; border: 1px solid var(--line);
+    }
+    .status-badge.info { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+    .status-badge.warning { background: var(--amber-soft); color: var(--amber); border-color: #fde68a; }
+    .status-badge.success { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
+    .status-badge.danger { background: var(--red-soft); color: var(--red); border-color: var(--red-border); }
+    .status-badge.neutral { background: var(--surface-subtle); color: var(--text-muted); border-color: var(--line); }
+
     .notice { display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; margin-bottom: 20px; background: var(--amber-soft); border: 1px solid #fde68a; border-left: 4px solid var(--amber); color: #92400e; font-size: 13px; line-height: 1.5; border-radius: var(--radius-md); }
     
     /* Toast */
@@ -334,6 +372,7 @@
         <nav class="top-nav" aria-label="Main navigation">
           <button class="nav-tab active" type="button" data-view-target="dashboardView" aria-pressed="true">Dashboard</button>
           <button class="nav-tab" type="button" data-view-target="archiveView" aria-pressed="false">Accounts</button>
+          <button class="nav-tab" type="button" data-view-target="caseIdView" aria-pressed="false">Case ID</button>
           <button class="nav-tab" type="button" data-view-target="noticeView" aria-pressed="false">Notice</button>
           <!--<button class="nav-tab" type="button" data-view-target="submissionView" aria-pressed="false">Submission</button>-->
         </nav>
@@ -360,13 +399,23 @@
           </div>
         </section>
 
-        <form class="single-case-form" id="singleCaseForm">
-          <label class="single-case-label" for="singleCaseNoticeId">Single case</label>
-          <input id="singleCaseNoticeId" name="notice_id" type="search" maxlength="180" placeholder="Enter Notice / Order ID" autocomplete="off" required>
-          <select id="singleCaseType" name="case_type" aria-label="Case category" hidden><option value="">Choose category</option></select>
-          <button class="secondary" id="singleCaseSubmit" type="submit">Find or extract</button>
-          <span class="single-case-result" id="singleCaseResult" role="status" aria-live="polite">Saved data is checked first; missing data is extracted for this case only.</span>
-        </form>
+        <section class="metrics" aria-label="Archive totals">
+          <button class="metric" type="button" data-open-view="archiveView" aria-label="Open GST accounts">
+            <span class="metric-label">GST accounts</span><span class="metric-value" id="accountTotal">0</span>
+          </button>
+          <button class="metric" type="button" data-open-view="caseIdView" aria-label="Open Case ID proceedings">
+            <span class="metric-label">Case ID proceedings</span><span class="metric-value" id="caseTotal">0</span>
+          </button>
+          <button class="metric" type="button" data-open-view="noticeView" aria-label="Open notice register">
+            <span class="metric-label">Notice / order IDs</span><span class="metric-value" id="noticeTotal">0</span>
+          </button>
+          <button class="metric" type="button" data-open-view="archiveView" aria-label="Open PDF archive">
+            <span class="metric-label">Total PDF files</span><span class="metric-value" id="pdfTotal">0</span>
+          </button>
+          <button class="metric" type="button" data-open-view="noticeView" aria-label="Open notice register">
+            <span class="metric-label">New notice / order IDs (24h)</span><span class="metric-value" id="newIdsLastDay">0</span>
+          </button>
+        </section>
 
         <section class="portal-progress" id="portalProgress" data-status="idle" aria-live="polite">
           <div class="progress-head">
@@ -382,20 +431,13 @@
           </div>
         </section>
 
-        <section class="metrics" aria-label="Archive totals">
-          <button class="metric" type="button" data-open-view="archiveView" aria-label="Open GST accounts">
-            <span class="metric-label">GST accounts</span><span class="metric-value" id="accountTotal">0</span>
-          </button>
-          <button class="metric" type="button" data-open-view="noticeView" aria-label="Open notice register">
-            <span class="metric-label">Notice / order IDs</span><span class="metric-value" id="noticeTotal">0</span>
-          </button>
-          <button class="metric" type="button" data-open-view="archiveView" aria-label="Open PDF archive">
-            <span class="metric-label">PDF files</span><span class="metric-value" id="pdfTotal">0</span>
-          </button>
-          <button class="metric" type="button" data-open-view="noticeView" aria-label="Open notice register">
-            <span class="metric-label">New notice / order IDs (24h)</span><span class="metric-value" id="newIdsLastDay">0</span>
-          </button>
-        </section>
+        <form class="single-case-form" id="singleCaseForm">
+          <label class="single-case-label" for="singleCaseNoticeId">Single case</label>
+          <input id="singleCaseNoticeId" name="notice_id" type="search" maxlength="180" placeholder="Enter Notice / Order ID" autocomplete="off" required>
+          <select id="singleCaseType" name="case_type" aria-label="Case category" hidden><option value="">Choose category</option></select>
+          <button class="secondary" id="singleCaseSubmit" type="submit">Find or extract</button>
+          <span class="single-case-result" id="singleCaseResult" role="status" aria-live="polite">Saved data is checked first; missing data is extracted for this case only.</span>
+        </form>
 
         <aside class="notice">
           <span aria-hidden="true">!</span>
@@ -438,6 +480,39 @@
             <button class="secondary archive-back" type="button" data-archive-back="categories">← Categories</button>
             <div class="section-head archive-heading"><h2 id="archiveFilesTitle">Notice files</h2><span class="run-summary" id="archiveFileCount"></span></div>
             <div class="archive-grid" id="archiveNoticeGrid"></div>
+          </div>
+        </section>
+      </section>
+
+      <section class="app-view" id="caseIdView" data-view hidden>
+        <section class="view-intro">
+          <div class="eyebrow">Legal Proceedings &amp; Timeline</div>
+          <h1>Case ID Master Register</h1>
+          <p>Notices and orders grouped by Case ID, ordered chronologically by Date of Issuance.</p>
+        </section>
+
+        <section class="archive-level" id="caseAccountsLevel">
+          <div class="section-head archive-heading">
+            <h2>Choose an account</h2>
+          </div>
+          <div class="archive-grid" id="caseAccountGrid"></div>
+        </section>
+
+        <section class="archive-level" id="caseDetailLevel" hidden>
+          <button class="secondary archive-back" type="button" data-case-back="accounts" style="margin-bottom:14px;">← All accounts</button>
+          
+          <div class="section-head archive-heading" style="margin-bottom:14px;">
+            <h2 id="caseAccountTitle">Account · Case IDs</h2>
+            <span id="caseCountBadge" class="run-summary"></span>
+          </div>
+
+          <div class="filters" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:20px;">
+            <select id="caseCategoryFilter" style="min-width:180px;"><option value="">All categories</option></select>
+            <input id="caseSearchInput" type="search" placeholder="Search Case ID, Notice ID, Description, Status..." style="flex:1;min-width:220px;">
+          </div>
+
+          <div id="caseCardsContainer" class="case-cards-container">
+            <div class="archive-empty">Loading cases...</div>
           </div>
         </section>
       </section>
@@ -555,6 +630,17 @@
     let activePortalJobId = '';
     let archiveAccountId = '';
     let archiveCaseType = null;
+    let currentCaseAccountId = '';
+    const caseAccountsLevel = document.getElementById('caseAccountsLevel');
+    const caseDetailLevel = document.getElementById('caseDetailLevel');
+    const caseAccountGrid = document.getElementById('caseAccountGrid');
+    const caseAccountTitle = document.getElementById('caseAccountTitle');
+    const caseCategoryFilter = document.getElementById('caseCategoryFilter');
+    const caseSearchInput = document.getElementById('caseSearchInput');
+    const caseCardsContainer = document.getElementById('caseCardsContainer');
+    const caseCountBadge = document.getElementById('caseCountBadge');
+    let allCasesData = [];
+    let allAccountsData = [];
     const terminalJobStatuses = new Set(['completed', 'completed_with_errors', 'no_new_ids', 'failed', 'interrupted']);
 
     function escapeHtml(value) {
@@ -704,6 +790,174 @@
       const result = await response.json();
       if (!response.ok) throw new Error(result.detail || 'Could not load filing records.');
       renderSubmissions(result.submissions || []);
+    }
+
+    function getStatusBadgeClass(status) {
+      const s = String(status || '').trim().toLowerCase();
+      if (!s) return 'neutral';
+      if (s.includes('drop') || s.includes('closed') || s.includes('rectif') || s.includes('passed') || s.includes('admit')) return 'success';
+      if (s.includes('pend') || s.includes('seek') || s.includes('await') || s.includes('in progress')) return 'warning';
+      if (s.includes('reject') || s.includes('cancel') || s.includes('demand') || s.includes('confirm') || s.includes('advers')) return 'danger';
+      if (s.includes('issu') || s.includes('initiat') || s.includes('open') || s.includes('communicat')) return 'info';
+      return 'neutral';
+    }
+
+    function renderCaseIdView() {
+      if (!caseCardsContainer) return;
+
+      const hasAccountSelected = Boolean(currentCaseAccountId);
+      if (caseAccountsLevel) caseAccountsLevel.hidden = hasAccountSelected;
+      if (caseDetailLevel) caseDetailLevel.hidden = !hasAccountSelected;
+
+      // 1. Level 1: Render Account Cards
+      if (caseAccountGrid) {
+        const accountStats = {};
+        allCasesData.forEach(c => {
+          const acc = c.account_id || '';
+          if (!accountStats[acc]) {
+            accountStats[acc] = { cases: 0, notices: 0, pdfs: 0 };
+          }
+          accountStats[acc].cases += 1;
+          accountStats[acc].notices += (c.notices || []).length;
+          accountStats[acc].pdfs += (c.total_pdfs || 0);
+        });
+
+        caseAccountGrid.innerHTML = allAccountsData.length
+          ? allAccountsData.map(item => {
+              const stats = accountStats[item.account_id] || { cases: 0, notices: item.notice_count || 0, pdfs: 0 };
+              return `
+              <article class="archive-account">
+                <div>
+                  <div class="account-name">${escapeHtml(item.display_name)}</div>
+                  <span class="account-sub">${escapeHtml(item.account_id)}</span>
+                  <div style="margin-top:12px;font-size:12px;color:var(--text-muted);display:flex;gap:8px;flex-wrap:wrap;">
+                    <span class="tag" style="background:var(--accent-soft);color:var(--accent);font-weight:700;">${stats.cases} Case IDs</span>
+                    <span class="tag">${stats.notices} Notices</span>
+                    <span class="tag">${stats.pdfs} PDFs</span>
+                  </div>
+                </div>
+                <button class="primary" type="button" data-case-account="${escapeHtml(item.account_id)}">Open account</button>
+              </article>`;
+            }).join('')
+          : '<div class="archive-empty">No configured accounts found. Sync local files to begin.</div>';
+      }
+
+      // If no account is selected, Level 1 accounts grid is showing
+      if (!hasAccountSelected) return;
+
+      // 2. Level 2: Inside the selected account -> Case ID cards & remaining thing
+      const currentAccountObj = allAccountsData.find(a => a.account_id === currentCaseAccountId);
+      const accountName = currentAccountObj ? currentAccountObj.display_name : currentCaseAccountId;
+      if (caseAccountTitle) {
+        caseAccountTitle.textContent = `${accountName} · Case IDs`;
+      }
+
+      const selectedCategory = caseCategoryFilter ? caseCategoryFilter.value : '';
+      const query = caseSearchInput ? caseSearchInput.value.trim().toLowerCase() : '';
+
+      const accountCases = allCasesData.filter(c => c.account_id === currentCaseAccountId);
+
+      const filteredCases = accountCases.filter(c => {
+        if (selectedCategory && (c.case_type || '') !== selectedCategory) return false;
+        if (query) {
+          const matchCaseId = (c.case_id || '').toLowerCase().includes(query);
+          const matchType = (c.case_type || '').toLowerCase().includes(query);
+          const matchNotices = (c.notices || []).some(n =>
+            (n.notice_id || '').toLowerCase().includes(query) ||
+            (n.description || '').toLowerCase().includes(query) ||
+            (n.case_status || '').toLowerCase().includes(query) ||
+            (n.issue_date || '').toLowerCase().includes(query) ||
+            (n.due_date || '').toLowerCase().includes(query)
+          );
+          if (!matchCaseId && !matchType && !matchNotices) return false;
+        }
+        return true;
+      });
+
+      if (caseCountBadge) {
+        caseCountBadge.textContent = `${filteredCases.length} case${filteredCases.length === 1 ? '' : 's'}`;
+      }
+
+      if (!filteredCases.length) {
+        caseCardsContainer.innerHTML = '<div class="archive-empty">No matching cases found for this account.</div>';
+        return;
+      }
+
+      caseCardsContainer.innerHTML = filteredCases.map(caseGroup => {
+        const notices = caseGroup.notices || [];
+        const isDirect = caseGroup.is_direct_order;
+        const totalPdfs = caseGroup.total_pdfs || 0;
+
+        const headerTitle = isDirect
+          ? `<div class="case-id-badge" style="color:var(--red);">⚡ Direct / Standalone Orders</div><span class="sub">Orders or notices issued without a parent Case ID</span>`
+          : `<div class="case-id-badge">CASE ID: ${escapeHtml(caseGroup.case_id)}</div>${caseGroup.earliest_date && caseGroup.latest_date ? `<span class="sub">Timeline: ${escapeHtml(caseGroup.earliest_date)} → ${escapeHtml(caseGroup.latest_date)}</span>` : ''}`;
+
+        const rowsHtml = notices.map((n, idx) => {
+          const isFirst = idx === 0;
+          const isLatest = idx === notices.length - 1 && notices.length > 1;
+          const pdfCount = Number(n.pdf_count || 0);
+          const account = escapeHtml(n.account_id || caseGroup.account_id);
+          const noticeId = escapeHtml(n.notice_id);
+          const caseType = escapeHtml(n.case_type || caseGroup.case_type || '');
+          const params = new URLSearchParams({account: n.account_id || caseGroup.account_id, notice: n.notice_id, case_type: n.case_type || caseGroup.case_type || ''});
+          const download = pdfCount
+            ? `<a class="download-button" role="button" href="/api/download-pdf-folder?${params}">Download (${pdfCount})</a>`
+            : '<span class="download-button disabled" aria-disabled="true">0 PDFs</span>';
+
+          return `<tr>
+            <td style="text-align:center;">
+              <span class="case-step-pill ${isFirst ? 'first' : (isLatest ? 'latest' : '')}" title="Stage #${n.step_index || (idx + 1)}">#${String(n.step_index || (idx + 1)).padStart(2, '0')}</span>
+            </td>
+            <td><b>${escapeHtml(n.issue_date || '—')}</b></td>
+            <td>
+              <span class="id">${noticeId}</span>
+            </td>
+            <td>
+              <span style="font-weight:600;color:var(--text);">${escapeHtml(n.description || '—')}</span>
+            </td>
+            <td>
+              <span class="status-badge ${getStatusBadgeClass(n.case_status)}">${escapeHtml(n.case_status || 'Not recorded')}</span>
+            </td>
+            <td>${escapeHtml(n.due_date || '—')}</td>
+            <td>
+              <div class="files">
+                ${download}
+                <button class="table-action" type="button" data-track-notice data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">Track</button>
+              </div>
+            </td>
+          </tr>`;
+        }).join('');
+
+        return `<article class="case-card">
+          <div class="case-card-header" ${isDirect ? 'style="background:var(--red-soft);border-bottom-color:var(--red-border);"' : ''} data-toggle-case>
+            <div>${headerTitle}</div>
+            <div class="case-card-meta">
+              <span class="tag">${escapeHtml(caseGroup.case_type || 'General')}</span>
+              <span class="tag" style="font-weight:700;">${notices.length} stage${notices.length > 1 ? 's' : ''}</span>
+              <span class="tag">${totalPdfs} PDF${totalPdfs === 1 ? '' : 's'}</span>
+              <button class="table-action case-toggle-btn" type="button" aria-label="Toggle details">▼</button>
+            </div>
+          </div>
+          <div class="case-card-body table-wrap" style="border:none;border-radius:0;">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:65px;text-align:center;">Stage</th>
+                  <th style="width:110px;">Issued</th>
+                  <th>Notice / Order ID</th>
+                  <th>Description</th>
+                  <th style="width:140px;">Status</th>
+                  <th style="width:110px;">Due date</th>
+                  <th style="width:170px;">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rowsHtml}
+              </tbody>
+            </table>
+          </div>
+        </article>`;
+      }).join('');
     }
 
     function showView(viewId, updateHash = true) {
@@ -856,8 +1110,13 @@
       if (!response.ok) throw new Error('Could not load local archive state.');
       const state = await response.json();
       document.getElementById('accountTotal').textContent = state.totals.accounts;
+      if (document.getElementById('caseTotal')) {
+        document.getElementById('caseTotal').textContent = state.totals.cases || (state.cases ? state.cases.length : 0);
+      }
       document.getElementById('noticeTotal').textContent = state.totals.notices;
-      document.getElementById('pdfTotal').textContent = state.totals.pdfs;
+      if (document.getElementById('pdfTotal')) {
+        document.getElementById('pdfTotal').textContent = state.totals.pdfs;
+      }
       document.getElementById('newIdsLastDay').textContent = state.totals.new_ids_last_24h;
       const currentAccount = accountFilter.value;
       accountFilter.innerHTML = '<option value="">All accounts</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)} (${account.notice_count})</option>`).join('');
@@ -874,6 +1133,21 @@
         : (state.accounts.length === 1 ? state.accounts[0].account_id : '');
       refreshCaseTypeFilter(state);
       renderNotices(state.notices);
+
+      allAccountsData = state.accounts || [];
+      allCasesData = state.cases || [];
+
+      if (currentCaseAccountId) {
+        const curCaseCat = caseCategoryFilter ? caseCategoryFilter.value : '';
+        const availableCats = [...new Set(allCasesData.filter(c => c.account_id === currentCaseAccountId).map(c => c.case_type).filter(Boolean))].sort();
+        if (caseCategoryFilter) {
+          caseCategoryFilter.innerHTML = '<option value="">All categories</option>' + availableCats.map(cat => `<option value="${escapeHtml(cat)}">${escapeHtml(cat)}</option>`).join('');
+          caseCategoryFilter.value = availableCats.includes(curCaseCat) ? curCaseCat : '';
+        }
+      }
+
+      renderCaseIdView();
+
       document.getElementById('resultCount').textContent = `Showing ${state.notices.length} case records (${state.totals.case_records} total); ${state.totals.notices} unique notice ID/type records indexed (maximum 500 records).`;
       await loadManualReviewCases();
       if (state.last_run) {
@@ -893,11 +1167,44 @@
     }
 
     document.addEventListener('click', async event => {
+      const caseAccountBtn = event.target.closest('[data-case-account]');
+      if (caseAccountBtn) {
+        currentCaseAccountId = caseAccountBtn.dataset.caseAccount;
+        if (caseCategoryFilter) {
+          const availableCats = [...new Set(allCasesData.filter(c => c.account_id === currentCaseAccountId).map(c => c.case_type).filter(Boolean))].sort();
+          caseCategoryFilter.innerHTML = '<option value="">All categories</option>' + availableCats.map(cat => `<option value="${escapeHtml(cat)}">${escapeHtml(cat)}</option>`).join('');
+          caseCategoryFilter.value = '';
+        }
+        if (caseSearchInput) caseSearchInput.value = '';
+        renderCaseIdView();
+        return;
+      }
+      const caseBackBtn = event.target.closest('[data-case-back]');
+      if (caseBackBtn) {
+        currentCaseAccountId = '';
+        renderCaseIdView();
+        return;
+      }
+      const toggleCaseHeader = event.target.closest('[data-toggle-case]');
+      if (toggleCaseHeader && !event.target.closest('a') && !event.target.closest('button:not(.case-toggle-btn)')) {
+        const card = toggleCaseHeader.closest('.case-card');
+        if (card) {
+          const body = card.querySelector('.case-card-body');
+          const btn = card.querySelector('.case-toggle-btn');
+          if (body) {
+            body.hidden = !body.hidden;
+            if (btn) btn.textContent = body.hidden ? '▶' : '▼';
+          }
+        }
+        return;
+      }
       const navButton = event.target.closest('[data-view-target]');
       if (navButton) {
         showView(navButton.dataset.viewTarget);
         if (navButton.dataset.viewTarget === 'archiveView') {
           loadArchive().catch(error => showToast(error.message));
+        } else if (navButton.dataset.viewTarget === 'caseIdView') {
+          renderCaseIdView();
         }
         return;
       }
@@ -906,6 +1213,8 @@
         showView(openViewButton.dataset.openView);
         if (openViewButton.dataset.openView === 'archiveView') {
           loadArchive().catch(error => showToast(error.message));
+        } else if (openViewButton.dataset.openView === 'caseIdView') {
+          renderCaseIdView();
         }
         return;
       }
@@ -1284,6 +1593,8 @@
       loadState().catch(error => showToast(error.message));
     });
     caseTypeFilter.addEventListener('change', () => loadState().catch(error => showToast(error.message)));
+    caseSearchInput.addEventListener('input', renderCaseIdView);
+    caseCategoryFilter.addEventListener('change', renderCaseIdView);
 
     const initialView = location.hash.slice(1);
     if (document.getElementById(initialView)?.matches('[data-view]')) showView(initialView, false);

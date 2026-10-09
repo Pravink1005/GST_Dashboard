@@ -1,3 +1,4 @@
+import os
 import main
 import pytest
 from playwright.sync_api import sync_playwright
@@ -238,3 +239,29 @@ def test_targeted_extract_matches_notice_id_without_known_case_type():
     retry_rows = main.select_target_notice_rows(rows, ("TARGET-1", ""))
 
     assert retry_rows == rows[:2]
+
+
+def test_safe_write_csv_normal(tmp_path):
+    csv_file = tmp_path / "output.csv"
+    res = main.safe_write_csv(str(csv_file), ["col1", "col2"], [{"col1": "A", "col2": "B"}])
+    assert os.path.exists(res)
+    assert res == str(csv_file)
+    with open(res, encoding="utf-8-sig") as f:
+        content = f.read()
+    assert "col1,col2" in content
+    assert "A,B" in content
+
+
+def test_safe_write_csv_handles_file_lock_fallback(tmp_path, monkeypatch):
+    csv_file = tmp_path / "locked.csv"
+    orig_open = open
+
+    def mock_open(file, *args, **kwargs):
+        if os.path.abspath(str(file)) == os.path.abspath(str(csv_file)):
+            raise PermissionError("[Errno 13] Permission denied")
+        return orig_open(file, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.open", mock_open)
+    res = main.safe_write_csv(str(csv_file), ["col1"], [{"col1": "val"}])
+    assert res.endswith("_new.csv")
+    assert os.path.exists(res)

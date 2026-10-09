@@ -91,6 +91,7 @@ CREATE TABLE IF NOT EXISTS notices (
     case_status TEXT NOT NULL DEFAULT '',
     first_seen_at TEXT NOT NULL,
     last_seen_at TEXT NOT NULL,
+    case_id TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (account_id, notice_id, case_type),
     FOREIGN KEY (account_id) REFERENCES accounts(account_id)
 );
@@ -179,6 +180,14 @@ def initialize_database(path: Path = DATABASE_PATH) -> None:
         if "retry_cases" not in job_columns:
             connection.execute(
                 "ALTER TABLE portal_jobs ADD COLUMN retry_cases INTEGER NOT NULL DEFAULT 0"
+            )
+        notice_columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(notices)")
+        }
+        if "case_id" not in notice_columns:
+            connection.execute(
+                "ALTER TABLE notices ADD COLUMN case_id TEXT NOT NULL DEFAULT ''"
             )
 
 
@@ -321,6 +330,55 @@ class ManualReviewPayload(BaseModel):
     case_type: str = Field(default="", max_length=180)
 
 
+def _safe_remove_target(target: Path) -> bool:
+    """Robust removal of files or directory trees on Windows, handling locks gracefully."""
+    import stat
+    import time
+
+    def _on_rm_error(func, path, exc_info):
+        try:
+            os.chmod(path, stat.S_IWRITE)
+            func(path)
+        except Exception:
+            pass
+
+    if target.is_dir():
+        for attempt in range(4):
+            try:
+                shutil.rmtree(target, onerror=_on_rm_error)
+                return True
+            except (PermissionError, OSError):
+                if attempt < 3:
+                    time.sleep(0.15)
+                else:
+                    for item in sorted(target.rglob("*"), key=lambda p: len(p.parts), reverse=True):
+                        try:
+                            if item.is_file() or item.is_symlink():
+                                os.chmod(item, stat.S_IWRITE)
+                                item.unlink(missing_ok=True)
+                            elif item.is_dir():
+                                item.rmdir()
+                        except Exception:
+                            pass
+                    try:
+                        target.rmdir()
+                        return True
+                    except Exception:
+                        return False
+    elif target.exists():
+        for attempt in range(4):
+            try:
+                os.chmod(target, stat.S_IWRITE)
+                target.unlink(missing_ok=True)
+                return True
+            except (PermissionError, OSError):
+                if attempt < 3:
+                    time.sleep(0.15)
+                else:
+                    return False
+    return False
+
+
 def reset_all_generated_data() -> dict[str, Any]:
     """Clear indexed data and generated archives while preserving app source files."""
     deleted_paths: list[str] = []
@@ -351,22 +409,14 @@ def reset_all_generated_data() -> dict[str, Any]:
                 target_paths.append(path)
 
     for target in target_paths:
-        if target is None:
+        if target is None or not target.exists():
             continue
-        if target.is_dir():
-            shutil.rmtree(target)
-            deleted_paths.append(
-                str(target.relative_to(BASE_DIR))
-                if target.is_relative_to(BASE_DIR)
-                else str(target)
-            )
-        elif target.exists():
-            target.unlink()
-            deleted_paths.append(
-                str(target.relative_to(BASE_DIR))
-                if target.is_relative_to(BASE_DIR)
-                else str(target)
-            )
+        _safe_remove_target(target)
+        deleted_paths.append(
+            str(target.relative_to(BASE_DIR))
+            if target.is_relative_to(BASE_DIR)
+            else str(target)
+        )
 
     global DOWNLOADS_DIR
     DOWNLOADS_DIR = resolve_downloads_dir()
@@ -507,7 +557,7 @@ def delete_archive_scope(
         if not target_root.is_relative_to(category_root):
             raise HTTPException(status_code=409, detail="Case path is outside category folder.")
     if target_root.is_dir():
-        shutil.rmtree(target_root)
+        _safe_remove_target(target_root)
 
     export_name = scraper.sanitize_account_name(account_id)
     summary_path = account_root / f"gst_notices_orders_{export_name}.csv"
@@ -547,18 +597,30 @@ def upsert_summary_rows(
         ).fetchone()
         if known is None and not baseline:
             new_count += 1
+        case_id = (row.get("Case_ID") or "").strip()
+        if not case_id:
+            case_type_raw = (row.get("Type") or "").strip()
+            folder_clean = f"{re.sub(r'[^A-Za-z0-9_.-]', '_', notice_id)}__{re.sub(r'[^A-Za-z0-9_.-]', '_', case_type_raw)}"
+            banner_file = BASE_DIR / "downloads" / account_id / re.sub(r'[^A-Za-z0-9_.-]', '_', case_type_raw) / folder_clean / "banner.json"
+            if banner_file.is_file():
+                try:
+                    b_data = json.loads(banner_file.read_text(encoding="utf-8"))
+                    case_id = (b_data.get("Case_ID") or "").strip()
+                except Exception:
+                    pass
         connection.execute(
             """
             INSERT INTO notices (
                 account_id, notice_id, case_type, description, issue_date,
-                due_date, case_status, first_seen_at, last_seen_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                due_date, case_status, first_seen_at, last_seen_at, case_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(account_id, notice_id, case_type) DO UPDATE SET
                 case_type = excluded.case_type,
                 description = excluded.description,
                 issue_date = excluded.issue_date,
                 due_date = excluded.due_date,
                 case_status = excluded.case_status,
+                case_id = CASE WHEN excluded.case_id != '' THEN excluded.case_id ELSE notices.case_id END,
                 last_seen_at = excluded.last_seen_at
             """,
             (
@@ -571,6 +633,7 @@ def upsert_summary_rows(
                 (row.get("Status") or "").strip(),
                 now,
                 now,
+                case_id,
             ),
         )
     return row_count, new_count
@@ -786,6 +849,60 @@ def sync_local_exports(
     }
 
 
+def parse_issue_date_asc(val: str) -> tuple[int, Any]:
+    text = (val or "").strip()
+    if not text:
+        return (1, date.min)
+    for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y"):
+        try:
+            return (0, datetime.strptime(text, fmt).date())
+        except ValueError:
+            pass
+    return (1, date.min)
+
+
+def build_grouped_cases(notices: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    groups: dict[tuple[str, str], dict[str, Any]] = {}
+    for n in notices:
+        acc = n.get("account_id", "")
+        c_id = (n.get("case_id") or "").strip()
+        c_type = n.get("case_type") or "General"
+        key = (acc, c_id if c_id else f"__DIRECT__{n.get('notice_id', '')}")
+        if key not in groups:
+            groups[key] = {
+                "account_id": acc,
+                "case_id": c_id,
+                "is_direct_order": not bool(c_id),
+                "case_type": c_type,
+                "notices": [],
+                "total_pdfs": 0,
+            }
+        groups[key]["notices"].append(dict(n))
+        groups[key]["total_pdfs"] += int(n.get("pdf_count", 0) or 0)
+
+    cases_list = list(groups.values())
+    for case in cases_list:
+        case["notices"].sort(
+            key=lambda item: (parse_issue_date_asc(item.get("issue_date", "")), item.get("notice_id", ""))
+        )
+        for idx, item in enumerate(case["notices"], start=1):
+            item["step_index"] = idx
+        dates = [item.get("issue_date") for item in case["notices"] if item.get("issue_date")]
+        case["earliest_date"] = dates[0] if dates else ""
+        case["latest_date"] = dates[-1] if dates else ""
+        case["notice_count"] = len(case["notices"])
+
+    cases_list.sort(
+        key=lambda c: (
+            not c["is_direct_order"],
+            parse_issue_date_asc(c.get("latest_date", ""))[1] if not c["is_direct_order"] else date.min,
+            c.get("case_id", ""),
+        ),
+        reverse=True,
+    )
+    return cases_list
+
+
 def read_dashboard_state(
     query: str = "",
     account_id: str = "",
@@ -852,7 +969,7 @@ def read_dashboard_state(
             parameters.extend((pattern, pattern, pattern))
         where_clause = f"WHERE {' AND '.join(filters)}" if filters else ""
         notices = [dict(row) for row in connection.execute(
-            f"""SELECT n.account_id, n.notice_id, n.case_type, n.description,
+            f"""SELECT n.account_id, n.notice_id, n.case_id, n.case_type, n.description,
                        n.issue_date, n.due_date, n.case_status
                 FROM notices n
                 {where_clause}
@@ -912,6 +1029,7 @@ def read_dashboard_state(
                     normalize_case_type(notice["case_type"]),
                 ) in manual_review_identities
             )
+        cases = build_grouped_cases(notices)
         last_run_row = connection.execute(
             "SELECT * FROM runs ORDER BY run_id DESC LIMIT 1"
         ).fetchone()
@@ -937,6 +1055,7 @@ def read_dashboard_state(
             "accounts": accounts,
             "account_case_types": account_case_types,
             "notices": notices,
+            "cases": cases,
             "last_run": last_run,
             "portal_job": dict(portal_job_row) if portal_job_row else None,
             "totals": {
@@ -944,6 +1063,7 @@ def read_dashboard_state(
                 "notices": totals["notices"],
                 "case_records": totals["case_records"],
                 "pdfs": pdfs["documents"],
+                "cases": len(cases),
                 "new_ids_last_24h": new_ids_last_24h,
             },
             "mode": "local_exports_only",
