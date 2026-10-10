@@ -410,6 +410,59 @@ def test_add_account_stores_credentials_without_returning_password(tmp_path, mon
     assert "password" not in str(state["accounts"])
 
 
+def test_list_configured_accounts_returns_metadata_without_passwords(tmp_path, monkeypatch):
+    config_path = tmp_path / "config" / "accounts.json"
+    config_path.parent.mkdir()
+    config_path.write_text(
+        '{"accounts":[{"username":"User_A","password":"secretA"},{"username":"User_B","password":""}]}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(gst_dashboard, "ACCOUNT_CONFIG_PATH", config_path)
+
+    listing = gst_dashboard.api_list_configured_accounts()
+    assert listing == {
+        "accounts": [
+            {"username": "User_A", "account_id": "User_A", "has_password": True},
+            {"username": "User_B", "account_id": "User_B", "has_password": False},
+        ]
+    }
+    assert "secretA" not in str(listing)
+
+
+def test_update_account_changes_password_in_config(tmp_path, monkeypatch):
+    config_path = tmp_path / "config" / "accounts.json"
+    config_path.parent.mkdir()
+    config_path.write_text(
+        '{"accounts":[{"username":"User_A","password":"old_secret"}]}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(gst_dashboard, "ACCOUNT_CONFIG_PATH", config_path)
+
+    res = gst_dashboard.api_update_account("User_A", gst_dashboard.AccountUpdatePayload(password="new_secret_123"))
+    assert res == {"status": "updated", "account_id": "User_A"}
+
+    saved = json.loads(config_path.read_text(encoding="utf-8"))
+    assert saved["accounts"][0]["password"] == "new_secret_123"
+
+
+def test_delete_account_removes_entry_from_config(tmp_path, monkeypatch):
+    config_path = tmp_path / "config" / "accounts.json"
+    config_path.parent.mkdir()
+    config_path.write_text(
+        '{"accounts":[{"username":"User_A","password":"secretA"},{"username":"User_B","password":"secretB"}]}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(gst_dashboard, "ACCOUNT_CONFIG_PATH", config_path)
+
+    res = gst_dashboard.api_delete_account("User_A")
+    assert res == {"status": "deleted", "account_id": "User_A"}
+
+    saved = json.loads(config_path.read_text(encoding="utf-8"))
+    assert len(saved["accounts"]) == 1
+    assert saved["accounts"][0]["username"] == "User_B"
+
+
+
 def test_configured_accounts_do_not_override_notice_account_filter(
     tmp_path, monkeypatch
 ):

@@ -206,6 +206,11 @@ class AccountCredentialsPayload(BaseModel):
     password: str = Field(min_length=1, max_length=512)
 
 
+class AccountUpdatePayload(BaseModel):
+    password: str = Field(min_length=1, max_length=512)
+
+
+
 class PortalRetryPayload(BaseModel):
     account_id: str = Field(min_length=1, max_length=120)
     notice_id: str = Field(min_length=1, max_length=180)
@@ -1087,6 +1092,43 @@ def api_state(q: str = "", account: str = "", case_type: str = "") -> dict[str, 
     )
 
 
+def _save_account_config(config_path: Path, config: dict[str, Any]) -> None:
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        dir=config_path.parent,
+        suffix=".tmp",
+        delete=False,
+    ) as temporary:
+        json.dump(config, temporary, indent=2)
+        temporary.write("\n")
+        temporary_path = Path(temporary.name)
+    os.replace(temporary_path, config_path)
+
+
+@app.get("/api/accounts/config")
+def api_list_configured_accounts() -> dict[str, Any]:
+    config_path = ACCOUNT_CONFIG_PATH
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+    except (OSError, json.JSONDecodeError):
+        config = {}
+    accounts_raw = config.get("accounts", []) if isinstance(config, dict) else []
+    result = []
+    for item in accounts_raw:
+        if isinstance(item, dict):
+            uname = str(item.get("username") or "").strip()
+            if uname:
+                acc_id = re.sub(r"[^A-Za-z0-9_.-]", "_", uname).strip("._")
+                result.append({
+                    "username": uname,
+                    "account_id": acc_id,
+                    "has_password": bool(item.get("password")),
+                })
+    return {"accounts": result}
+
+
 @app.post("/api/accounts")
 def api_add_account(payload: AccountCredentialsPayload) -> dict[str, str]:
     username = payload.username.strip()
@@ -1110,19 +1152,70 @@ def api_add_account(payload: AccountCredentialsPayload) -> dict[str, str]:
             raise HTTPException(status_code=409, detail="That GST username is already configured.")
 
     config["accounts"] = [*accounts, {"username": username, "password": payload.password}]
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        mode="w",
-        encoding="utf-8",
-        dir=config_path.parent,
-        suffix=".tmp",
-        delete=False,
-    ) as temporary:
-        json.dump(config, temporary, indent=2)
-        temporary.write("\n")
-        temporary_path = Path(temporary.name)
-    os.replace(temporary_path, config_path)
+    _save_account_config(config_path, config)
     return {"status": "created", "account_id": account_id}
+
+
+@app.put("/api/accounts/{account_id}")
+def api_update_account(account_id: str, payload: AccountUpdatePayload) -> dict[str, str]:
+    account_id = account_id.strip()
+    if not payload.password:
+        raise HTTPException(status_code=422, detail="Password cannot be empty.")
+    config_path = ACCOUNT_CONFIG_PATH
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+    except (OSError, json.JSONDecodeError) as error:
+        raise HTTPException(status_code=500, detail="Could not read account configuration.") from error
+    if not isinstance(config, dict) or not isinstance(config.get("accounts", []), list):
+        raise HTTPException(status_code=500, detail="Account configuration has an invalid format.")
+
+    accounts = config.get("accounts", [])
+    found = False
+    for configured in accounts:
+        if isinstance(configured, dict):
+            configured_username = str(configured.get("username") or "").strip()
+            configured_id = re.sub(r"[^A-Za-z0-9_.-]", "_", configured_username).strip("._")
+            if configured_id == account_id:
+                configured["password"] = payload.password
+                found = True
+                break
+    if not found:
+        raise HTTPException(status_code=404, detail=f"Account '{account_id}' was not found.")
+
+    _save_account_config(config_path, config)
+    return {"status": "updated", "account_id": account_id}
+
+
+@app.delete("/api/accounts/{account_id}")
+def api_delete_account(account_id: str) -> dict[str, str]:
+    account_id = account_id.strip()
+    config_path = ACCOUNT_CONFIG_PATH
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+    except (OSError, json.JSONDecodeError) as error:
+        raise HTTPException(status_code=500, detail="Could not read account configuration.") from error
+    if not isinstance(config, dict) or not isinstance(config.get("accounts", []), list):
+        raise HTTPException(status_code=500, detail="Account configuration has an invalid format.")
+
+    accounts = config.get("accounts", [])
+    filtered = []
+    found = False
+    for configured in accounts:
+        if isinstance(configured, dict):
+            configured_username = str(configured.get("username") or "").strip()
+            configured_id = re.sub(r"[^A-Za-z0-9_.-]", "_", configured_username).strip("._")
+            if configured_id == account_id:
+                found = True
+                continue
+        filtered.append(configured)
+
+    if not found:
+        raise HTTPException(status_code=404, detail=f"Account '{account_id}' was not found.")
+
+    config["accounts"] = filtered
+    _save_account_config(config_path, config)
+    return {"status": "deleted", "account_id": account_id}
+
 
 
 @app.get("/api/archive")
@@ -1875,5 +1968,5 @@ def api_download_case_dossier(
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="127.0.0.1", port=8765, reload=False)
+    uvicorn.run("gst_dashboard:app", host="127.0.0.1", port=8765, reload=True)
 

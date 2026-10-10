@@ -355,6 +355,132 @@
       input, select { width: 100%; }
       .submission-grid { grid-template-columns: 1fr; }
     }
+
+    /* Account Management Modal (Desktop & Mobile) */
+    .modal-backdrop {
+      position: fixed !important;
+      inset: 0 !important;
+      top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;
+      width: 100vw !important; height: 100vh !important;
+      background: rgba(15, 23, 42, 0.72) !important;
+      backdrop-filter: blur(5px) !important;
+      -webkit-backdrop-filter: blur(5px) !important;
+      z-index: 99999 !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      padding: 20px !important;
+      box-sizing: border-box !important;
+      animation: modalFadeIn 0.15s ease-out;
+    }
+    .modal-backdrop[hidden] {
+      display: none !important;
+    }
+    .modal-box {
+      background: var(--surface) !important;
+      border-radius: var(--radius-lg);
+      width: 100%; max-width: 620px;
+      max-height: 88vh;
+      overflow-y: auto;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(0, 0, 0, 0.1);
+      border: 1px solid var(--line);
+      display: flex; flex-direction: column;
+      animation: modalPop 0.18s ease-out;
+      position: relative;
+      z-index: 100000;
+    }
+    @keyframes modalFadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes modalPop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
+
+    .modal-header {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+      padding: 20px 24px 16px; border-bottom: 1px solid var(--line);
+    }
+    .modal-title-stack { display: flex; flex-direction: column; gap: 3px; }
+    .modal-title { font-size: 18px; font-weight: 800; color: var(--text); margin: 0; letter-spacing: -0.01em; }
+    .modal-subtitle { font-size: 12.5px; color: var(--text-muted); margin: 0; }
+    .modal-close {
+      width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px;
+      background: transparent; border: 1px solid transparent; color: var(--text-muted);
+      font-size: 20px; line-height: 1; cursor: pointer; transition: all 0.15s ease;
+    }
+    .modal-close:hover { background: var(--surface-subtle); color: var(--text); border-color: var(--line); }
+
+    .modal-body { padding: 22px 24px; display: flex; flex-direction: column; gap: 20px; }
+    .modal-section { display: flex; flex-direction: column; gap: 10px; }
+    .modal-section-title {
+      font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em;
+      color: var(--text-muted); display: flex; align-items: center; justify-content: space-between;
+    }
+    .modal-account-list {
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .modal-account-row {
+      display: flex; flex-direction: column; gap: 10px;
+      padding: 12px 16px; background: var(--surface-subtle);
+      border: 1px solid var(--line); border-radius: var(--radius-md);
+      transition: border-color 0.15s ease;
+    }
+    .modal-account-row:hover { border-color: var(--line-strong); }
+    .modal-account-main {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .modal-account-info { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .modal-account-avatar {
+      width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center;
+      background: var(--accent-soft); color: var(--accent); font-weight: 800; font-size: 13px; flex-shrink: 0;
+    }
+    .modal-account-name { font-size: 13.5px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .modal-badge-saved {
+      display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px;
+      border-radius: 4px; font-size: 11px; font-weight: 700;
+      background: var(--green-soft); color: var(--green); border: 1px solid var(--green-border);
+    }
+    .modal-account-actions { display: flex; align-items: center; gap: 6px; }
+    .btn-xs {
+      padding: 5px 10px; font-size: 11.5px; font-weight: 600; border-radius: 6px;
+      border: 1px solid var(--line); background: var(--surface); color: var(--text);
+      cursor: pointer; transition: all 0.15s ease;
+    }
+    .btn-xs:hover { background: var(--surface-subtle); border-color: var(--line-strong); }
+    .btn-xs-danger { color: var(--red); border-color: var(--red-border); }
+    .btn-xs-danger:hover { background: var(--red-soft); }
+
+    .modal-inline-edit {
+      display: flex; gap: 8px; align-items: center; padding: 10px 12px;
+      background: #ffffff; border: 1px solid var(--accent-border); border-radius: 8px;
+    }
+    .modal-inline-edit input { flex: 1; min-width: 0; height: 34px; font-size: 12.5px; border: 1px solid var(--line); border-radius: 6px; padding: 0 10px; }
+    .modal-inline-edit input:focus { outline: 2px solid var(--accent); }
+
+    .modal-add-form {
+      display: flex; flex-direction: column; gap: 12px;
+      padding: 16px; background: #ffffff; border: 1px dashed var(--line-strong);
+      border-radius: var(--radius-md);
+    }
+    .modal-form-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+    }
+    .modal-form-field {
+      display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: var(--text);
+    }
+    .modal-form-field input {
+      height: 38px; border: 1px solid var(--line); border-radius: 8px; padding: 0 12px;
+      font-size: 13px; font-weight: 500;
+    }
+    .modal-form-field input:focus { outline: 2px solid var(--accent); }
+    .modal-pw-wrap {
+      position: relative; display: flex; align-items: center;
+    }
+    .modal-pw-wrap input { width: 100%; padding-right: 36px; }
+    .modal-pw-toggle {
+      position: absolute; right: 8px; background: transparent; border: none;
+      cursor: pointer; color: var(--text-muted); font-size: 14px; padding: 4px;
+    }
+    .modal-security-note {
+      font-size: 11.5px; color: var(--text-muted); display: flex; align-items: center; gap: 6px;
+      line-height: 1.4;
+    }
   </style>
 </head>
 <body>
@@ -376,6 +502,7 @@
           <button class="nav-tab" type="button" data-view-target="noticeView" aria-pressed="false">Notice</button>
           <!--<button class="nav-tab" type="button" data-view-target="submissionView" aria-pressed="false">Submission</button>-->
         </nav>
+        <button class="secondary" id="manageAccountsNavBtn" type="button" style="margin-left:auto;font-size:12.5px;padding:6px 14px;min-height:34px;display:inline-flex;align-items:center;gap:6px;">⚙️ Manage Accounts</button>
       </div>
     </header>
 
@@ -393,6 +520,7 @@
               <button class="primary" id="portalCheckButton" type="button">Check portal</button>
             </div>
             <div class="utility-actions">
+              <button class="secondary" id="manageAccountsQuickBtn" type="button">⚙️ Accounts</button>
               <button class="secondary" id="syncButton" type="button">Sync local files</button>
               <button class="secondary danger" id="resetButton" type="button">Delete all data</button>
             </div>
@@ -453,7 +581,7 @@
         </section>
         <div class="section-head archive-heading">
           <h2>Choose an account</h2>
-          <button class="secondary" id="addAccountButton" type="button" aria-expanded="false">Add GST account</button>
+          <button class="secondary" id="addAccountButton" type="button" aria-expanded="false">⚙️ Manage GST Accounts</button>
         </div>
         <form class="account-entry" id="gstAccountForm" hidden>
           <label class="account-entry-field" for="gstUsername">GST username
@@ -606,8 +734,61 @@
           </section>
         </div>
       </section>
-
     </main>
+  </div>
+
+  <!-- MANAGE ACCOUNTS MODAL -->
+  <div class="modal-backdrop" id="accountModalBackdrop" hidden>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="accountModalTitle">
+      <div class="modal-header">
+        <div class="modal-title-stack">
+          <h3 class="modal-title" id="accountModalTitle">⚙️ Manage GST Accounts</h3>
+          <p class="modal-subtitle">Configure portal credentials for automated discovery and single-case lookup.</p>
+        </div>
+        <button class="modal-close" id="closeAccountModalBtn" type="button" aria-label="Close modal">×</button>
+      </div>
+      <div class="modal-body">
+        <!-- Active Accounts Section -->
+        <div class="modal-section">
+          <div class="modal-section-title">
+            <span>Configured Accounts</span>
+            <span id="modalAccountCount" style="color:var(--accent);font-weight:700;">0 saved</span>
+          </div>
+          <div class="modal-account-list" id="modalAccountList">
+            <div style="font-size:12.5px;color:var(--text-muted);padding:8px 0;">Loading accounts...</div>
+          </div>
+        </div>
+
+        <!-- Add Account Section -->
+        <div class="modal-section">
+          <div class="modal-section-title">
+            <span>Add New GST Account</span>
+          </div>
+          <form class="modal-add-form" id="modalAddAccountForm">
+            <div class="modal-form-grid">
+              <label class="modal-form-field">
+                GST Username / GSTIN
+                <input id="modalAddUsername" name="username" type="text" placeholder="e.g. SRS_Imp17" maxlength="120" required autocomplete="username">
+              </label>
+              <label class="modal-form-field">
+                GST Password
+                <div class="modal-pw-wrap">
+                  <input id="modalAddPassword" name="password" type="password" placeholder="Enter password" maxlength="512" required autocomplete="new-password">
+                  <button class="modal-pw-toggle" id="toggleAddPwBtn" type="button" title="Show/hide password">👁️</button>
+                </div>
+              </label>
+            </div>
+            <div class="modal-security-note">
+              <span>🔒</span>
+              <span>Credentials are saved locally in <code>config/accounts.json</code> and never transmitted to external cloud servers.</span>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+              <button class="primary" id="modalAddSubmitBtn" type="submit" style="min-height:34px;padding:6px 16px;font-size:12.5px;">+ Add Account</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -1218,18 +1399,8 @@
         }
         return;
       }
-      const addAccountButton = event.target.closest('#addAccountButton');
-      if (addAccountButton) {
-        gstAccountForm.hidden = false;
-        addAccountButton.setAttribute('aria-expanded', 'true');
-        document.getElementById('gstUsername').focus();
-        return;
-      }
-      const cancelGstAccountButton = event.target.closest('#cancelGstAccountButton');
-      if (cancelGstAccountButton) {
-        gstAccountForm.reset();
-        gstAccountForm.hidden = true;
-        document.getElementById('addAccountButton').setAttribute('aria-expanded', 'false');
+      if (event.target.closest('#addAccountButton') || event.target.closest('#manageAccountsNavBtn') || event.target.closest('#manageAccountsQuickBtn')) {
+        openAccountModal();
         return;
       }
       const archiveAccountButton = event.target.closest('[data-archive-account]');
@@ -1418,12 +1589,189 @@
       }
     });
 
-    gstAccountForm.addEventListener('submit', async event => {
+    // Account Management Modal Logic
+    const accountModalBackdrop = document.getElementById('accountModalBackdrop');
+    const closeAccountModalBtn = document.getElementById('closeAccountModalBtn');
+    const modalAccountList = document.getElementById('modalAccountList');
+    const modalAccountCount = document.getElementById('modalAccountCount');
+    const modalAddAccountForm = document.getElementById('modalAddAccountForm');
+    const toggleAddPwBtn = document.getElementById('toggleAddPwBtn');
+    const modalAddPassword = document.getElementById('modalAddPassword');
+
+    function openAccountModal() {
+      accountModalBackdrop.hidden = false;
+      loadModalAccounts();
+      setTimeout(() => document.getElementById('modalAddUsername')?.focus(), 50);
+    }
+
+    function closeAccountModal() {
+      accountModalBackdrop.hidden = true;
+      modalAddAccountForm.reset();
+      if (modalAddPassword) modalAddPassword.type = 'password';
+      if (toggleAddPwBtn) toggleAddPwBtn.textContent = '👁️';
+    }
+
+    closeAccountModalBtn.addEventListener('click', closeAccountModal);
+
+    accountModalBackdrop.addEventListener('click', event => {
+      if (event.target === accountModalBackdrop) closeAccountModal();
+    });
+
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !accountModalBackdrop.hidden) {
+        closeAccountModal();
+      }
+    });
+
+    if (toggleAddPwBtn && modalAddPassword) {
+      toggleAddPwBtn.addEventListener('click', () => {
+        const isPassword = modalAddPassword.type === 'password';
+        modalAddPassword.type = isPassword ? 'text' : 'password';
+        toggleAddPwBtn.textContent = isPassword ? '🔒' : '👁️';
+      });
+    }
+
+    async function loadModalAccounts() {
+      modalAccountList.innerHTML = '<div style="font-size:12.5px;color:var(--text-muted);padding:8px 0;">Loading accounts...</div>';
+      try {
+        let accounts = [];
+        const response = await fetch('/api/accounts/config');
+        if (response.ok) {
+          const data = await response.json();
+          accounts = data.accounts || [];
+        } else {
+          // Fallback to /api/state if backend process hasn't been restarted with new routes yet
+          const stateRes = await fetch('/api/state');
+          if (stateRes.ok) {
+            const stateData = await stateRes.json();
+            accounts = (stateData.accounts || []).map(a => ({
+              username: a.display_name || a.account_id,
+              account_id: a.account_id,
+              has_password: true
+            }));
+          } else {
+            throw new Error('Please restart the dashboard server to activate new account endpoints.');
+          }
+        }
+        modalAccountCount.textContent = `${accounts.length} saved`;
+        if (!accounts.length) {
+          modalAccountList.innerHTML = '<div style="font-size:12.5px;color:var(--text-muted);padding:8px 0;">No accounts configured yet. Add your first account below.</div>';
+          return;
+        }
+
+        modalAccountList.innerHTML = accounts.map(acc => {
+          const initial = escapeHtml((acc.username || acc.account_id || 'G')[0].toUpperCase());
+          const name = escapeHtml(acc.username || acc.account_id);
+          const accId = escapeHtml(acc.account_id);
+          return `
+            <div class="modal-account-row" data-account-card="${accId}">
+              <div class="modal-account-main">
+                <div class="modal-account-info">
+                  <div class="modal-account-avatar">${initial}</div>
+                  <div>
+                    <div class="modal-account-name">${name}</div>
+                    <span class="modal-badge-saved">● Saved locally</span>
+                  </div>
+                </div>
+                <div class="modal-account-actions">
+                  <button class="btn-xs" type="button" data-modal-edit-pw="${accId}">🔑 Change Password</button>
+                  <button class="btn-xs btn-xs-danger" type="button" data-modal-del-account="${accId}">🗑️ Remove</button>
+                </div>
+              </div>
+              <div class="modal-inline-edit" id="editPwWrap_${accId}" hidden>
+                <input type="password" id="inputNewPw_${accId}" placeholder="Enter new password" autocomplete="new-password">
+                <button class="primary" type="button" style="min-height:34px;padding:4px 12px;font-size:12px;" data-modal-save-pw="${accId}">Save</button>
+                <button class="secondary" type="button" style="min-height:34px;padding:4px 10px;font-size:12px;" data-modal-cancel-pw="${accId}">Cancel</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      } catch (error) {
+        modalAccountList.innerHTML = `<div style="font-size:12.5px;color:var(--red);padding:8px 0;">${escapeHtml(error.message || 'Could not load accounts.')}</div>`;
+      }
+    }
+
+    modalAccountList.addEventListener('click', async event => {
+      const editBtn = event.target.closest('[data-modal-edit-pw]');
+      if (editBtn) {
+        const accId = editBtn.dataset.modalEditPw;
+        const wrap = document.getElementById(`editPwWrap_${accId}`);
+        if (wrap) {
+          wrap.hidden = !wrap.hidden;
+          if (!wrap.hidden) document.getElementById(`inputNewPw_${accId}`)?.focus();
+        }
+        return;
+      }
+
+      const cancelBtn = event.target.closest('[data-modal-cancel-pw]');
+      if (cancelBtn) {
+        const accId = cancelBtn.dataset.modalCancelPw;
+        const wrap = document.getElementById(`editPwWrap_${accId}`);
+        if (wrap) {
+          wrap.hidden = true;
+          const input = document.getElementById(`inputNewPw_${accId}`);
+          if (input) input.value = '';
+        }
+        return;
+      }
+
+      const savePwBtn = event.target.closest('[data-modal-save-pw]');
+      if (savePwBtn) {
+        const accId = savePwBtn.dataset.modalSavePw;
+        const input = document.getElementById(`inputNewPw_${accId}`);
+        const newPassword = input?.value || '';
+        if (!newPassword) {
+          showToast('Password cannot be empty.');
+          input?.focus();
+          return;
+        }
+        savePwBtn.disabled = true;
+        savePwBtn.textContent = 'Saving...';
+        try {
+          const response = await fetch(`/api/accounts/${encodeURIComponent(accId)}`, {
+            method: 'PUT',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({password: newPassword})
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.detail || 'Could not update password.');
+          showToast(`Password updated for ${accId}.`);
+          await loadModalAccounts();
+        } catch (error) {
+          showToast(error.message || 'Could not update password.');
+        } finally {
+          savePwBtn.disabled = false;
+          savePwBtn.textContent = 'Save';
+        }
+        return;
+      }
+
+      const delBtn = event.target.closest('[data-modal-del-account]');
+      if (delBtn) {
+        const accId = delBtn.dataset.modalDelAccount;
+        const confirmed = window.confirm(`Remove credentials for "${accId}"? Saved files and exports will remain intact on your computer.`);
+        if (!confirmed) return;
+        delBtn.disabled = true;
+        try {
+          const response = await fetch(`/api/accounts/${encodeURIComponent(accId)}`, {method: 'DELETE'});
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.detail || 'Could not remove account.');
+          showToast(`Account ${accId} removed from configuration.`);
+          await loadModalAccounts();
+          await loadState();
+        } catch (error) {
+          delBtn.disabled = false;
+          showToast(error.message || 'Could not remove account.');
+        }
+      }
+    });
+
+    modalAddAccountForm.addEventListener('submit', async event => {
       event.preventDefault();
-      const payload = Object.fromEntries(new FormData(gstAccountForm));
-      const saveButton = document.getElementById('saveGstAccountButton');
-      saveButton.disabled = true;
-      saveButton.textContent = 'Saving...';
+      const submitBtn = document.getElementById('modalAddSubmitBtn');
+      const payload = Object.fromEntries(new FormData(modalAddAccountForm));
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Adding...';
       try {
         const response = await fetch('/api/accounts', {
           method: 'POST',
@@ -1431,20 +1779,45 @@
           body: JSON.stringify(payload)
         });
         const result = await response.json();
-        if (!response.ok) throw new Error(result.detail || 'Could not add GST account.');
-        gstAccountForm.reset();
-        gstAccountForm.hidden = true;
-        document.getElementById('addAccountButton').setAttribute('aria-expanded', 'false');
+        if (!response.ok) throw new Error(result.detail || 'Could not add account.');
+        modalAddAccountForm.reset();
+        if (modalAddPassword) modalAddPassword.type = 'password';
+        if (toggleAddPwBtn) toggleAddPwBtn.textContent = '👁️';
+        showToast(`Added ${result.account_id}. Credentials saved locally.`);
+        await loadModalAccounts();
         await loadState();
         portalAccount.value = result.account_id;
-        showToast(`Added ${result.account_id}. Credentials are saved locally.`);
       } catch (error) {
-        showToast(error.message || 'Could not add GST account.');
+        showToast(error.message || 'Could not add account.');
       } finally {
-        saveButton.disabled = false;
-        saveButton.textContent = 'Save account';
+        submitBtn.disabled = false;
+        submitBtn.textContent = '+ Add Account';
       }
     });
+
+    // Backward compatibility for legacy inline form if used
+    if (gstAccountForm) {
+      gstAccountForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        const payload = Object.fromEntries(new FormData(gstAccountForm));
+        try {
+          const response = await fetch('/api/accounts', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(payload)
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.detail || 'Could not add GST account.');
+          gstAccountForm.reset();
+          gstAccountForm.hidden = true;
+          await loadState();
+          portalAccount.value = result.account_id;
+          showToast(`Added ${result.account_id}. Credentials saved locally.`);
+        } catch (error) {
+          showToast(error.message || 'Could not add GST account.');
+        }
+      });
+    }
 
     submissionForm.addEventListener('submit', async event => {
       event.preventDefault();
