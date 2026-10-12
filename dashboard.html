@@ -481,6 +481,408 @@
       font-size: 11.5px; color: var(--text-muted); display: flex; align-items: center; gap: 6px;
       line-height: 1.4;
     }
+
+    /* Case Compliance Journey Styles */
+    .modal-box-large {
+      max-width: 980px;
+      width: 95vw;
+      max-height: 88vh;
+      overflow-y: auto;
+    }
+    .journey-meta-bar {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      padding: 14px 18px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+    }
+    .journey-meta-item { display: flex; flex-direction: column; gap: 3px; }
+    .journey-meta-lbl { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.04em; }
+    .journey-meta-val { font-size: 13.5px; font-weight: 700; color: var(--text); }
+
+    .journey-stepper {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: relative;
+      padding: 16px 20px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      gap: 8px;
+    }
+    .journey-step-node {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 4px;
+      flex: 1;
+      position: relative;
+      z-index: 2;
+    }
+    .step-circle {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--surface-subtle);
+      border: 2px solid var(--line-strong);
+      color: var(--text-muted);
+      font-weight: 800;
+      font-size: 13px;
+      display: grid;
+      place-items: center;
+      transition: all 0.2s ease;
+    }
+    .journey-step-node.active .step-circle {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      box-shadow: 0 0 10px var(--accent-soft);
+    }
+    .journey-step-node.completed .step-circle {
+      background: var(--green);
+      border-color: var(--green);
+      color: #fff;
+    }
+    .journey-step-node.critical .step-circle {
+      background: var(--red);
+      border-color: var(--red);
+      color: #fff;
+    }
+    .step-label { font-size: 12px; font-weight: 700; color: var(--text); }
+    .step-sub { font-size: 11px; color: var(--text-muted); }
+    .journey-step-line {
+      flex: 1;
+      height: 3px;
+      background: var(--line);
+      margin: 0 -4px;
+      margin-bottom: 24px;
+      position: relative;
+      z-index: 1;
+    }
+    .journey-step-line.completed { background: var(--green); }
+
+    .journey-cards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+      gap: 16px;
+    }
+    .journey-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .journey-card-header {
+      padding: 12px 16px;
+      background: var(--surface-subtle);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .journey-card-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--text);
+    }
+    .journey-num-pill {
+      font-size: 10.5px;
+      font-weight: 800;
+      padding: 2px 6px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-radius: 4px;
+    }
+    .journey-card-body {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .journey-detail-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px 12px;
+      font-size: 12.5px;
+    }
+    .journey-detail-grid .lbl {
+      color: var(--text-muted);
+      font-weight: 600;
+      display: block;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .journey-alert-box {
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .journey-alert-box.danger {
+      background: var(--red-soft);
+      color: var(--red);
+      border: 1px solid var(--red-border);
+    }
+    .journey-alert-box.warning {
+      background: var(--amber-soft);
+      color: var(--amber);
+      border: 1px solid var(--line);
+    }
+    .journey-alert-box.success {
+      background: var(--green-soft);
+      color: var(--green);
+      border: 1px solid var(--green-border);
+    }
+    .journey-alert-box.info {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid var(--accent-border);
+    }
+    .journey-docs-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .journey-doc-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 10px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      font-size: 12px;
+    }
+    .journey-doc-name {
+      font-weight: 600;
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Dedicated Journey Tab Styles */
+    .journey-controls-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 20px;
+      flex-wrap: wrap;
+    }
+    .journey-table-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-card);
+      overflow: hidden;
+      margin-bottom: 28px;
+    }
+    .journey-table-header {
+      padding: 16px 20px;
+      background: var(--surface-subtle);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .journey-stage-badge {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      padding: 3px 8px;
+      border-radius: 4px;
+      display: inline-block;
+      margin-bottom: 4px;
+    }
+    .journey-stage-badge.stage0 {
+      background: #ede9fe;
+      color: #6d28d9;
+      border: 1px solid #ddd6fe;
+    }
+    .journey-stage-badge.stage1 {
+      background: #e0f2fe;
+      color: #0369a1;
+      border: 1px solid #bae6fd;
+    }
+    .journey-stage-badge.stage2 {
+      background: #fef3c7;
+      color: #b45309;
+      border: 1px solid #fde68a;
+    }
+    .journey-action-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 9px;
+      font-size: 11.5px;
+      font-weight: 700;
+      background: var(--surface-subtle);
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      color: var(--text);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+    .journey-action-btn:hover {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .journey-case-link {
+      color: var(--primary);
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .journey-case-link:hover {
+      text-decoration: underline;
+      color: var(--accent);
+    }
+
+    /* 3 Big Clickable Category Cards */
+    .journey-category-cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    @media (max-width: 1024px) {
+      .journey-category-cards {
+        grid-template-columns: 1fr;
+      }
+    }
+    .journey-category-card {
+      background: var(--surface);
+      border: 2px solid var(--line);
+      border-radius: var(--radius-md);
+      padding: 18px 20px;
+      text-align: left;
+      cursor: pointer;
+      box-shadow: var(--shadow-card);
+      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      position: relative;
+      font-family: inherit;
+      color: inherit;
+    }
+    .journey-category-card:hover {
+      border-color: var(--line-strong);
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-md);
+    }
+    .journey-category-card.active {
+      border-color: var(--accent);
+      background: linear-gradient(180deg, var(--surface) 0%, var(--surface-subtle) 100%);
+      box-shadow: 0 4px 16px rgba(37, 99, 235, 0.12);
+    }
+    .category-card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .category-icon-title {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .category-stage-eyebrow {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      color: var(--accent);
+      text-transform: uppercase;
+    }
+    .category-title {
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--text);
+      line-height: 1.25;
+      margin-top: 2px;
+    }
+    .category-pill {
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--line);
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+    .journey-category-card.active .category-pill {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
+    .category-desc {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+    .category-stats-row {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      padding: 10px 14px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+    }
+    .category-stat {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .category-stat .stat-lbl {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      letter-spacing: 0.04em;
+    }
+    .category-stat .stat-val {
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--text);
+    }
+    .category-card-foot {
+      margin-top: auto;
+      padding-top: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+    }
+    .view-indicator-text {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+    .journey-category-card.active .view-indicator-text {
+      color: var(--accent);
+    }
   </style>
 </head>
 <body>
@@ -500,6 +902,7 @@
           <button class="nav-tab" type="button" data-view-target="archiveView" aria-pressed="false">Accounts</button>
           <button class="nav-tab" type="button" data-view-target="caseIdView" aria-pressed="false">Case ID</button>
           <button class="nav-tab" type="button" data-view-target="noticeView" aria-pressed="false">Notice</button>
+          <button class="nav-tab" type="button" data-view-target="journeyView" aria-pressed="false">⚡ Journey</button>
           <!--<button class="nav-tab" type="button" data-view-target="submissionView" aria-pressed="false">Submission</button>-->
         </nav>
         <button class="secondary" id="manageAccountsNavBtn" type="button" style="margin-left:auto;font-size:12.5px;padding:6px 14px;min-height:34px;display:inline-flex;align-items:center;gap:6px;">⚙️ Manage Accounts</button>
@@ -671,6 +1074,234 @@
         </section>
       </section>
 
+      <section class="app-view" id="journeyView" data-view hidden>
+        <section class="view-intro">
+          <div class="eyebrow">Statutory Case Lifecycle &amp; Deadlines</div>
+          <h1>Compliance Journey Tracker</h1>
+          <p>Two separate tables for complete clarity: Pre-Order Notice Reply Deadlines &amp; Post-Order 90-Day Appeal Deadlines (Section 107).</p>
+        </section>
+
+        <div class="journey-controls-bar">
+          <div class="filters">
+            <select id="journeyAccountFilter" aria-label="Filter journey by account">
+              <option value="">All accounts</option>
+            </select>
+            <input id="journeySearchInput" type="search" placeholder="Search Case ID, Notice ID, Order ID, Type..." aria-label="Search Journey">
+          </div>
+          <button class="secondary" id="refreshJourneyBtn" type="button" style="min-height:36px;display:inline-flex;align-items:center;gap:6px;">
+            <span style="font-size:14px;">↻</span> Refresh Journey
+          </button>
+        </div>
+
+        <!-- 3 Big Clickable Category Cards (Intimation vs Notice vs Order) -->
+        <div class="journey-category-cards">
+          <!-- CARD 0: INTIMATIONS (PRE-NOTICE STAGE) -->
+          <button type="button" class="journey-category-card" id="journeyCardIntimation" data-journey-tab="intimation">
+            <div class="category-card-top">
+              <div class="category-icon-title">
+                <span class="category-icon" style="font-size:22px;">📋</span>
+                <div>
+                  <div class="category-stage-eyebrow" style="color:#6d28d9;">STAGE 0 &bull; PRE-NOTICE</div>
+                  <div class="category-title">Intimations &amp; Pre-SCN</div>
+                </div>
+              </div>
+              <span class="category-pill" id="cardIntimationPill">0 Intimations</span>
+            </div>
+            <div class="category-desc">
+              DRC-01A liability intimations, ASMT-10 scrutiny, and DRC-04 voluntary payment acknowledgements before formal SCN.
+            </div>
+            <div class="category-stats-row">
+              <div class="category-stat">
+                <span class="stat-lbl">Intimations Tracked</span>
+                <strong class="stat-val" id="cardIntimationTotal">0</strong>
+              </div>
+              <div class="category-stat">
+                <span class="stat-lbl">Settled / Replied</span>
+                <strong class="stat-val" style="color:var(--green);" id="cardIntimationSettled">0</strong>
+              </div>
+              <div class="category-stat">
+                <span class="stat-lbl">Pending Action</span>
+                <strong class="stat-val" style="color:var(--amber);" id="cardIntimationPending">0</strong>
+              </div>
+            </div>
+            <div class="category-card-foot">
+              <span class="view-indicator-text" id="indicatorIntimationText">Click to View Intimations &amp; Pre-SCN &rarr;</span>
+            </div>
+          </button>
+
+          <!-- CARD 1: NOTICES (PRE-ORDER STAGE) -->
+          <button type="button" class="journey-category-card active" id="journeyCardNotice" data-journey-tab="notice">
+            <div class="category-card-top">
+              <div class="category-icon-title">
+                <span class="category-icon" style="font-size:22px;">📑</span>
+                <div>
+                  <div class="category-stage-eyebrow">STAGE 1 &bull; PRE-ORDER</div>
+                  <div class="category-title">Notice Reply Deadlines</div>
+                </div>
+              </div>
+              <span class="category-pill" id="cardNoticePill">0 Notices</span>
+            </div>
+            <div class="category-desc">
+              SCN, DRC-01 &amp; discrepancy notices. Track statutory reply due dates, personal hearing dates, and taxpayer reply filing dates.
+            </div>
+            <div class="category-stats-row">
+              <div class="category-stat">
+                <span class="stat-lbl">Notices Tracked</span>
+                <strong class="stat-val" id="cardNoticeTotal">0</strong>
+              </div>
+              <div class="category-stat">
+                <span class="stat-lbl">Replies Filed</span>
+                <strong class="stat-val" style="color:var(--green);" id="cardNoticeReplied">0</strong>
+              </div>
+              <div class="category-stat">
+                <span class="stat-lbl">Pending / Due</span>
+                <strong class="stat-val" style="color:var(--amber);" id="cardNoticePending">0</strong>
+              </div>
+            </div>
+            <div class="category-card-foot">
+              <span class="view-indicator-text" id="indicatorNoticeText">● Currently Viewing Notice Deadlines</span>
+            </div>
+          </button>
+
+          <!-- CARD 2: ORDERS (POST-ORDER STAGE) -->
+          <button type="button" class="journey-category-card" id="journeyCardOrder" data-journey-tab="order">
+            <div class="category-card-top">
+              <div class="category-icon-title">
+                <span class="category-icon" style="font-size:22px;">⚖️</span>
+                <div>
+                  <div class="category-stage-eyebrow" style="color:#b45309;">STAGE 2 &bull; POST-ORDER</div>
+                  <div class="category-title">Order Appeal Deadlines (Order Date + 90 Days)</div>
+                </div>
+              </div>
+              <span class="category-pill" id="cardOrderPill">0 Orders</span>
+            </div>
+            <div class="category-desc">
+              Final adjudication orders (DRC-07, Assessment Orders). Mandatory 90-day appeal deadline under Section 107(1) CGST Act.
+            </div>
+            <div class="category-stats-row">
+              <div class="category-stat">
+                <span class="stat-lbl">Orders Passed</span>
+                <strong class="stat-val" id="cardOrderTotal">0</strong>
+              </div>
+              <div class="category-stat">
+                <span class="stat-lbl">Active 90d Appeals</span>
+                <strong class="stat-val" style="color:var(--accent);" id="cardOrderActiveAppeals">0</strong>
+              </div>
+              <div class="category-stat">
+                <span class="stat-lbl">Limitation Window</span>
+                <strong class="stat-val" style="color:#0284c7;">Sec 107 (+90 Days)</strong>
+              </div>
+            </div>
+            <div class="category-card-foot">
+              <span class="view-indicator-text" id="indicatorOrderText">Click to View Order Appeal Deadlines &rarr;</span>
+            </div>
+          </button>
+        </div>
+
+        <!-- CONTAINER 0: TABLE 0 (INTIMATIONS & PRE-SCN TRACKER) -->
+        <div id="journeyIntimationContainer" hidden>
+          <div class="journey-table-card">
+            <div class="journey-table-header">
+              <div>
+                <span class="journey-stage-badge stage0">Stage 0 &bull; Pre-Notice Intimations &amp; DRC-01A Compliance</span>
+                <h2 style="font-size: 16px; font-weight: 800; color: var(--text); margin: 0;">Table 0: Pre-Notice Intimations &amp; Voluntary Payments</h2>
+                <p style="font-size: 12.5px; color: var(--text-muted); margin: 3px 0 0;">
+                  Tracks Form GST DRC-01A liability intimations, ASMT-10 scrutiny, and DRC-04 voluntary payment acknowledgements.
+                </p>
+              </div>
+              <span class="badge" id="journeyIntimationCountBadge" style="font-size:12px;padding:4px 10px;">0 Intimations</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="journeyIntimationsTable">
+                <thead>
+                  <tr>
+                    <th style="min-width:140px;">Case ID</th>
+                    <th style="min-width:160px;">Intimation ID (Ref No)</th>
+                    <th style="min-width:170px;">Intimation Type / Section</th>
+                    <th style="min-width:100px;">Issue Date</th>
+                    <th style="min-width:130px;">Due Date to Reply</th>
+                    <th style="min-width:140px;">Status / Days Left</th>
+                    <th style="min-width:110px;">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="journeyIntimationRows">
+                  <tr><td colspan="7" class="empty">Loading intimation compliance records...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- CONTAINER 1: TABLE 1 (NOTICE REPLY DEADLINES - PRE-ORDER) -->
+        <div id="journeyNoticeContainer">
+          <div class="journey-table-card">
+            <div class="journey-table-header">
+              <div>
+                <span class="journey-stage-badge stage1">Stage 1 &bull; Pre-Order SCN &amp; Notice Compliance</span>
+                <h2 style="font-size: 16px; font-weight: 800; color: var(--text); margin: 0;">Table 1: Notice Reply Deadlines</h2>
+                <p style="font-size: 12.5px; color: var(--text-muted); margin: 3px 0 0;">
+                  Tracks SCN reference numbers, issue dates, due dates to reply/PH, and actual taxpayer reply filing dates.
+                </p>
+              </div>
+              <span class="badge" id="journeyNoticeCountBadge" style="font-size:12px;padding:4px 10px;">0 Notices</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="journeyNoticesTable">
+                <thead>
+                  <tr>
+                    <th style="min-width:140px;">Case ID</th>
+                    <th style="min-width:160px;">Notice ID (Ref No)</th>
+                    <th style="min-width:170px;">Notice Type / Section</th>
+                    <th style="min-width:100px;">Issue Date</th>
+                    <th style="min-width:130px;">Due Date to Reply/PH</th>
+                    <th style="min-width:130px;">Taxpayer Reply Date</th>
+                    <th style="min-width:140px;">Status / Days Left</th>
+                    <th style="min-width:110px;">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="journeyNoticeRows">
+                  <tr><td colspan="8" class="empty">Loading notice compliance records...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- CONTAINER 2: TABLE 2 (ORDER APPEAL DEADLINES - POST-ORDER) -->
+        <div id="journeyOrderContainer" hidden>
+          <div class="journey-table-card">
+            <div class="journey-table-header">
+              <div>
+                <span class="journey-stage-badge stage2">Stage 2 &bull; Post-Order Adjudication &amp; Section 107 Appeal</span>
+                <h2 style="font-size: 16px; font-weight: 800; color: var(--text); margin: 0;">Table 2: Order Appeal Deadlines (Order Date + 90 Days)</h2>
+                <p style="font-size: 12.5px; color: var(--text-muted); margin: 3px 0 0;">
+                  Final adjudication orders (DRC-07, Assessment Orders). Mandatory 90-day appeal deadline under Section 107(1) CGST Act.
+                </p>
+              </div>
+              <span class="badge" id="journeyOrderCountBadge" style="font-size:12px;padding:4px 10px;">0 Orders</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="journeyOrdersTable">
+                <thead>
+                  <tr>
+                    <th style="min-width:140px;">Case ID</th>
+                    <th style="min-width:160px;">Order ID (Order No)</th>
+                    <th style="min-width:180px;">Order Type</th>
+                    <th style="min-width:100px;">Order Date</th>
+                    <th style="min-width:140px;">90-Day Appeal Due Date</th>
+                    <th style="min-width:160px;">Appeal Window / Days Left</th>
+                    <th style="min-width:110px;">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="journeyOrderRows">
+                  <tr><td colspan="7" class="empty">Loading order appeal records...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section class="app-view" id="submissionView" data-view hidden>
         <section class="view-intro">
           <div class="eyebrow">Manual filing register</div>
@@ -791,6 +1422,179 @@
     </div>
   </div>
 
+  <!-- CASE COMPLIANCE JOURNEY MODAL -->
+  <div class="modal-backdrop" id="caseJourneyModalBackdrop" hidden>
+    <div class="modal-box modal-box-large" role="dialog" aria-modal="true" aria-labelledby="journeyModalTitle">
+      <div class="modal-header">
+        <div class="modal-title-stack">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <h3 class="modal-title" id="journeyModalTitle">⚡ Case Compliance Journey</h3>
+            <span class="tag" id="journeyCaseTypeTag" style="font-weight:700;">—</span>
+            <span class="status-badge" id="journeyStatusBadge">Loading...</span>
+          </div>
+          <p class="modal-subtitle" id="journeyModalSubtitle">Statutory dispute lifecycle: Notice SCN → Taxpayer Reply → DRC-07 Order → Sec 107 Appeal</p>
+        </div>
+        <button class="modal-close" id="closeCaseJourneyModalBtn" type="button" aria-label="Close modal">×</button>
+      </div>
+
+      <div class="modal-body" style="gap:20px;">
+        <!-- Banner Metadata Strip -->
+        <div class="journey-meta-bar" id="journeyMetaBar">
+          <div class="journey-meta-item">
+            <span class="journey-meta-lbl">Case ID</span>
+            <span class="journey-meta-val id" id="journeyCaseIdVal">—</span>
+          </div>
+          <div class="journey-meta-item">
+            <span class="journey-meta-lbl">GSTIN / UIN</span>
+            <span class="journey-meta-val id" id="journeyGstinVal">—</span>
+          </div>
+          <div class="journey-meta-item">
+            <span class="journey-meta-lbl">Legal / Trade Name</span>
+            <span class="journey-meta-val" id="journeyLegalNameVal">—</span>
+          </div>
+          <div class="journey-meta-item">
+            <span class="journey-meta-lbl">Tax Period(s)</span>
+            <span class="journey-meta-val" id="journeyTaxPeriodsVal">—</span>
+          </div>
+        </div>
+
+        <!-- 4-Stage Visual Stepper -->
+        <div class="journey-stepper" id="journeyStepper">
+          <div class="journey-step-node" id="stepNodeNotice">
+            <div class="step-circle">1</div>
+            <div class="step-label">Notice SCN</div>
+            <div class="step-sub" id="stepSubNotice">Issued</div>
+          </div>
+          <div class="journey-step-line" id="stepLine1"></div>
+          <div class="journey-step-node" id="stepNodeReply">
+            <div class="step-circle">2</div>
+            <div class="step-label">Taxpayer Reply</div>
+            <div class="step-sub" id="stepSubReply">Pending</div>
+          </div>
+          <div class="journey-step-line" id="stepLine2"></div>
+          <div class="journey-step-node" id="stepNodeOrder">
+            <div class="step-circle">3</div>
+            <div class="step-label">DRC-07 Order</div>
+            <div class="step-sub" id="stepSubOrder">Pending</div>
+          </div>
+          <div class="journey-step-line" id="stepLine3"></div>
+          <div class="journey-step-node" id="stepNodeAppeal">
+            <div class="step-circle">4</div>
+            <div class="step-label">Sec 107 Appeal</div>
+            <div class="step-sub" id="stepSubAppeal">90-Day Clock</div>
+          </div>
+        </div>
+
+        <!-- Stage Cards Grid -->
+        <div class="journey-cards-grid">
+          <!-- Card 1: Notice SCN -->
+          <div class="journey-card" id="journeyNoticeCard">
+            <div class="journey-card-header">
+              <div class="journey-card-title">
+                <span class="journey-num-pill">Stage 1</span>
+                <span>Notice / SCN & Reply Deadline</span>
+              </div>
+              <span class="status-badge" id="journeyNoticeBadge">—</span>
+            </div>
+            <div class="journey-card-body">
+              <div class="journey-detail-grid">
+                <div><span class="lbl">Reference Number</span> <b class="id" id="journeyNoticeRefVal">—</b></div>
+                <div><span class="lbl">Notice Type</span> <span id="journeyNoticeTypeVal">—</span></div>
+                <div><span class="lbl">Issue Date</span> <b id="journeyNoticeIssueDateVal">—</b></div>
+                <div><span class="lbl">Due Date to Reply/PH</span> <b id="journeyNoticeDueDateVal" style="color:var(--accent);">—</b></div>
+                <div><span class="lbl">Personal Hearing</span> <span id="journeyNoticePhVal">—</span></div>
+                <div><span class="lbl">Section</span> <span id="journeyNoticeSectionVal">—</span></div>
+              </div>
+              <div class="journey-alert-box" id="journeyNoticeAlertBox"></div>
+              <div class="journey-docs-section">
+                <div class="lbl" style="margin-bottom:6px;">Notice Attachments:</div>
+                <div class="journey-docs-list" id="journeyNoticeDocsList"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 2: Reply Filed -->
+          <div class="journey-card" id="journeyReplyCard">
+            <div class="journey-card-header">
+              <div class="journey-card-title">
+                <span class="journey-num-pill">Stage 2</span>
+                <span>Taxpayer Reply (DRC-06 / Submissions)</span>
+              </div>
+              <span class="status-badge" id="journeyReplyBadge">—</span>
+            </div>
+            <div class="journey-card-body">
+              <div class="journey-detail-grid">
+                <div><span class="lbl">Reply Status</span> <b id="journeyReplyStatusVal">—</b></div>
+                <div><span class="lbl">Reply Date</span> <b id="journeyReplyDateVal">—</b></div>
+                <div><span class="lbl">Reply Against Ref</span> <span class="id" id="journeyReplyAgainstVal">—</span></div>
+                <div><span class="lbl">Personal Hearing Opted</span> <span id="journeyReplyPhVal">—</span></div>
+              </div>
+              <div class="journey-docs-section">
+                <div class="lbl" style="margin-bottom:6px;">Reply Attachments:</div>
+                <div class="journey-docs-list" id="journeyReplyDocsList"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 3: Assessment Order (DRC-07) -->
+          <div class="journey-card" id="journeyOrderCard">
+            <div class="journey-card-header">
+              <div class="journey-card-title">
+                <span class="journey-num-pill">Stage 3</span>
+                <span>Adjudication Order (Demand DRC-07)</span>
+              </div>
+              <span class="status-badge" id="journeyOrderBadge">—</span>
+            </div>
+            <div class="journey-card-body">
+              <div class="journey-detail-grid">
+                <div><span class="lbl">Order Number</span> <b class="id" id="journeyOrderNumVal">—</b></div>
+                <div><span class="lbl">Order Date</span> <b id="journeyOrderDateVal">—</b></div>
+                <div><span class="lbl">Order Type</span> <span id="journeyOrderTypeVal">—</span></div>
+                <div><span class="lbl">Adjudication Status</span> <span id="journeyOrderAdjudicationVal">—</span></div>
+              </div>
+              <div class="journey-docs-section">
+                <div class="lbl" style="margin-bottom:6px;">Order Attachments:</div>
+                <div class="journey-docs-list" id="journeyOrderDocsList"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 4: Appeal Statutory Limitation (Section 107) -->
+          <div class="journey-card" id="journeyAppealCard">
+            <div class="journey-card-header">
+              <div class="journey-card-title">
+                <span class="journey-num-pill">Stage 4</span>
+                <span>Section 107 Appeal Limitation (90 Days)</span>
+              </div>
+              <span class="status-badge" id="journeyAppealBadge">—</span>
+            </div>
+            <div class="journey-card-body">
+              <div class="journey-detail-grid">
+                <div><span class="lbl">Order Date</span> <b id="journeyAppealOrderDateVal">—</b></div>
+                <div><span class="lbl">90-Day Limitation Deadline</span> <b id="journeyAppealLimitDateVal" style="color:var(--accent);">—</b></div>
+                <div><span class="lbl">30-Day Condonation Limit (Sec 107(4))</span> <span id="journeyAppealCondDateVal">—</span></div>
+                <div><span class="lbl">Pre-deposit (Sec 107(6))</span> <span id="journeyAppealPreDepositVal">10% Statutory Requirement</span></div>
+              </div>
+              <div class="journey-alert-box" id="journeyAppealAlertBox"></div>
+              <div class="journey-docs-section">
+                <div class="lbl" style="margin-bottom:6px;">Appeal Documents:</div>
+                <div class="journey-docs-list" id="journeyAppealDocsList"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Footer Actions -->
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding-top:12px;border-top:1px solid var(--line);">
+          <div style="display:flex;gap:10px;">
+            <a class="primary" id="journeyDownloadDossierBtn" role="button" href="#" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;">📥 Download Complete Case Dossier (.zip)</a>
+          </div>
+          <button class="secondary" id="closeCaseJourneyModalFooterBtn" type="button">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script>
@@ -858,10 +1662,15 @@
           <td>${account}</td>
           <td><span class="tag">${escapeHtml(notice.case_type || 'Uncategorized')}</span></td>
           <td>${escapeHtml(notice.case_status || 'Not recorded')}</td>
-          <td>${escapeHtml(notice.issue_date || '—')}</td>
+          <td>
+            ${escapeHtml(notice.issue_date || '—')}
+            ${notice.reply_badge ? `<div style="margin-top:3px;"><span class="status-badge ${notice.reply_badge.class}">${escapeHtml(notice.reply_badge.text)}</span></div>` : ''}
+            ${notice.appeal_badge ? `<div style="margin-top:3px;"><span class="status-badge ${notice.appeal_badge.class}">${escapeHtml(notice.appeal_badge.text)}</span></div>` : ''}
+          </td>
           <td>
             <div class="files">
               ${download}
+              <button class="table-action" type="button" data-view-journey data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">⚡ Journey</button>
               <button class="table-action" type="button" data-track-notice data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">Track filing</button>
             </div>
           </td>
@@ -927,6 +1736,7 @@
               <div class="notice-card-meta"><span>${escapeHtml(notice.case_status || 'Status not recorded')}</span><span>Issued ${escapeHtml(notice.issue_date || 'date not recorded')}</span></div>
               <div class="notice-card-actions">
                 ${download}
+                <button class="table-action" type="button" data-view-journey data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">⚡ Case Journey</button>
                 <button class="table-action" type="button" data-track-notice data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">Track filing</button>
                 <button class="table-action" type="button" data-rerun-case data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">Re-run extraction</button>
                 <button class="table-action" type="button" data-delete-case data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">Delete case</button>
@@ -1099,10 +1909,15 @@
             <td>
               <span class="status-badge ${getStatusBadgeClass(n.case_status)}">${escapeHtml(n.case_status || 'Not recorded')}</span>
             </td>
-            <td>${escapeHtml(n.due_date || '—')}</td>
+            <td>
+              ${escapeHtml(n.due_date || '—')}
+              ${n.reply_badge ? `<div style="margin-top:3px;"><span class="status-badge ${n.reply_badge.class}">${escapeHtml(n.reply_badge.text)}</span></div>` : ''}
+              ${n.appeal_badge ? `<div style="margin-top:3px;"><span class="status-badge ${n.appeal_badge.class}">${escapeHtml(n.appeal_badge.text)}</span></div>` : ''}
+            </td>
             <td>
               <div class="files">
                 ${download}
+                <button class="table-action" type="button" data-view-journey data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">⚡ Journey</button>
                 <button class="table-action" type="button" data-track-notice data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">Track</button>
               </div>
             </td>
@@ -1116,6 +1931,7 @@
               <span class="tag">${escapeHtml(caseGroup.case_type || 'General')}</span>
               <span class="tag" style="font-weight:700;">${notices.length} stage${notices.length > 1 ? 's' : ''}</span>
               <span class="tag">${totalPdfs} PDF${totalPdfs === 1 ? '' : 's'}</span>
+              <button class="table-action" type="button" data-view-journey data-account="${escapeHtml(notices[0]?.account_id || caseGroup.account_id)}" data-notice="${escapeHtml(notices[0]?.notice_id || '')}" data-case-type="${escapeHtml(notices[0]?.case_type || caseGroup.case_type || '')}">⚡ View Journey</button>
               <button class="table-action case-toggle-btn" type="button" aria-label="Toggle details">▼</button>
             </div>
           </div>
@@ -1302,6 +2118,12 @@
       const currentAccount = accountFilter.value;
       accountFilter.innerHTML = '<option value="">All accounts</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)} (${account.notice_count})</option>`).join('');
       accountFilter.value = state.accounts.some(account => account.account_id === currentAccount) ? currentAccount : '';
+      const journeyAccountFilter = document.getElementById('journeyAccountFilter');
+      if (journeyAccountFilter) {
+        const curJourneyAcc = journeyAccountFilter.value;
+        journeyAccountFilter.innerHTML = '<option value="">All accounts</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)}</option>`).join('');
+        journeyAccountFilter.value = state.accounts.some(account => account.account_id === curJourneyAcc) ? curJourneyAcc : '';
+      }
       const selectedPortalAccount = portalAccount.value;
       portalAccount.innerHTML = '<option value="">Choose account</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)}</option>`).join('');
       portalAccount.value = state.accounts.some(account => account.account_id === selectedPortalAccount)
@@ -1386,6 +2208,8 @@
           loadArchive().catch(error => showToast(error.message));
         } else if (navButton.dataset.viewTarget === 'caseIdView') {
           renderCaseIdView();
+        } else if (navButton.dataset.viewTarget === 'journeyView') {
+          loadJourneyData().catch(error => showToast(error.message));
         }
         return;
       }
@@ -1396,6 +2220,8 @@
           loadArchive().catch(error => showToast(error.message));
         } else if (openViewButton.dataset.openView === 'caseIdView') {
           renderCaseIdView();
+        } else if (openViewButton.dataset.openView === 'journeyView') {
+          loadJourneyData().catch(error => showToast(error.message));
         }
         return;
       }
@@ -1558,6 +2384,15 @@
         return;
       }
       const trackButton = event.target.closest('[data-track-notice]');
+      const viewJourneyBtn = event.target.closest('[data-view-journey]');
+      if (viewJourneyBtn) {
+        openCaseJourneyModal(
+          viewJourneyBtn.dataset.account,
+          viewJourneyBtn.dataset.notice,
+          viewJourneyBtn.dataset.caseType
+        );
+        return;
+      }
       if (trackButton) {
         const existing = submissionRecords.find(record => record.account_id === trackButton.dataset.account
           && record.notice_id === trackButton.dataset.notice
@@ -1586,6 +2421,8 @@
       if (document.getElementById(viewId)?.matches('[data-view]')) {
         showView(viewId, false);
         if (viewId === 'archiveView') loadArchive().catch(error => showToast(error.message));
+        else if (viewId === 'caseIdView') renderCaseIdView();
+        else if (viewId === 'journeyView') loadJourneyData().catch(error => showToast(error.message));
       }
     });
 
@@ -1618,8 +2455,9 @@
     });
 
     document.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && !accountModalBackdrop.hidden) {
-        closeAccountModal();
+      if (event.key === 'Escape') {
+        if (caseJourneyModalBackdrop && !caseJourneyModalBackdrop.hidden) closeCaseJourneyModal();
+        if (accountModalBackdrop && !accountModalBackdrop.hidden) closeAccountModal();
       }
     });
 
@@ -1819,6 +2657,215 @@
       });
     }
 
+    // Case Compliance Journey Modal Logic
+    const caseJourneyModalBackdrop = document.getElementById('caseJourneyModalBackdrop');
+    const closeCaseJourneyModalBtn = document.getElementById('closeCaseJourneyModalBtn');
+    const closeCaseJourneyModalFooterBtn = document.getElementById('closeCaseJourneyModalFooterBtn');
+
+    function closeCaseJourneyModal() {
+      if (caseJourneyModalBackdrop) caseJourneyModalBackdrop.hidden = true;
+    }
+
+    if (closeCaseJourneyModalBtn) closeCaseJourneyModalBtn.addEventListener('click', closeCaseJourneyModal);
+    if (closeCaseJourneyModalFooterBtn) closeCaseJourneyModalFooterBtn.addEventListener('click', closeCaseJourneyModal);
+    if (caseJourneyModalBackdrop) {
+      caseJourneyModalBackdrop.addEventListener('click', event => {
+        if (event.target === caseJourneyModalBackdrop) closeCaseJourneyModal();
+      });
+    }
+
+    async function openCaseJourneyModal(account, notice, caseType) {
+      if (!caseJourneyModalBackdrop) return;
+      caseJourneyModalBackdrop.hidden = false;
+      document.getElementById('journeyModalTitle').textContent = '⚡ Loading Compliance Journey...';
+      document.getElementById('journeyStatusBadge').textContent = 'Loading...';
+      document.getElementById('journeyStatusBadge').className = 'status-badge info';
+
+      try {
+        const params = new URLSearchParams({
+          account: account || '',
+          notice: notice || '',
+          case_type: caseType || ''
+        });
+        const res = await fetch(`/api/case-timeline?${params}`, { cache: 'no-store' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Failed to load case journey.');
+
+        const j = data.journey || {};
+        const n = j.notice || {};
+        const r = j.reply || {};
+        const o = j.order || {};
+        const a = j.appeal || {};
+
+        // Top Header
+        document.getElementById('journeyModalTitle').textContent = `⚡ Case Journey: ${n.reference_number || notice}`;
+        document.getElementById('journeyCaseTypeTag').textContent = data.case_type || 'Case';
+        document.getElementById('journeyStatusBadge').textContent = data.case_status || (o.has_order ? 'Order Passed' : (r.has_reply ? 'Replied' : 'Active'));
+        document.getElementById('journeyStatusBadge').className = `status-badge ${getStatusBadgeClass(data.case_status || (o.has_order ? 'Order Passed' : ''))}`;
+
+        // Metadata Strip
+        document.getElementById('journeyCaseIdVal').textContent = data.case_id || '—';
+        document.getElementById('journeyGstinVal').textContent = data.gstin || '—';
+        document.getElementById('journeyLegalNameVal').textContent = data.legal_name || '—';
+        document.getElementById('journeyTaxPeriodsVal').textContent = data.tax_periods || '—';
+
+        // Stepper State
+        const nodeNotice = document.getElementById('stepNodeNotice');
+        const nodeReply = document.getElementById('stepNodeReply');
+        const nodeOrder = document.getElementById('stepNodeOrder');
+        const nodeAppeal = document.getElementById('stepNodeAppeal');
+        const line1 = document.getElementById('stepLine1');
+        const line2 = document.getElementById('stepLine2');
+        const line3 = document.getElementById('stepLine3');
+
+        // Reset
+        [nodeNotice, nodeReply, nodeOrder, nodeAppeal].forEach(node => {
+          if (node) node.className = 'journey-step-node';
+        });
+        [line1, line2, line3].forEach(line => {
+          if (line) line.className = 'journey-step-line';
+        });
+
+        // Step 1: Notice
+        nodeNotice.classList.add('completed');
+        document.getElementById('stepSubNotice').textContent = n.issue_date || 'Issued';
+
+        // Step 2: Reply
+        if (r.has_reply) {
+          nodeReply.classList.add('completed');
+          document.getElementById('stepSubReply').textContent = r.reply_date || 'Filed';
+          if (line1) line1.classList.add('completed');
+        } else if (n.days_remaining !== null && n.days_remaining <= 3) {
+          nodeReply.classList.add('critical');
+          document.getElementById('stepSubReply').textContent = `${n.days_remaining}d Left!`;
+        } else {
+          nodeReply.classList.add('active');
+          document.getElementById('stepSubReply').textContent = n.due_date_to_reply ? `Due ${n.due_date_to_reply}` : 'Pending';
+        }
+
+        // Step 3: Order
+        if (o.has_order) {
+          nodeOrder.classList.add('completed');
+          document.getElementById('stepSubOrder').textContent = o.order_date || 'Passed';
+          if (line2) line2.classList.add('completed');
+        } else {
+          document.getElementById('stepSubOrder').textContent = 'Pending';
+        }
+
+        // Step 4: Appeal
+        if (a.is_appeal_case || (a.status || '').includes('Admitted')) {
+          nodeAppeal.classList.add('completed');
+          document.getElementById('stepSubAppeal').textContent = 'Appeal Filed';
+          if (line3) line3.classList.add('completed');
+        } else if (o.has_order && a.days_remaining !== null) {
+          if (a.days_remaining < 0) {
+            nodeAppeal.classList.add('critical');
+            document.getElementById('stepSubAppeal').textContent = 'Limitation Expired';
+          } else if (a.days_remaining <= 30) {
+            nodeAppeal.classList.add('critical');
+            document.getElementById('stepSubAppeal').textContent = `${a.days_remaining}d Left!`;
+          } else {
+            nodeAppeal.classList.add('active');
+            document.getElementById('stepSubAppeal').textContent = `${a.days_remaining}d Left`;
+          }
+          if (line3) line3.classList.add('completed');
+        } else {
+          document.getElementById('stepSubAppeal').textContent = '90-Day Clock';
+        }
+
+        // Card 1: Notice SCN Details
+        document.getElementById('journeyNoticeRefVal').textContent = n.reference_number || '—';
+        document.getElementById('journeyNoticeTypeVal').textContent = n.type || '—';
+        document.getElementById('journeyNoticeIssueDateVal').textContent = n.issue_date || '—';
+        document.getElementById('journeyNoticeDueDateVal').textContent = n.due_date_to_reply || '—';
+        document.getElementById('journeyNoticePhVal').textContent = n.personal_hearing || 'No';
+        document.getElementById('journeyNoticeSectionVal').textContent = n.section || '—';
+        document.getElementById('journeyNoticeBadge').textContent = n.badge_text || n.status || '—';
+        document.getElementById('journeyNoticeBadge').className = `status-badge ${n.badge_class || 'neutral'}`;
+
+        const noticeAlertBox = document.getElementById('journeyNoticeAlertBox');
+        if (n.badge_text) {
+          noticeAlertBox.hidden = false;
+          noticeAlertBox.className = `journey-alert-box ${n.badge_class || 'info'}`;
+          noticeAlertBox.innerHTML = `<span>⏳</span> <span><b>Reply Deadline:</b> ${escapeHtml(n.due_date_to_reply || 'As Applicable*')} — ${escapeHtml(n.badge_text)}</span>`;
+        } else {
+          noticeAlertBox.hidden = true;
+        }
+        renderDocPills(document.getElementById('journeyNoticeDocsList'), n.documents || []);
+
+        // Card 2: Reply Details
+        document.getElementById('journeyReplyStatusVal').textContent = r.status || (r.has_reply ? 'Filed' : 'Pending');
+        document.getElementById('journeyReplyDateVal').textContent = r.reply_date || '—';
+        document.getElementById('journeyReplyAgainstVal').textContent = r.reply_filed_against || '—';
+        document.getElementById('journeyReplyPhVal').textContent = r.personal_hearing_opted || 'N';
+        document.getElementById('journeyReplyBadge').textContent = r.has_reply ? (r.reply_date ? `Filed on ${r.reply_date}` : 'Submitted') : 'Pending';
+        document.getElementById('journeyReplyBadge').className = `status-badge ${r.badge_class || 'neutral'}`;
+        renderDocPills(document.getElementById('journeyReplyDocsList'), r.documents || []);
+
+        // Card 3: Order Details
+        document.getElementById('journeyOrderNumVal').textContent = o.order_number || '—';
+        document.getElementById('journeyOrderDateVal').textContent = o.order_date || '—';
+        document.getElementById('journeyOrderTypeVal').textContent = o.order_type || '—';
+        document.getElementById('journeyOrderAdjudicationVal').textContent = o.status || (o.has_order ? 'Order Passed' : 'Pending');
+        document.getElementById('journeyOrderBadge').textContent = o.has_order ? (o.order_date ? `Passed on ${o.order_date}` : 'Passed') : 'Pending';
+        document.getElementById('journeyOrderBadge').className = `status-badge ${o.badge_class || 'neutral'}`;
+        renderDocPills(document.getElementById('journeyOrderDocsList'), o.documents || []);
+
+        // Card 4: Appeal Details
+        document.getElementById('journeyAppealOrderDateVal').textContent = a.order_date || '—';
+        document.getElementById('journeyAppealLimitDateVal').textContent = a.limitation_date || '—';
+        document.getElementById('journeyAppealCondDateVal').textContent = a.condonation_date || '—';
+        if (a.pre_deposit) {
+          const pd = a.pre_deposit;
+          const amtStr = pd.total ? `₹${Number(pd.total).toLocaleString('en-IN')}` : '10% Mandatory';
+          document.getElementById('journeyAppealPreDepositVal').textContent = `${pd.percent || '10'}% Statutory Pre-deposit (${amtStr})`;
+        } else {
+          document.getElementById('journeyAppealPreDepositVal').textContent = '10% of disputed tax amount (Section 107(6))';
+        }
+        document.getElementById('journeyAppealBadge').textContent = a.badge_text || a.status || '—';
+        document.getElementById('journeyAppealBadge').className = `status-badge ${a.badge_class || 'neutral'}`;
+
+        const appealAlertBox = document.getElementById('journeyAppealAlertBox');
+        if (a.limitation_date) {
+          appealAlertBox.hidden = false;
+          appealAlertBox.className = `journey-alert-box ${a.badge_class || 'info'}`;
+          appealAlertBox.innerHTML = `<span>⚖️</span> <span><b>Section 107 Limitation:</b> ${escapeHtml(a.limitation_date)} (90 Days) — ${escapeHtml(a.badge_text || '')}</span>`;
+        } else {
+          appealAlertBox.hidden = true;
+        }
+        renderDocPills(document.getElementById('journeyAppealDocsList'), a.documents || []);
+
+        // Dossier Download URL
+        const dossierBtn = document.getElementById('journeyDownloadDossierBtn');
+        if (dossierBtn) {
+          dossierBtn.href = data.dossier_zip_url || '#';
+        }
+
+      } catch (err) {
+        document.getElementById('journeyModalTitle').textContent = '⚡ Error Loading Journey';
+        document.getElementById('journeyStatusBadge').textContent = 'Error';
+        document.getElementById('journeyStatusBadge').className = 'status-badge danger';
+        showToast(err.message || 'Could not load compliance journey.');
+      }
+    }
+
+    function renderDocPills(container, docs) {
+      if (!container) return;
+      if (!docs || !docs.length) {
+        container.innerHTML = '<span style="font-size:11.5px;color:var(--text-muted);">No documents attached for this stage.</span>';
+        return;
+      }
+      container.innerHTML = docs.map(d => `
+        <div class="journey-doc-item">
+          <span class="journey-doc-name" title="${escapeHtml(d.filename)}">📄 ${escapeHtml(d.filename)}</span>
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+            <span style="font-size:11px;color:var(--text-muted);">${escapeHtml(d.file_size || '')}</span>
+            <a class="btn-xs" href="${escapeHtml(d.download_url || '#')}" download style="text-decoration:none;">Download</a>
+          </div>
+        </div>
+      `).join('');
+    }
+
     submissionForm.addEventListener('submit', async event => {
       event.preventDefault();
       const payload = Object.fromEntries(new FormData(submissionForm));
@@ -1969,8 +3016,290 @@
     caseSearchInput.addEventListener('input', renderCaseIdView);
     caseCategoryFilter.addEventListener('change', renderCaseIdView);
 
+    // -------------------------------------------------------------
+    // Statutory Case Journey & Deadlines Logic (3-Card Click Switcher)
+    // -------------------------------------------------------------
+    let journeyIntimationsData = [];
+    let journeyNoticesData = [];
+    let journeyOrdersData = [];
+    let journeySearchTimer;
+    let currentJourneyTab = 'notice';
+
+    const journeyAccountFilter = document.getElementById('journeyAccountFilter');
+    const journeySearchInput = document.getElementById('journeySearchInput');
+    const refreshJourneyBtn = document.getElementById('refreshJourneyBtn');
+    const journeyCardIntimation = document.getElementById('journeyCardIntimation');
+    const journeyCardNotice = document.getElementById('journeyCardNotice');
+    const journeyCardOrder = document.getElementById('journeyCardOrder');
+
+    function setJourneyTab(tab) {
+      currentJourneyTab = tab;
+      const intimationContainer = document.getElementById('journeyIntimationContainer');
+      const noticeContainer = document.getElementById('journeyNoticeContainer');
+      const orderContainer = document.getElementById('journeyOrderContainer');
+      const indIntimation = document.getElementById('indicatorIntimationText');
+      const indNotice = document.getElementById('indicatorNoticeText');
+      const indOrder = document.getElementById('indicatorOrderText');
+
+      if (tab === 'intimation') {
+        if (journeyCardIntimation) journeyCardIntimation.classList.add('active');
+        if (journeyCardNotice) journeyCardNotice.classList.remove('active');
+        if (journeyCardOrder) journeyCardOrder.classList.remove('active');
+        if (intimationContainer) intimationContainer.hidden = false;
+        if (noticeContainer) noticeContainer.hidden = true;
+        if (orderContainer) orderContainer.hidden = true;
+        if (indIntimation) indIntimation.textContent = '● Currently Viewing Intimations & Pre-SCN';
+        if (indNotice) indNotice.textContent = 'Click to View Notice Deadlines →';
+        if (indOrder) indOrder.textContent = 'Click to View Order Appeal Deadlines →';
+      } else if (tab === 'order') {
+        if (journeyCardIntimation) journeyCardIntimation.classList.remove('active');
+        if (journeyCardNotice) journeyCardNotice.classList.remove('active');
+        if (journeyCardOrder) journeyCardOrder.classList.add('active');
+        if (intimationContainer) intimationContainer.hidden = true;
+        if (noticeContainer) noticeContainer.hidden = true;
+        if (orderContainer) orderContainer.hidden = false;
+        if (indIntimation) indIntimation.textContent = 'Click to View Intimations & Pre-SCN →';
+        if (indNotice) indNotice.textContent = 'Click to View Notice Deadlines →';
+        if (indOrder) indOrder.textContent = '● Currently Viewing Orders & Appeals';
+      } else {
+        if (journeyCardIntimation) journeyCardIntimation.classList.remove('active');
+        if (journeyCardNotice) journeyCardNotice.classList.add('active');
+        if (journeyCardOrder) journeyCardOrder.classList.remove('active');
+        if (intimationContainer) intimationContainer.hidden = true;
+        if (noticeContainer) noticeContainer.hidden = false;
+        if (orderContainer) orderContainer.hidden = true;
+        if (indIntimation) indIntimation.textContent = 'Click to View Intimations & Pre-SCN →';
+        if (indNotice) indNotice.textContent = '● Currently Viewing Notice Deadlines';
+        if (indOrder) indOrder.textContent = 'Click to View Order Appeal Deadlines →';
+      }
+    }
+
+    if (journeyCardIntimation) {
+      journeyCardIntimation.addEventListener('click', () => setJourneyTab('intimation'));
+    }
+    if (journeyCardNotice) {
+      journeyCardNotice.addEventListener('click', () => setJourneyTab('notice'));
+    }
+    if (journeyCardOrder) {
+      journeyCardOrder.addEventListener('click', () => setJourneyTab('order'));
+    }
+
+    async function loadJourneyData() {
+      const account = journeyAccountFilter ? journeyAccountFilter.value : '';
+      const query = journeySearchInput ? journeySearchInput.value.trim() : '';
+
+      const intimationRows = document.getElementById('journeyIntimationRows');
+      const noticeRows = document.getElementById('journeyNoticeRows');
+      const orderRows = document.getElementById('journeyOrderRows');
+      if (intimationRows && !journeyIntimationsData.length) {
+        intimationRows.innerHTML = '<tr><td colspan="7" class="empty">Loading intimation compliance records...</td></tr>';
+      }
+      if (noticeRows && !journeyNoticesData.length) {
+        noticeRows.innerHTML = '<tr><td colspan="8" class="empty">Loading notice compliance records...</td></tr>';
+      }
+      if (orderRows && !journeyOrdersData.length) {
+        orderRows.innerHTML = '<tr><td colspan="7" class="empty">Loading order appeal records...</td></tr>';
+      }
+
+      try {
+        const response = await fetch(`/api/journey?account=${encodeURIComponent(account)}&q=${encodeURIComponent(query)}`);
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || 'Failed to load journey data');
+
+        journeyIntimationsData = data.intimations || [];
+        journeyNoticesData = data.notices || [];
+        journeyOrdersData = data.orders || [];
+        const summary = data.summary || {};
+
+        // Update Card 0: Intimations stats
+        const cardIntimationPill = document.getElementById('cardIntimationPill');
+        const cardIntimationTotal = document.getElementById('cardIntimationTotal');
+        const cardIntimationSettled = document.getElementById('cardIntimationSettled');
+        const cardIntimationPending = document.getElementById('cardIntimationPending');
+        const intimationBadge = document.getElementById('journeyIntimationCountBadge');
+
+        const totalIntimations = summary.total_intimations ?? journeyIntimationsData.length;
+        const settledIntimations = summary.settled_intimations ?? 0;
+        const pendingIntimations = summary.pending_intimations ?? 0;
+
+        if (cardIntimationPill) cardIntimationPill.textContent = `${totalIntimations} Intimations`;
+        if (cardIntimationTotal) cardIntimationTotal.textContent = totalIntimations;
+        if (cardIntimationSettled) cardIntimationSettled.textContent = settledIntimations;
+        if (cardIntimationPending) cardIntimationPending.textContent = pendingIntimations;
+        if (intimationBadge) intimationBadge.textContent = `${totalIntimations} Intimations`;
+
+        // Update Card 1: Notice stats
+        const cardNoticePill = document.getElementById('cardNoticePill');
+        const cardNoticeTotal = document.getElementById('cardNoticeTotal');
+        const cardNoticeReplied = document.getElementById('cardNoticeReplied');
+        const cardNoticePending = document.getElementById('cardNoticePending');
+        const noticeBadge = document.getElementById('journeyNoticeCountBadge');
+
+        const totalNotices = summary.total_notices ?? journeyNoticesData.length;
+        const repliedNotices = summary.replied_notices ?? 0;
+        const pendingNotices = summary.pending_notices ?? 0;
+
+        if (cardNoticePill) cardNoticePill.textContent = `${totalNotices} Notices`;
+        if (cardNoticeTotal) cardNoticeTotal.textContent = totalNotices;
+        if (cardNoticeReplied) cardNoticeReplied.textContent = repliedNotices;
+        if (cardNoticePending) cardNoticePending.textContent = pendingNotices;
+        if (noticeBadge) noticeBadge.textContent = `${totalNotices} Notices`;
+
+        // Update Card 2: Order stats
+        const cardOrderPill = document.getElementById('cardOrderPill');
+        const cardOrderTotal = document.getElementById('cardOrderTotal');
+        const cardOrderActiveAppeals = document.getElementById('cardOrderActiveAppeals');
+        const orderBadge = document.getElementById('journeyOrderCountBadge');
+
+        const totalOrders = summary.total_orders ?? journeyOrdersData.length;
+        const activeAppeals = summary.active_appeals ?? 0;
+
+        if (cardOrderPill) cardOrderPill.textContent = `${totalOrders} Orders`;
+        if (cardOrderTotal) cardOrderTotal.textContent = totalOrders;
+        if (cardOrderActiveAppeals) cardOrderActiveAppeals.textContent = activeAppeals;
+        if (orderBadge) orderBadge.textContent = `${totalOrders} Orders`;
+
+        // Ensure current active container is respected
+        setJourneyTab(currentJourneyTab);
+
+        function cleanDateStr(d) {
+          return String(d || '').split('|')[0].trim();
+        }
+
+        // Render Table 0: Pre-Notice Intimations
+        if (intimationRows) {
+          if (!journeyIntimationsData.length) {
+            intimationRows.innerHTML = '<tr><td colspan="7" class="empty">No intimation records match the selected filter.</td></tr>';
+          } else {
+            intimationRows.innerHTML = journeyIntimationsData.map(item => `
+              <tr>
+                <td>
+                  <a class="journey-case-link" href="#caseIdView" onclick="filterCaseById('${escapeHtml(item.case_id)}', '${escapeHtml(item.account_id)}')" title="View Case Timeline">
+                    <strong>${escapeHtml(item.case_id || item.intimation_id)}</strong>
+                  </a>
+                </td>
+                <td><strong style="font-family:monospace;font-size:12px;">${escapeHtml(item.intimation_id)}</strong></td>
+                <td>
+                  <div style="font-weight:600;color:var(--text);">${escapeHtml(item.intimation_type || 'Intimation')}</div>
+                  <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(item.account_id)} &bull; ${escapeHtml(item.case_type)}</div>
+                </td>
+                <td>${escapeHtml(cleanDateStr(item.issue_date) || '-')}</td>
+                <td><strong>${escapeHtml(cleanDateStr(item.due_date) || '-')}</strong></td>
+                <td><span class="badge ${escapeHtml(item.badge_class || 'info')}">${escapeHtml(cleanDateStr(item.badge_text) || item.status || 'Active')}</span></td>
+                <td>
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    ${item.pdf_url ? `<a href="${escapeHtml(item.pdf_url)}" target="_blank" class="download-link" title="Download Intimation PDF">PDF</a>` : ''}
+                    <button type="button" class="journey-action-btn" onclick="openCaseJourneyModal('${escapeHtml(item.account_id)}', '${escapeHtml(item.intimation_id)}', '${escapeHtml(item.case_type)}')" title="View Full Statutory Case Journey">
+                      Journey
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            `).join('');
+          }
+        }
+
+        // Render Table 1: Pre-Order Notices
+        if (noticeRows) {
+          if (!journeyNoticesData.length) {
+            noticeRows.innerHTML = '<tr><td colspan="8" class="empty">No notice records match the selected filter.</td></tr>';
+          } else {
+            noticeRows.innerHTML = journeyNoticesData.map(item => `
+              <tr>
+                <td>
+                  <a class="journey-case-link" href="#caseIdView" onclick="filterCaseById('${escapeHtml(item.case_id)}', '${escapeHtml(item.account_id)}')" title="View Case Timeline">
+                    <strong>${escapeHtml(item.case_id || item.notice_id)}</strong>
+                  </a>
+                </td>
+                <td><strong style="font-family:monospace;font-size:12px;">${escapeHtml(item.notice_id)}</strong></td>
+                <td>
+                  <div style="font-weight:600;color:var(--text);">${escapeHtml(item.notice_type || 'Notice')}</div>
+                  <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(item.account_id)} &bull; ${escapeHtml(item.case_type)}</div>
+                </td>
+                <td>${escapeHtml(cleanDateStr(item.issue_date) || '-')}</td>
+                <td><strong>${escapeHtml(cleanDateStr(item.due_date) || '-')}</strong></td>
+                <td>${item.reply_date && item.reply_date !== '-' ? `<span style="font-weight:700;color:var(--green);">${escapeHtml(cleanDateStr(item.reply_date))}</span>` : '<span style="color:var(--text-muted);">&mdash;</span>'}</td>
+                <td><span class="badge ${escapeHtml(item.badge_class || 'info')}">${escapeHtml(cleanDateStr(item.badge_text) || item.status || 'Active')}</span></td>
+                <td>
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    ${item.pdf_url ? `<a href="${escapeHtml(item.pdf_url)}" target="_blank" class="download-link" title="Download Notice PDF">PDF</a>` : ''}
+                    <button type="button" class="journey-action-btn" onclick="openCaseJourneyModal('${escapeHtml(item.account_id)}', '${escapeHtml(item.notice_id)}', '${escapeHtml(item.case_type)}')" title="View Full Statutory Case Journey">
+                      Journey
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            `).join('');
+          }
+        }
+
+        // Render Table 2: Post-Order Appeals (+90 Days)
+        if (orderRows) {
+          if (!journeyOrdersData.length) {
+            orderRows.innerHTML = '<tr><td colspan="7" class="empty">No order records match the selected filter.</td></tr>';
+          } else {
+            orderRows.innerHTML = journeyOrdersData.map(item => `
+              <tr>
+                <td>
+                  <a class="journey-case-link" href="#caseIdView" onclick="filterCaseById('${escapeHtml(item.case_id)}', '${escapeHtml(item.account_id)}')" title="View Case Timeline">
+                    <strong>${escapeHtml(item.case_id || item.order_id)}</strong>
+                  </a>
+                </td>
+                <td><strong style="font-family:monospace;font-size:12px;">${escapeHtml(item.order_id)}</strong></td>
+                <td>
+                  <div style="font-weight:600;color:var(--text);">${escapeHtml(item.order_type || 'Order')}</div>
+                  <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(item.account_id)} &bull; ${escapeHtml(item.case_type)}</div>
+                </td>
+                <td>${escapeHtml(cleanDateStr(item.order_date) || '-')}</td>
+                <td><strong style="color:var(--primary);">${escapeHtml(cleanDateStr(item.appeal_due_date) || '-')}</strong></td>
+                <td><span class="badge ${escapeHtml(item.badge_class || 'info')}">${escapeHtml(item.badge_text || item.status || 'Active')}</span></td>
+                <td>
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    ${item.pdf_url ? `<a href="${escapeHtml(item.pdf_url)}" target="_blank" class="download-link" title="Download Order PDF">PDF</a>` : ''}
+                    <button type="button" class="journey-action-btn" onclick="openCaseJourneyModal('${escapeHtml(item.account_id)}', '${escapeHtml(item.order_id)}', '${escapeHtml(item.case_type)}')" title="View Full Statutory Case Journey">
+                      Journey
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            `).join('');
+          }
+        }
+      } catch (err) {
+        if (intimationRows) intimationRows.innerHTML = `<tr><td colspan="7" class="empty" style="color:var(--red);">Error loading intimations: ${escapeHtml(err.message)}</td></tr>`;
+        if (noticeRows) noticeRows.innerHTML = `<tr><td colspan="8" class="empty" style="color:var(--red);">Error loading notices: ${escapeHtml(err.message)}</td></tr>`;
+        if (orderRows) orderRows.innerHTML = `<tr><td colspan="7" class="empty" style="color:var(--red);">Error loading orders: ${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    function filterCaseById(caseId, accountId = '') {
+      if (accountId) currentCaseAccountId = accountId;
+      showView('caseIdView');
+      const searchInput = document.getElementById('caseSearchInput');
+      if (searchInput) {
+        searchInput.value = caseId;
+      }
+      renderCaseIdView();
+    }
+
+    if (journeyAccountFilter) {
+      journeyAccountFilter.addEventListener('change', () => loadJourneyData().catch(error => showToast(error.message)));
+    }
+    if (journeySearchInput) {
+      journeySearchInput.addEventListener('input', () => {
+        clearTimeout(journeySearchTimer);
+        journeySearchTimer = setTimeout(() => loadJourneyData().catch(error => showToast(error.message)), 180);
+      });
+    }
+    if (refreshJourneyBtn) {
+      refreshJourneyBtn.addEventListener('click', () => loadJourneyData().catch(error => showToast(error.message)));
+    }
+
     const initialView = location.hash.slice(1);
-    if (document.getElementById(initialView)?.matches('[data-view]')) showView(initialView, false);
+    if (document.getElementById(initialView)?.matches('[data-view]')) {
+      showView(initialView, false);
+      if (initialView === 'journeyView') loadJourneyData().catch(error => showToast(error.message));
+    }
     loadState().catch(error => showToast(error.message));
   </script>
 </body>

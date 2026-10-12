@@ -866,6 +866,33 @@ def parse_issue_date_asc(val: str) -> tuple[int, Any]:
     return (1, date.min)
 
 
+def parse_date_str(val: str) -> date | None:
+    text = (val or "").strip()
+    if not text:
+        return None
+    if "|" in text:
+        text = text.split("|")[0].strip()
+    for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y", "%d/%m/%y", "%d-%m-%y"):
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            pass
+    return None
+
+
+def clean_single_date(val: str) -> str:
+    text = (val or "").strip()
+    if not text:
+        return ""
+    if "|" in text:
+        parts = [p.strip() for p in text.split("|") if p.strip()]
+        for p in parts:
+            if parse_date_str(p):
+                return p
+        return parts[0] if parts else ""
+    return text
+
+
 def build_grouped_cases(notices: list[dict[str, Any]]) -> list[dict[str, Any]]:
     groups: dict[tuple[str, str], dict[str, Any]] = {}
     for n in notices:
@@ -1020,6 +1047,8 @@ def read_dashboard_state(
             (entry["notice_id"].strip(), normalize_case_type(entry.get("case_type", "").strip()))
             for entry in manual_review_entries if entry.get("notice_id", "").strip()
         }
+        today = datetime.now().date()
+        dates_cache: dict[str, dict[str, dict[str, str]]] = {}
         for notice in notices:
             case_key = (
                 notice["account_id"],
@@ -1034,6 +1063,66 @@ def read_dashboard_state(
                     normalize_case_type(notice["case_type"]),
                 ) in manual_review_identities
             )
+            acc = notice["account_id"]
+            if acc not in dates_cache:
+                d_map: dict[str, dict[str, str]] = {}
+                d_file = DOWNLOADS_DIR / acc / f"gst_notices_orders_dates_{acc}.csv"
+                if d_file.is_file():
+                    try:
+                        with d_file.open("r", newline="", encoding="utf-8-sig") as df:
+                            for r in csv.DictReader(df):
+                                nid = (r.get("Notice_Demand_Order_Id") or "").strip()
+                                if nid:
+                                    d_map[nid] = r
+                    except Exception:
+                        pass
+                dates_cache[acc] = d_map
+
+            d_row = dates_cache[acc].get(notice["notice_id"], {})
+            reply_due = clean_single_date(
+                d_row.get("NOTICES_Due_Date_to_Reply_PH")
+                or d_row.get("NOTICES_Due_Date_to_Reply")
+                or d_row.get("NOTICES_Due_Date_To_Respond")
+                or notice.get("due_date")
+                or ""
+            )
+            if reply_due and reply_due != "As Applicable*":
+                dt_due = parse_date_str(reply_due)
+                if dt_due:
+                    diff_r = (dt_due - today).days
+                    notice["reply_due_date"] = reply_due
+                    notice["reply_days_left"] = diff_r
+                    if diff_r < 0:
+                        notice["reply_badge"] = {"text": f"Overdue ({abs(diff_r)}d)", "class": "danger"}
+                    elif diff_r <= 3:
+                        notice["reply_badge"] = {"text": f"Urgent: {diff_r}d left", "class": "danger"}
+                    elif diff_r <= 7:
+                        notice["reply_badge"] = {"text": f"Due in {diff_r}d", "class": "warning"}
+                    else:
+                        notice["reply_badge"] = {"text": f"{diff_r}d left", "class": "info"}
+
+            order_date = clean_single_date(
+                d_row.get("ORDERS_Order_Date")
+                or d_row.get("ORDERS_Date_of_Order")
+                or ""
+            )
+            if not order_date and ("order" in (notice.get("case_status") or "").lower() or "DRC-07" in (notice.get("description") or "").upper()):
+                order_date = clean_single_date(notice.get("issue_date") or "")
+            if order_date:
+                dt_ord = parse_date_str(order_date)
+                if dt_ord:
+                    limit_dt = dt_ord + timedelta(days=90)
+                    diff_a = (limit_dt - today).days
+                    notice["appeal_limitation_date"] = limit_dt.strftime("%d/%m/%Y")
+                    notice["appeal_days_left"] = diff_a
+                    if diff_a < 0:
+                        notice["appeal_badge"] = {"text": f"Appeal limit expired ({abs(diff_a)}d ago)", "class": "danger"}
+                    elif diff_a <= 30:
+                        notice["appeal_badge"] = {"text": f"Appeal: {diff_a}d left!", "class": "danger"}
+                    elif diff_a <= 60:
+                        notice["appeal_badge"] = {"text": f"Appeal: {diff_a}d left", "class": "warning"}
+                    else:
+                        notice["appeal_badge"] = {"text": f"Appeal: {diff_a}d left", "class": "info"}
         cases = build_grouped_cases(notices)
         last_run_row = connection.execute(
             "SELECT * FROM runs ORDER BY run_id DESC LIMIT 1"
@@ -1055,6 +1144,14 @@ def read_dashboard_state(
                )""",
             ((datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds"),),
         ).fetchone()[0]
+        urgent_replies_count = sum(
+            1 for n in notices
+            if n.get("reply_days_left") is not None and 0 <= n["reply_days_left"] <= 7
+        )
+        active_appeals_count = sum(
+            1 for n in notices
+            if n.get("appeal_days_left") is not None and 0 <= n["appeal_days_left"] <= 90
+        )
         last_run = dict(last_run_row) if last_run_row else None
         return {
             "accounts": accounts,
@@ -1070,6 +1167,8 @@ def read_dashboard_state(
                 "pdfs": pdfs["documents"],
                 "cases": len(cases),
                 "new_ids_last_24h": new_ids_last_24h,
+                "urgent_replies_count": urgent_replies_count,
+                "active_appeals_count": active_appeals_count,
             },
             "mode": "local_exports_only",
         }
@@ -1598,6 +1697,278 @@ def generate_dossier_summary_text(
     return "\n".join(lines)
 
 
+def build_statutory_case_journey(
+    account_id: str,
+    notice_id: str,
+    resolved_case_type: str,
+    case_folder: Path | None,
+    banner_info: dict[str, str],
+    notice_row: sqlite3.Row | dict[str, Any] | None,
+    docs_payload: list[dict[str, Any]],
+    tab_data_tables: list[dict[str, Any]],
+    downloads_dir: Path,
+    database_path: Path,
+    order_date_fallback: str = "",
+    pre_deposit_info: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    # 1. Tab data tables extraction
+    notices_rows = next((t["rows"] for t in tab_data_tables if t.get("table_name") == "NOTICES"), [])
+    replies_rows = next((t["rows"] for t in tab_data_tables if t.get("table_name") == "REPLIES"), [])
+    orders_rows = next((t["rows"] for t in tab_data_tables if t.get("table_name") == "ORDERS"), [])
+    apps_rows = next((t["rows"] for t in tab_data_tables if t.get("table_name") == "APPLICATIONS"), [])
+
+    # 2. Check dates CSV summary if exists
+    dates_row: dict[str, str] = {}
+    dates_csv = downloads_dir / account_id / f"gst_notices_orders_dates_{account_id}.csv"
+    if dates_csv.is_file():
+        try:
+            with dates_csv.open("r", newline="", encoding="utf-8-sig") as df:
+                for row in csv.DictReader(df):
+                    if (row.get("Notice_Demand_Order_Id") or "").strip() == notice_id:
+                        dates_row = row
+                        break
+        except Exception:
+            pass
+
+    # 3. Stage 1: Notice / SCN Stage
+    primary_notice = notices_rows[0] if notices_rows else {}
+    ref_no = (
+        primary_notice.get("Reference Number")
+        or banner_info.get("Notice_Demand_Order_Id")
+        or notice_id
+    )
+    notice_type = (
+        primary_notice.get("Type")
+        or banner_info.get("Type")
+        or resolved_case_type
+        or "Notice / SCN"
+    )
+    issue_date = (
+        primary_notice.get("Issue Date")
+        or dates_row.get("NOTICES_Issue_Date")
+        or banner_info.get("Date_of_Issuance")
+        or (notice_row["issue_date"] if notice_row else "")
+    )
+    due_date = (
+        primary_notice.get("Due Date to Reply/PH")
+        or primary_notice.get("Due Date to Reply / PH")
+        or dates_row.get("NOTICES_Due_Date_to_Reply_PH")
+        or dates_row.get("NOTICES_Due_Date_to_Reply")
+        or dates_row.get("NOTICES_Due_Date_To_Respond")
+        or banner_info.get("Due_Date")
+        or (notice_row["due_date"] if notice_row else "")
+    )
+    if (not due_date or due_date == "As Applicable*") and issue_date:
+        d_iss = parse_date_str(issue_date)
+        if d_iss:
+            due_date = (d_iss + timedelta(days=30)).strftime("%d/%m/%Y")
+
+    personal_hearing = primary_notice.get("Personal Hearing") or "No"
+    section = primary_notice.get("Section") or "Section 73"
+
+    notice_raw_attach = primary_notice.get("Attachments") or ""
+    notice_docs = [
+        d for d in docs_payload
+        if (d["filename"] in notice_raw_attach)
+        or any(k in d["filename"].upper() for k in ("SCN", "DRC01", "DRC_01", "ASMT10", "NOTICE", "ADT01"))
+    ]
+
+    # 4. Stage 2: Taxpayer Reply Stage
+    primary_reply = replies_rows[0] if replies_rows else {}
+    sub_row = None
+    try:
+        with connect_database(database_path) as conn:
+            sub_row = conn.execute(
+                "SELECT * FROM submissions WHERE account_id = ? AND notice_id = ? LIMIT 1",
+                (account_id, notice_id),
+            ).fetchone()
+    except Exception:
+        pass
+
+    has_reply = bool(primary_reply or (sub_row and sub_row["status"] in ("Submitted", "Acknowledged")))
+    reply_date = (
+        primary_reply.get("Reply Date")
+        or dates_row.get("REPLIES_Reply_Date")
+        or (sub_row["filed_at"] if sub_row else "")
+    )
+    reply_ref_no = (
+        primary_reply.get("Reply Reference Number")
+        or (sub_row["arn"] if sub_row else "")
+    )
+    reply_against = (
+        primary_reply.get("Reply filed Against")
+        or primary_reply.get("Reply against Notice Reference Number")
+        or ref_no
+    )
+    ph_opted = primary_reply.get("Option for Personal Hearing") or "N"
+    reply_raw_attach = primary_reply.get("Attachments") or ""
+    reply_docs = [
+        d for d in docs_payload
+        if (d["filename"] in reply_raw_attach)
+        or any(k in d["filename"].upper() for k in ("REPLY", "DRC03", "DRC_03", "AMYDT_REPLY"))
+    ]
+
+    # Notice Countdown Status
+    today = datetime.now().date()
+    notice_days_left = None
+    if has_reply:
+        notice_status = "Replied"
+        notice_badge_class = "success"
+        notice_badge_text = f"Replied on {reply_date}" if reply_date else "Reply Filed on Portal"
+    elif due_date:
+        d_due = parse_date_str(due_date)
+        if d_due:
+            diff = (d_due - today).days
+            notice_days_left = diff
+            if diff < 0:
+                notice_status = "Overdue"
+                notice_badge_class = "danger"
+                notice_badge_text = f"Overdue by {abs(diff)} days"
+            elif diff <= 3:
+                notice_status = "Critical"
+                notice_badge_class = "danger"
+                notice_badge_text = f"Urgent: {diff} day(s) left!"
+            elif diff <= 7:
+                notice_status = "Due Soon"
+                notice_badge_class = "warning"
+                notice_badge_text = f"Due in {diff} days"
+            else:
+                notice_status = "Active"
+                notice_badge_class = "info"
+                notice_badge_text = f"{diff} days left"
+        else:
+            notice_status = "Pending"
+            notice_badge_class = "neutral"
+            notice_badge_text = "Pending"
+    else:
+        notice_status = "Issued"
+        notice_badge_class = "info"
+        notice_badge_text = "Notice Issued"
+
+    # 5. Stage 3: Assessment Order Stage
+    primary_order = orders_rows[0] if orders_rows else {}
+    order_number = (
+        primary_order.get("Order Number")
+        or (notice_id if "DRC-07" in banner_info.get("Status", "") or "ORDER" in resolved_case_type.upper() else "")
+    )
+    order_date = (
+        primary_order.get("Order Date")
+        or dates_row.get("ORDERS_Order_Date")
+        or dates_row.get("ORDERS_Date_of_Order")
+        or order_date_fallback
+    )
+    order_type = (
+        primary_order.get("Type")
+        or ("ASSESSMENT ORDER AND GST DRC-07" if "DRC-07" in banner_info.get("Status", "") else (banner_info.get("Status") or "Order Passed"))
+    )
+    has_order = bool(order_date or order_number or "ORDER" in resolved_case_type.upper() or "order" in (banner_info.get("Status") or "").lower())
+    order_raw_attach = primary_order.get("Attachments") or ""
+    order_docs = [
+        d for d in docs_payload
+        if (d["filename"] in order_raw_attach)
+        or any(k in d["filename"].upper() for k in ("ORDER", "DRC07", "DRC_07", "FINAL_SIGN", "DRPRC", "REJECT"))
+    ]
+
+    # 6. Stage 4: Appeal Statutory Limitation (Order Date + 90 Days)
+    is_appeal = "APPEAL" in resolved_case_type.upper() or bool(apps_rows) or bool(pre_deposit_info)
+    d_ord = parse_date_str(order_date) if order_date else None
+    appeal_docs = [
+        d for d in docs_payload
+        if any(k in d["filename"].upper() or k in d["document_type"].upper() for k in ("APL-01", "APL_01", "APL-02", "APL_02", "ADMIT", "MEMORANDUM"))
+    ]
+
+    if d_ord:
+        limit_dt = d_ord + timedelta(days=90)
+        cond_dt = d_ord + timedelta(days=120)
+        diff_app = (limit_dt - today).days
+        limitation_str = limit_dt.strftime("%d/%m/%Y")
+        condonation_str = cond_dt.strftime("%d/%m/%Y")
+        if is_appeal:
+            appeal_status = "Appeal Filed / Admitted"
+            appeal_badge_class = "success"
+            appeal_badge_text = "Appeal Filed on Portal"
+        elif diff_app < -30:
+            appeal_status = "Barred by Limitation"
+            appeal_badge_class = "danger"
+            appeal_badge_text = f"Barred by limitation ({abs(diff_app)} days past)"
+        elif diff_app < 0:
+            appeal_status = "Condonation Window"
+            appeal_badge_class = "warning"
+            appeal_badge_text = f"Limitation expired ({abs(diff_app)}d ago); within 30-day condonation window"
+        elif diff_app <= 30:
+            appeal_status = "Critical (< 30 Days)"
+            appeal_badge_class = "danger"
+            appeal_badge_text = f"Urgent: {diff_app} days left to file appeal!"
+        elif diff_app <= 60:
+            appeal_status = "Drafting Window"
+            appeal_badge_class = "warning"
+            appeal_badge_text = f"{diff_app} days left for appeal"
+        else:
+            appeal_status = "Fresh Order"
+            appeal_badge_class = "info"
+            appeal_badge_text = f"{diff_app} days left (Fresh Order)"
+    else:
+        diff_app = None
+        limitation_str = ""
+        condonation_str = ""
+        appeal_status = "Awaiting Final Order"
+        appeal_badge_class = "neutral"
+        appeal_badge_text = "Pending Final Order"
+
+    return {
+        "case_id": banner_info.get("Case_ID", "") or (notice_row["case_id"] if notice_row and "case_id" in notice_row.keys() else ""),
+        "gstin": banner_info.get("Additional_Banner_GSTIN_UIN") or banner_info.get("GSTIN") or "",
+        "legal_name": banner_info.get("Additional_Banner_Legal_Name_Trade_Name", ""),
+        "tax_periods": banner_info.get("Tax_Periods") or banner_info.get("Additional_Banner_Tax_Periods_s", ""),
+        "case_status": banner_info.get("Status") or (notice_row["case_status"] if notice_row else ""),
+        "notice": {
+            "reference_number": ref_no,
+            "type": notice_type,
+            "issue_date": issue_date,
+            "due_date_to_reply": due_date,
+            "personal_hearing": personal_hearing,
+            "section": section,
+            "days_remaining": notice_days_left,
+            "status": notice_status,
+            "badge_class": notice_badge_class,
+            "badge_text": notice_badge_text,
+            "documents": notice_docs,
+        },
+        "reply": {
+            "has_reply": has_reply,
+            "reply_date": reply_date,
+            "reply_reference_number": reply_ref_no,
+            "reply_filed_against": reply_against,
+            "personal_hearing_opted": ph_opted,
+            "status": "Replied on Portal" if has_reply else "Pending Reply",
+            "badge_class": "success" if has_reply else "warning",
+            "documents": reply_docs,
+        },
+        "order": {
+            "has_order": has_order,
+            "order_number": order_number,
+            "order_type": order_type,
+            "order_date": order_date,
+            "status": "Order Passed" if has_order else "Pending Adjudication",
+            "badge_class": "danger" if any(k in order_type.upper() for k in ("DEMAND", "DRC-07", "DRC07")) else ("success" if "DROP" in order_type.upper() else "info"),
+            "documents": order_docs,
+        },
+        "appeal": {
+            "statutory_section": "Section 107(1) CGST Act, 2017 (Appeals to Appellate Authority - 90 Days)",
+            "order_date": order_date,
+            "limitation_date": limitation_str,
+            "condonation_date": condonation_str,
+            "days_remaining": diff_app,
+            "status": appeal_status,
+            "badge_class": appeal_badge_class,
+            "badge_text": appeal_badge_text,
+            "is_appeal_case": is_appeal,
+            "pre_deposit": pre_deposit_info or {"rule": "Mandatory 10% pre-deposit under Section 107(6)"},
+            "documents": appeal_docs,
+        },
+    }
+
+
 def get_case_timeline_data(
     account_id: str,
     notice_id: str,
@@ -1850,6 +2221,21 @@ def get_case_timeline_data(
             except Exception:
                 pass
 
+    journey = build_statutory_case_journey(
+        account_id=account_id,
+        notice_id=notice_id,
+        resolved_case_type=resolved_case_type,
+        case_folder=case_folder,
+        banner_info=banner_info,
+        notice_row=notice_row,
+        docs_payload=docs_payload,
+        tab_data_tables=tab_data_tables,
+        downloads_dir=downloads_dir,
+        database_path=database_path,
+        order_date_fallback=order_date,
+        pre_deposit_info=pre_deposit_info,
+    )
+
     return {
         "account_id": account_id,
         "notice_id": notice_id,
@@ -1868,6 +2254,7 @@ def get_case_timeline_data(
         "timeline": timeline_stages,
         "tab_tables": tab_data_tables,
         "deadline_info": deadline_info,
+        "journey": journey,
         "dossier_zip_url": f"/api/download-case-dossier?account={account_id}&notice={notice_id}&case_type={resolved_case_type}",
         "all_pdfs_zip_url": f"/api/download-pdf-folder?account={account_id}&notice={notice_id}&case_type={resolved_case_type}",
     }
@@ -1941,6 +2328,726 @@ def api_case_timeline(
     case_type: str = "",
 ) -> dict[str, Any]:
     return get_case_timeline_data(account.strip(), notice.strip(), case_type.strip())
+
+
+def get_compliance_journey_data(
+    account: str = "",
+    q: str = "",
+    downloads_dir: Path | None = None,
+    database_path: Path | None = None,
+) -> dict[str, Any]:
+    downloads_dir = downloads_dir or DOWNLOADS_DIR
+    database_path = database_path or DATABASE_PATH
+    today = date.today()
+
+    case_map: dict[tuple[str, str], dict[str, str]] = {}
+    db_rows: list[tuple[str, ...]] = []
+    if database_path.is_file():
+        try:
+            with sqlite3.connect(database_path) as conn:
+                for row in conn.execute(
+                    "SELECT account_id, notice_id, case_type, case_id, issue_date, due_date, case_status, description FROM notices"
+                ):
+                    acc, nid, ctype, cid, isd, dud, cstatus, desc = row
+                    case_map[(acc, nid)] = {
+                        "case_id": cid or nid,
+                        "case_type": ctype,
+                        "issue_date": isd,
+                        "due_date": dud,
+                        "case_status": cstatus,
+                        "description": desc,
+                    }
+                    db_rows.append(row)
+        except Exception:
+            pass
+
+    journey_intimations: list[dict[str, Any]] = []
+    journey_notices: list[dict[str, Any]] = []
+    journey_orders: list[dict[str, Any]] = []
+    seen_intimations: set[tuple[str, str]] = set()
+    seen_notices: set[tuple[str, str]] = set()
+    seen_orders: set[tuple[str, str]] = set()
+
+    account_filter = account.strip().lower()
+    search_q = q.strip().lower()
+
+    dates_cache: dict[str, dict[str, dict[str, str]]] = {}
+
+    def get_dates_row(acc: str, nid: str) -> dict[str, str]:
+        if acc not in dates_cache:
+            d_map: dict[str, dict[str, str]] = {}
+            f = downloads_dir / acc / f"gst_notices_orders_dates_{acc}.csv"
+            if f.is_file():
+                try:
+                    with f.open("r", encoding="utf-8-sig") as fp:
+                        for r in csv.DictReader(fp):
+                            item_id = (r.get("Notice_Demand_Order_Id") or "").strip()
+                            if item_id:
+                                d_map[item_id] = r
+                except Exception:
+                    pass
+            dates_cache[acc] = d_map
+        return dates_cache[acc].get(nid, {})
+
+    def find_pdf_url(acc_dir: Path, folder_nid: str, folder_ctype: str, subfolder: str) -> tuple[str, str]:
+        case_folder = acc_dir / folder_ctype / f"{folder_nid}__{folder_ctype}"
+        if not case_folder.is_dir():
+            for cand in acc_dir.rglob(f"{folder_nid}*"):
+                if cand.is_dir() and "tab_data" not in cand.name:
+                    case_folder = cand
+                    break
+        if case_folder.is_dir():
+            target = case_folder / subfolder
+            if target.is_dir():
+                for p in target.glob("*.pdf"):
+                    return f"/api/download-pdf?path={p.relative_to(BASE_DIR).as_posix()}", p.name
+            for p in case_folder.rglob("*.pdf"):
+                if subfolder.lower() in str(p).lower():
+                    return f"/api/download-pdf?path={p.relative_to(BASE_DIR).as_posix()}", p.name
+            for p in case_folder.rglob("*.pdf"):
+                return f"/api/download-pdf?path={p.relative_to(BASE_DIR).as_posix()}", p.name
+        return "", ""
+
+    if downloads_dir.is_dir():
+        for acc_dir in sorted(downloads_dir.iterdir()):
+            if not acc_dir.is_dir():
+                continue
+            acc_id = acc_dir.name
+            if account_filter and acc_id.lower() != account_filter:
+                continue
+
+            for tab_dir in acc_dir.rglob("tab_data"):
+                parent_folder = tab_dir.parent
+                folder_name = parent_folder.name
+                folder_nid = folder_name.split("__")[0] if "__" in folder_name else folder_name
+                folder_ctype = folder_name.split("__")[1] if "__" in folder_name else parent_folder.parent.name
+                cid = case_map.get((acc_id, folder_nid), {}).get("case_id", folder_nid)
+
+                # Scan REPLIES.csv
+                replies_lookup: dict[str, dict[str, str]] = {}
+                replies_csv = tab_dir / "REPLIES.csv"
+                if replies_csv.is_file():
+                    try:
+                        with replies_csv.open("r", encoding="utf-8-sig") as f:
+                            for r in csv.DictReader(f):
+                                rep_against = (
+                                    r.get("Reply filed Against")
+                                    or r.get("Reply against Notice Reference Number")
+                                    or folder_nid
+                                ).strip()
+                                rep_date = (r.get("Reply Date") or "").strip()
+                                rep_ref = (r.get("Reply Reference Number") or r.get("Type") or "").strip()
+                                rep_docs = (r.get("Attachments") or r.get("Document") or "").strip()
+                                if rep_against:
+                                    replies_lookup[rep_against] = {
+                                        "reply_date": rep_date,
+                                        "reply_ref": rep_ref,
+                                        "reply_docs": rep_docs,
+                                    }
+                    except Exception:
+                        pass
+
+                # Scan INTIMATIONS.csv and ACK._INTIMATION.csv
+                for int_csv in tab_dir.glob("*INTIMATION*.csv"):
+                    try:
+                        with int_csv.open("r", encoding="utf-8-sig") as f:
+                            for r in csv.DictReader(f):
+                                ref = (
+                                    r.get("Reference Number")
+                                    or r.get("Notice Reference Number")
+                                    or folder_nid
+                                ).strip()
+                                itype = (r.get("Type") or "Intimation").strip()
+                                if not itype or itype.lower() == "no records found" or not ref:
+                                    continue
+                                if (acc_id, ref) in seen_intimations:
+                                    continue
+                                seen_intimations.add((acc_id, ref))
+
+                                iss_d = clean_single_date(r.get("Issue Date") or r.get("Date") or "")
+                                due_d = clean_single_date(
+                                    r.get("Due Date to Reply")
+                                    or r.get("Due Date to Reply/PH")
+                                    or r.get("Due Date")
+                                    or ""
+                                )
+                                sec = (r.get("Section Number") or r.get("Section") or "").strip()
+
+                                rep_info = replies_lookup.get(ref, {})
+                                rep_d = clean_single_date(rep_info.get("reply_date", ""))
+
+                                c_info = case_map.get((acc_id, ref), {}) or case_map.get((acc_id, folder_nid), {})
+                                c_status = c_info.get("case_status", "")
+
+                                days_left = None
+                                badge_class = "info"
+                                badge_text = "Intimation Issued"
+                                status_str = "Active"
+
+                                if "DROP" in c_status.upper():
+                                    badge_class = "success"
+                                    badge_text = "Proceedings Dropped"
+                                    status_str = "Dropped"
+                                elif "ACK" in itype.upper() or "ACK" in c_status.upper():
+                                    badge_class = "success"
+                                    badge_text = "Acknowledged / Paid"
+                                    status_str = "Settled"
+                                elif rep_d:
+                                    badge_class = "success"
+                                    badge_text = f"Replied on {rep_d}"
+                                    status_str = "Replied"
+                                else:
+                                    if due_d and due_d != "As Applicable*":
+                                        dt = parse_date_str(due_d)
+                                        if dt:
+                                            days_left = (dt - today).days
+                                            if days_left < 0:
+                                                badge_class = "danger"
+                                                badge_text = f"Overdue ({abs(days_left)}d)"
+                                                status_str = "Overdue"
+                                            elif days_left <= 3:
+                                                badge_class = "danger"
+                                                badge_text = f"Urgent: {days_left}d left"
+                                                status_str = "Urgent"
+                                            elif days_left <= 7:
+                                                badge_class = "warning"
+                                                badge_text = f"Due in {days_left}d"
+                                                status_str = "Upcoming"
+                                            else:
+                                                badge_class = "info"
+                                                badge_text = f"{days_left}d left"
+                                                status_str = "Active"
+
+                                pdf_url, pdf_name = find_pdf_url(acc_dir, folder_nid, folder_ctype, "INTIMATIONS")
+                                if not pdf_url:
+                                    pdf_url, pdf_name = find_pdf_url(acc_dir, folder_nid, folder_ctype, "ACK")
+                                if not pdf_url:
+                                    pdf_url, pdf_name = find_pdf_url(acc_dir, folder_nid, folder_ctype, "NOTICES")
+
+                                intimation_cid = (
+                                    case_map.get((acc_id, ref), {}).get("case_id")
+                                    or case_map.get((acc_id, folder_nid), {}).get("case_id")
+                                    or folder_nid
+                                )
+
+                                journey_intimations.append({
+                                    "account_id": acc_id,
+                                    "case_id": intimation_cid,
+                                    "intimation_id": ref,
+                                    "case_type": folder_ctype,
+                                    "intimation_type": f"{itype} (Sec {sec})" if sec else itype,
+                                    "section": sec,
+                                    "issue_date": iss_d or "-",
+                                    "due_date": due_d or "As Applicable*",
+                                    "reply_date": rep_d or "-",
+                                    "days_left": days_left,
+                                    "status": status_str,
+                                    "badge_class": badge_class,
+                                    "badge_text": badge_text,
+                                    "pdf_url": pdf_url,
+                                    "pdf_name": pdf_name,
+                                })
+                    except Exception:
+                        pass
+
+                # Scan NOTICES.csv
+                notices_csv = tab_dir / "NOTICES.csv"
+                if notices_csv.is_file():
+                    try:
+                        with notices_csv.open("r", encoding="utf-8-sig") as f:
+                            for r in csv.DictReader(f):
+                                ref = (
+                                    r.get("Reference Number")
+                                    or r.get("Notice Reference Number")
+                                    or folder_nid
+                                ).strip()
+                                if not ref or (acc_id, ref) in seen_notices:
+                                    continue
+                                seen_notices.add((acc_id, ref))
+
+                                ntype = (r.get("Type") or r.get("Notice Type") or "Notice").strip()
+                                sec = (r.get("Section") or "").strip()
+                                issue_d = clean_single_date(r.get("Issue Date") or r.get("Notice Issue Date") or "")
+                                due_d = clean_single_date(
+                                    r.get("Due Date to Reply/PH")
+                                    or r.get("Due Date to Reply / PH")
+                                    or r.get("Due Date To Respond")
+                                    or ""
+                                )
+
+                                rep_info = replies_lookup.get(ref, {})
+                                rep_d = clean_single_date(rep_info.get("reply_date", ""))
+                                rep_ref = rep_info.get("reply_ref", "")
+
+                                days_left = None
+                                badge_class = "info"
+                                badge_text = "Pending Reply"
+                                if rep_d:
+                                    badge_class = "success"
+                                    badge_text = f"Replied on {rep_d}"
+                                    status_str = "Replied"
+                                else:
+                                    status_str = "Pending"
+                                    if due_d and due_d != "As Applicable*":
+                                        dt = parse_date_str(due_d)
+                                        if dt:
+                                            days_left = (dt - today).days
+                                            if days_left < 0:
+                                                badge_class = "danger"
+                                                badge_text = f"Overdue ({abs(days_left)}d)"
+                                                status_str = "Overdue"
+                                            elif days_left <= 3:
+                                                badge_class = "danger"
+                                                badge_text = f"Urgent: {days_left}d left"
+                                                status_str = "Urgent"
+                                            elif days_left <= 7:
+                                                badge_class = "warning"
+                                                badge_text = f"Due in {days_left}d"
+                                                status_str = "Upcoming"
+                                            else:
+                                                badge_class = "info"
+                                                badge_text = f"{days_left}d left"
+                                                status_str = "Active"
+
+                                pdf_url, pdf_name = find_pdf_url(acc_dir, folder_nid, folder_ctype, "NOTICES")
+                                notice_cid = (
+                                    case_map.get((acc_id, ref), {}).get("case_id")
+                                    or case_map.get((acc_id, folder_nid), {}).get("case_id")
+                                    or folder_nid
+                                )
+
+                                journey_notices.append({
+                                    "account_id": acc_id,
+                                    "case_id": notice_cid,
+                                    "notice_id": ref,
+                                    "case_type": folder_ctype,
+                                    "notice_type": f"{ntype} (Sec {sec})" if sec else ntype,
+                                    "section": sec,
+                                    "issue_date": issue_d,
+                                    "due_date": due_d or "As Applicable*",
+                                    "reply_date": rep_d or "-",
+                                    "reply_ref": rep_ref,
+                                    "days_left": days_left,
+                                    "status": status_str,
+                                    "badge_class": badge_class,
+                                    "badge_text": badge_text,
+                                    "pdf_url": pdf_url,
+                                    "pdf_name": pdf_name,
+                                })
+                    except Exception:
+                        pass
+
+                # Scan ORDERS.csv
+                orders_csv = tab_dir / "ORDERS.csv"
+                if orders_csv.is_file():
+                    try:
+                        with orders_csv.open("r", encoding="utf-8-sig") as f:
+                            for r in csv.DictReader(f):
+                                ord_no = (
+                                    r.get("Order Number")
+                                    or r.get("Order/Reference Number")
+                                    or folder_nid
+                                ).strip()
+                                ord_type = (r.get("Type") or r.get("Order Category") or "Order").strip()
+                                ord_date = clean_single_date(r.get("Order Date") or r.get("Date of Order") or "")
+
+                                if not ord_no or ord_type.lower() == "no records found" or not ord_date:
+                                    continue
+                                if (acc_id, ord_no) in seen_orders:
+                                    continue
+                                seen_orders.add((acc_id, ord_no))
+
+                                dt = parse_date_str(ord_date)
+                                appeal_limit_str = "-"
+                                condonation_str = "-"
+                                days_left = None
+                                badge_class = "info"
+                                badge_text = "Order Passed"
+                                status_str = "Active"
+
+                                if "DROP" in ord_type.upper():
+                                    badge_class = "success"
+                                    badge_text = "Proceedings Dropped"
+                                    status_str = "Dropped"
+                                elif "ADMIT" in ord_type.upper():
+                                    badge_class = "info"
+                                    badge_text = "Appeal Admitted"
+                                    status_str = "Appeal Admitted"
+                                elif dt:
+                                    lim_dt = dt + timedelta(days=90)
+                                    cond_dt = dt + timedelta(days=120)
+                                    appeal_limit_str = lim_dt.strftime("%d/%m/%Y")
+                                    condonation_str = cond_dt.strftime("%d/%m/%Y")
+                                    days_left = (lim_dt - today).days
+
+                                    if days_left < 0:
+                                        if days_left >= -30:
+                                            badge_class = "warning"
+                                            badge_text = f"Condonation ({abs(days_left)}d past 90d)"
+                                            status_str = "Condonable"
+                                        else:
+                                            badge_class = "danger"
+                                            badge_text = f"Limitation Expired ({abs(days_left)}d ago)"
+                                            status_str = "Expired"
+                                    elif days_left <= 15:
+                                        badge_class = "danger"
+                                        badge_text = f"Urgent: {days_left}d left!"
+                                        status_str = "Urgent"
+                                    elif days_left <= 45:
+                                        badge_class = "warning"
+                                        badge_text = f"Appeal: {days_left}d left"
+                                        status_str = "Limitation Period"
+                                    else:
+                                        badge_class = "info"
+                                        badge_text = f"Appeal: {days_left}d left"
+                                        status_str = "Limitation Period"
+
+                                pdf_url, pdf_name = find_pdf_url(acc_dir, folder_nid, folder_ctype, "ORDERS")
+                                order_cid = (
+                                    case_map.get((acc_id, ord_no), {}).get("case_id")
+                                    or case_map.get((acc_id, folder_nid), {}).get("case_id")
+                                    or folder_nid
+                                )
+
+                                journey_orders.append({
+                                    "account_id": acc_id,
+                                    "case_id": order_cid,
+                                    "order_id": ord_no,
+                                    "case_type": folder_ctype,
+                                    "order_type": ord_type,
+                                    "order_date": ord_date,
+                                    "appeal_due_date": appeal_limit_str,
+                                    "condonation_due_date": condonation_str,
+                                    "days_left": days_left,
+                                    "status": status_str,
+                                    "badge_class": badge_class,
+                                    "badge_text": badge_text,
+                                    "pdf_url": pdf_url,
+                                    "pdf_name": pdf_name,
+                                })
+                    except Exception:
+                        pass
+
+    # Fallback from SQLite notices & dates csv
+    for row in db_rows:
+        acc, nid, ctype, cid, isd, dud, cstatus, desc = row
+        if account_filter and acc.lower() != account_filter:
+            continue
+        d_row = get_dates_row(acc, nid)
+        is_intimation = (
+            "intimat" in cstatus.lower()
+            or "intimat" in desc.lower()
+            or "drc-01a" in desc.lower()
+            or "drc01a" in desc.lower()
+            or "asmt-10" in desc.lower()
+            or "asmt10" in desc.lower()
+            or "acknowledgement" in desc.lower()
+            or "voluntary payment" in ctype.lower()
+        )
+        is_order = (
+            (
+                "order" in cstatus.lower()
+                or "order" in desc.lower()
+                or "drc-07" in desc.lower()
+                or "drc07" in desc.lower()
+                or "admit" in cstatus.lower()
+                or "reject" in cstatus.lower()
+                or ("drop" in cstatus.lower() and not is_intimation)
+            )
+            and not is_intimation
+        )
+
+        if is_intimation:
+            if (acc, nid) not in seen_intimations:
+                seen_intimations.add((acc, nid))
+                iss_d = clean_single_date(
+                    d_row.get("REPORT_Report_Issue_Date")
+                    or isd
+                    or d_row.get("NOTICES_Issue_Date")
+                    or ""
+                )
+                due_d = clean_single_date(
+                    d_row.get("REPORT_Due_Date_for_Reply")
+                    or d_row.get("NOTICES_Due_Date_to_Reply_PH")
+                    or dud
+                    or ""
+                )
+                rep_d = clean_single_date(
+                    d_row.get("REPLIES_Reply_Date")
+                    or ""
+                )
+                days_left = None
+                badge_class = "info"
+                badge_text = cstatus or "Intimation Issued"
+                status_str = "Active"
+
+                if "DROP" in cstatus.upper():
+                    badge_class = "success"
+                    badge_text = "Proceedings Dropped"
+                    status_str = "Dropped"
+                elif "ACK" in cstatus.upper() or "ACK" in desc.upper():
+                    badge_class = "success"
+                    badge_text = "Acknowledged / Paid"
+                    status_str = "Settled"
+                elif rep_d:
+                    badge_class = "success"
+                    badge_text = f"Replied on {rep_d}"
+                    status_str = "Replied"
+                elif due_d and due_d != "As Applicable*":
+                    dt = parse_date_str(due_d)
+                    if dt:
+                        days_left = (dt - today).days
+                        if days_left < 0:
+                            badge_class = "danger"
+                            badge_text = f"Overdue ({abs(days_left)}d)"
+                            status_str = "Overdue"
+                        elif days_left <= 3:
+                            badge_class = "danger"
+                            badge_text = f"Urgent: {days_left}d left"
+                            status_str = "Urgent"
+                        elif days_left <= 7:
+                            badge_class = "warning"
+                            badge_text = f"Due in {days_left}d"
+                            status_str = "Upcoming"
+                        else:
+                            badge_class = "info"
+                            badge_text = f"{days_left}d left"
+                            status_str = "Active"
+
+                pdf_url, pdf_name = find_pdf_url(downloads_dir / acc, nid, ctype, "INTIMATIONS")
+                if not pdf_url:
+                    pdf_url, pdf_name = find_pdf_url(downloads_dir / acc, nid, ctype, "ACK")
+                if not pdf_url:
+                    pdf_url, pdf_name = find_pdf_url(downloads_dir / acc, nid, ctype, "NOTICES")
+
+                journey_intimations.append({
+                    "account_id": acc,
+                    "case_id": cid or nid,
+                    "intimation_id": nid,
+                    "case_type": ctype,
+                    "intimation_type": desc or "Intimation",
+                    "section": "",
+                    "issue_date": iss_d or "-",
+                    "due_date": due_d or "As Applicable*",
+                    "reply_date": rep_d or "-",
+                    "days_left": days_left,
+                    "status": status_str,
+                    "badge_class": badge_class,
+                    "badge_text": badge_text,
+                    "pdf_url": pdf_url,
+                    "pdf_name": pdf_name,
+                })
+        elif is_order:
+            if (acc, nid) not in seen_orders:
+                seen_orders.add((acc, nid))
+                ord_date = clean_single_date(
+                    d_row.get("ORDERS_Order_Date")
+                    or d_row.get("ORDERS_Date_of_Order")
+                    or isd
+                    or ""
+                )
+                dt = parse_date_str(ord_date)
+                appeal_limit_str = "-"
+                condonation_str = "-"
+                days_left = None
+                badge_class = "info"
+                badge_text = cstatus or "Order Passed"
+                status_str = "Active"
+
+                if "DROP" in (cstatus or desc).upper():
+                    badge_class = "success"
+                    badge_text = "Proceedings Dropped"
+                    status_str = "Dropped"
+                elif "ADMIT" in (cstatus or desc).upper():
+                    badge_class = "info"
+                    badge_text = "Appeal Admitted"
+                    status_str = "Appeal Admitted"
+                elif dt:
+                    lim_dt = dt + timedelta(days=90)
+                    cond_dt = dt + timedelta(days=120)
+                    appeal_limit_str = lim_dt.strftime("%d/%m/%Y")
+                    condonation_str = cond_dt.strftime("%d/%m/%Y")
+                    days_left = (lim_dt - today).days
+                    if days_left < 0:
+                        if days_left >= -30:
+                            badge_class = "warning"
+                            badge_text = f"Condonation ({abs(days_left)}d past 90d)"
+                            status_str = "Condonable"
+                        else:
+                            badge_class = "danger"
+                            badge_text = f"Limitation Expired ({abs(days_left)}d ago)"
+                            status_str = "Expired"
+                    elif days_left <= 15:
+                        badge_class = "danger"
+                        badge_text = f"Urgent: {days_left}d left!"
+                        status_str = "Urgent"
+                    elif days_left <= 45:
+                        badge_class = "warning"
+                        badge_text = f"Appeal: {days_left}d left"
+                        status_str = "Limitation Period"
+                    else:
+                        badge_class = "info"
+                        badge_text = f"Appeal: {days_left}d left"
+                        status_str = "Limitation Period"
+
+                pdf_url, pdf_name = find_pdf_url(downloads_dir / acc, nid, ctype, "ORDERS")
+                journey_orders.append({
+                    "account_id": acc,
+                    "case_id": cid or nid,
+                    "order_id": nid,
+                    "case_type": ctype,
+                    "order_type": desc or cstatus or "Order",
+                    "order_date": ord_date or "-",
+                    "appeal_due_date": appeal_limit_str,
+                    "condonation_due_date": condonation_str,
+                    "days_left": days_left,
+                    "status": status_str,
+                    "badge_class": badge_class,
+                    "badge_text": badge_text,
+                    "pdf_url": pdf_url,
+                    "pdf_name": pdf_name,
+                })
+        else:
+            if (acc, nid) not in seen_notices:
+                seen_notices.add((acc, nid))
+                iss_d = clean_single_date(
+                    d_row.get("REPORT_Report_Issue_Date")
+                    or isd
+                    or d_row.get("NOTICES_Issue_Date")
+                    or d_row.get("NOTICES_Notice_Issue_Date")
+                    or ""
+                )
+                due_d = clean_single_date(
+                    d_row.get("REPORT_Due_Date_for_Reply")
+                    or d_row.get("NOTICES_Due_Date_to_Reply_PH")
+                    or d_row.get("NOTICES_Due_Date_to_Reply")
+                    or d_row.get("NOTICES_Due_Date_To_Respond")
+                    or dud
+                    or ""
+                )
+                rep_d = clean_single_date(
+                    d_row.get("REPLIES_Reply_Date")
+                    or d_row.get("REPLIES_Reply_Date_Ph")
+                    or ""
+                )
+
+                days_left = None
+                badge_class = "info"
+                badge_text = "Pending Reply"
+                if rep_d:
+                    badge_class = "success"
+                    badge_text = f"Replied on {rep_d}"
+                    status_str = "Replied"
+                else:
+                    status_str = "Pending"
+                    if due_d and due_d != "As Applicable*":
+                        dt = parse_date_str(due_d)
+                        if dt:
+                            days_left = (dt - today).days
+                            if days_left < 0:
+                                badge_class = "danger"
+                                badge_text = f"Overdue ({abs(days_left)}d)"
+                                status_str = "Overdue"
+                            elif days_left <= 3:
+                                badge_class = "danger"
+                                badge_text = f"Urgent: {days_left}d left"
+                                status_str = "Urgent"
+                            elif days_left <= 7:
+                                badge_class = "warning"
+                                badge_text = f"Due in {days_left}d"
+                                status_str = "Upcoming"
+                            else:
+                                badge_class = "info"
+                                badge_text = f"{days_left}d left"
+                                status_str = "Active"
+
+                pdf_url, pdf_name = find_pdf_url(downloads_dir / acc, nid, ctype, "NOTICES")
+                journey_notices.append({
+                    "account_id": acc,
+                    "case_id": cid or nid,
+                    "notice_id": nid,
+                    "case_type": ctype,
+                    "notice_type": desc or "Notice",
+                    "section": "",
+                    "issue_date": iss_d or "-",
+                    "due_date": due_d or "As Applicable*",
+                    "reply_date": rep_d or "-",
+                    "reply_ref": "",
+                    "days_left": days_left,
+                    "status": status_str,
+                    "badge_class": badge_class,
+                    "badge_text": badge_text,
+                    "pdf_url": pdf_url,
+                    "pdf_name": pdf_name,
+                })
+
+    def _sort_date(d_str: str) -> date:
+        d = parse_date_str(d_str)
+        return d or date.min
+
+    journey_intimations.sort(key=lambda x: _sort_date(x["issue_date"]), reverse=True)
+    journey_notices.sort(key=lambda x: _sort_date(x["issue_date"]), reverse=True)
+    journey_orders.sort(key=lambda x: _sort_date(x["order_date"]), reverse=True)
+
+    if search_q:
+        journey_intimations = [
+            i for i in journey_intimations
+            if search_q in i["case_id"].lower()
+            or search_q in i["intimation_id"].lower()
+            or search_q in i["intimation_type"].lower()
+            or search_q in i["account_id"].lower()
+        ]
+        journey_notices = [
+            n for n in journey_notices
+            if search_q in n["case_id"].lower()
+            or search_q in n["notice_id"].lower()
+            or search_q in n["notice_type"].lower()
+            or search_q in n["account_id"].lower()
+        ]
+        journey_orders = [
+            o for o in journey_orders
+            if search_q in o["case_id"].lower()
+            or search_q in o["order_id"].lower()
+            or search_q in o["order_type"].lower()
+            or search_q in o["account_id"].lower()
+        ]
+
+    summary = {
+        "total_intimations": len(journey_intimations),
+        "settled_intimations": sum(
+            1 for i in journey_intimations
+            if i["status"] in ("Settled", "Replied", "Dropped")
+        ),
+        "pending_intimations": sum(
+            1 for i in journey_intimations
+            if i["status"] in ("Active", "Urgent", "Upcoming", "Overdue")
+        ),
+        "total_notices": len(journey_notices),
+        "replied_notices": sum(1 for n in journey_notices if n["reply_date"] != "-"),
+        "pending_notices": sum(1 for n in journey_notices if n["reply_date"] == "-"),
+        "total_orders": len(journey_orders),
+        "active_appeals": sum(
+            1 for o in journey_orders
+            if o.get("days_left") is not None and 0 <= o["days_left"] <= 90
+        ),
+    }
+
+    return {
+        "intimations": journey_intimations,
+        "notices": journey_notices,
+        "orders": journey_orders,
+        "summary": summary,
+    }
+
+
+@app.get("/api/journey")
+def api_journey(account: str = "", q: str = "") -> dict[str, Any]:
+    return get_compliance_journey_data(
+        account=account.strip(),
+        q=q.strip(),
+        downloads_dir=DOWNLOADS_DIR,
+        database_path=DATABASE_PATH,
+    )
 
 
 @app.get("/api/download-case-dossier")

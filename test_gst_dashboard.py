@@ -807,3 +807,241 @@ def test_api_state_cases_grouped_chronologically_and_rendered_in_html(tmp_path, 
     assert 'renderCaseIdView' in html_content
 
 
+def test_parse_date_str():
+    from datetime import date
+    assert gst_dashboard.parse_date_str("16/09/2026") == date(2026, 9, 16)
+    assert gst_dashboard.parse_date_str("2026-09-16") == date(2026, 9, 16)
+    assert gst_dashboard.parse_date_str("16-09-2026") == date(2026, 9, 16)
+    assert gst_dashboard.parse_date_str("") is None
+    assert gst_dashboard.parse_date_str("invalid") is None
+
+
+def test_statutory_case_journey_entire_lifecycle(tmp_path):
+    from datetime import date, timedelta
+    downloads = tmp_path / "downloads"
+    account_root = downloads / "SRS_Imp17"
+    database_path = tmp_path / "dashboard.sqlite3"
+    case_folder = account_root / "Determination_Of_Tax_MFY" / "ZD3309261163693__Determination_Of_Tax_MFY"
+    tab_data_dir = case_folder / "tab_data"
+    tab_data_dir.mkdir(parents=True)
+
+    # 1. NOTICES.csv
+    notices_csv = tab_data_dir / "NOTICES.csv"
+    notices_csv.write_text(
+        "Table_Name,Type,Reference Number,Issue Date,Due Date to Reply/PH,Personal Hearing,Section,Attachments,Action (Personal Hearing)\n"
+        "NOTICES_1,SCN and DRC-01,ZD330726165934Z,20/07/2026,19/08/2026,No,73,SCN.pdf,Accept\n",
+        encoding="utf-8-sig",
+    )
+
+    # 2. REPLIES.csv
+    replies_csv = tab_data_dir / "REPLIES.csv"
+    replies_csv.write_text(
+        "Table_Name,Type,Reply filed Against,Reply Date,Option for Personal Hearing,Attachments,Status (Personal Hearing)\n"
+        "REPLIES_1,REPLY,ZD330726165934Z,19/08/2026,N,Reply.pdf,NA\n",
+        encoding="utf-8-sig",
+    )
+
+    # 3. ORDERS.csv
+    orders_csv = tab_data_dir / "ORDERS.csv"
+    orders_csv.write_text(
+        "Table_Name,Type,Order Number,Order Date,Attachments\n"
+        "ORDERS_1,ASSESSMENT ORDER AND GST DRC-07,ZD3309261163693,16/09/2026,DRC07.pdf\n",
+        encoding="utf-8-sig",
+    )
+
+    tab_data_tables = [
+        {"table_name": "NOTICES", "rows": [{"Type": "SCN and DRC-01", "Reference Number": "ZD330726165934Z", "Issue Date": "20/07/2026", "Due Date to Reply/PH": "19/08/2026", "Personal Hearing": "No", "Section": "73"}]},
+        {"table_name": "REPLIES", "rows": [{"Type": "REPLY", "Reply filed Against": "ZD330726165934Z", "Reply Date": "19/08/2026", "Option for Personal Hearing": "N"}]},
+        {"table_name": "ORDERS", "rows": [{"Type": "ASSESSMENT ORDER AND GST DRC-07", "Order Number": "ZD3309261163693", "Order Date": "16/09/2026"}]},
+    ]
+
+    docs_payload = [
+        {"filename": "SCN.pdf", "document_type": "NOTICES", "download_url": "/api/download-pdf?1"},
+        {"filename": "Reply.pdf", "document_type": "REPLIES", "download_url": "/api/download-pdf?2"},
+        {"filename": "DRC07.pdf", "document_type": "ORDERS", "download_url": "/api/download-pdf?3"},
+    ]
+
+    journey = gst_dashboard.build_statutory_case_journey(
+        account_id="SRS_Imp17",
+        notice_id="ZD3309261163693",
+        resolved_case_type="Determination_Of_Tax_MFY",
+        case_folder=case_folder,
+        banner_info={"Case_ID": "AD3308260023691", "GSTIN": "33AAFFS6233C1ZL"},
+        notice_row={"issue_date": "16/09/2026", "due_date": "19/08/2026", "case_status": "Order for creation of demand issued"},
+        docs_payload=docs_payload,
+        tab_data_tables=tab_data_tables,
+        downloads_dir=downloads,
+        database_path=database_path,
+        order_date_fallback="16/09/2026",
+    )
+
+    # Verify Notice stage
+    assert journey["notice"]["reference_number"] == "ZD330726165934Z"
+    assert journey["notice"]["issue_date"] == "20/07/2026"
+    assert journey["notice"]["due_date_to_reply"] == "19/08/2026"
+    assert journey["notice"]["section"] == "73"
+    assert journey["notice"]["status"] == "Replied"
+    assert journey["notice"]["badge_class"] == "success"
+
+    # Verify Reply stage
+    assert journey["reply"]["has_reply"] is True
+    assert journey["reply"]["reply_date"] == "19/08/2026"
+    assert journey["reply"]["reply_filed_against"] == "ZD330726165934Z"
+
+    # Verify Order stage
+    assert journey["order"]["has_order"] is True
+    assert journey["order"]["order_number"] == "ZD3309261163693"
+    assert journey["order"]["order_date"] == "16/09/2026"
+
+    # Verify Appeal stage: 16/09/2026 + 90 days = 15/12/2026
+    assert journey["appeal"]["limitation_date"] == "15/12/2026"
+    assert journey["appeal"]["condonation_date"] == "14/01/2027"
+    assert "Section 107" in journey["appeal"]["statutory_section"]
+    assert journey["appeal"]["days_remaining"] is not None
+
+
+def test_html_contains_case_journey_modal_and_stepper():
+    html = gst_dashboard.DASHBOARD_PATH.read_text(encoding="utf-8")
+    assert 'id="caseJourneyModalBackdrop"' in html
+    assert 'id="journeyStepper"' in html
+    assert 'stepNodeNotice' in html
+    assert 'stepNodeReply' in html
+    assert 'stepNodeOrder' in html
+    assert 'stepNodeAppeal' in html
+    assert 'data-view-journey' in html
+    assert 'openCaseJourneyModal' in html
+
+
+def test_api_journey_endpoint(tmp_path):
+    downloads = tmp_path / "downloads"
+    account_root = downloads / "SRS_Imp17"
+    database_path = tmp_path / "dashboard.sqlite3"
+    case_folder = account_root / "Determination_Of_Tax_MFY" / "ZD3309261163693__Determination_Of_Tax_MFY"
+    tab_data_dir = case_folder / "tab_data"
+    tab_data_dir.mkdir(parents=True)
+
+    notices_csv = tab_data_dir / "NOTICES.csv"
+    notices_csv.write_text(
+        "Table_Name,Type,Reference Number,Issue Date,Due Date to Reply/PH,Personal Hearing,Section,Attachments,Action (Personal Hearing)\n"
+        "NOTICES_1,SCN and DRC-01,ZD330726165934Z,20/07/2026,19/08/2026,No,73,SCN.pdf,Accept\n",
+        encoding="utf-8-sig",
+    )
+
+    replies_csv = tab_data_dir / "REPLIES.csv"
+    replies_csv.write_text(
+        "Table_Name,Type,Reply filed Against,Reply Date,Option for Personal Hearing,Attachments,Status (Personal Hearing)\n"
+        "REPLIES_1,REPLY,ZD330726165934Z,19/08/2026,N,Reply.pdf,NA\n",
+        encoding="utf-8-sig",
+    )
+
+    orders_csv = tab_data_dir / "ORDERS.csv"
+    orders_csv.write_text(
+        "Table_Name,Type,Order Number,Order Date,Attachments\n"
+        "ORDERS_1,ASSESSMENT ORDER AND GST DRC-07,ZD3309261163693,16/09/2026,DRC07.pdf\n",
+        encoding="utf-8-sig",
+    )
+
+    # Initialize sqlite with matching notice
+    gst_dashboard.initialize_database(database_path)
+    with gst_dashboard.connect_database(database_path) as conn:
+        conn.execute("INSERT OR IGNORE INTO accounts VALUES ('SRS_Imp17', 'SRS Imp 17', '', '2026-01-01')")
+        conn.execute(
+            "INSERT OR REPLACE INTO notices (account_id, notice_id, case_type, case_id, issue_date, due_date, case_status, first_seen_at, last_seen_at) "
+            "VALUES ('SRS_Imp17', 'ZD330726165934Z', 'Determination_Of_Tax_MFY', 'AD3308260023691', '20/07/2026', '19/08/2026', 'Order for creation of demand issued', '2026-01-01', '2026-01-01')"
+        )
+
+    res = gst_dashboard.get_compliance_journey_data(
+        downloads_dir=downloads,
+        database_path=database_path,
+    )
+
+    assert "intimations" in res
+    assert "notices" in res
+    assert "orders" in res
+    assert "summary" in res
+    assert "total_intimations" in res["summary"]
+    assert res["summary"]["total_notices"] >= 1
+    assert res["summary"]["total_orders"] >= 1
+
+    # Check Table 1: Notice Reply Deadlines
+    notice_item = next(n for n in res["notices"] if n["notice_id"] == "ZD330726165934Z")
+    assert notice_item["case_id"] == "AD3308260023691"
+    assert notice_item["issue_date"] == "20/07/2026"
+    assert notice_item["due_date"] == "19/08/2026"
+    assert notice_item["reply_date"] == "19/08/2026"
+    assert notice_item["badge_class"] == "success"
+    assert "Replied on 19/08/2026" in notice_item["badge_text"]
+
+    # Check Table 2: Order Appeal Deadlines (Order Date + 90 Days)
+    order_item = next(o for o in res["orders"] if o["order_id"] == "ZD3309261163693")
+    assert order_item["order_date"] == "16/09/2026"
+    assert order_item["appeal_due_date"] == "15/12/2026"
+    assert order_item["condonation_due_date"] == "14/01/2027"
+    assert order_item["days_left"] is not None
+
+
+def test_html_contains_journey_view_and_three_cards():
+    html = gst_dashboard.DASHBOARD_PATH.read_text(encoding="utf-8")
+    assert 'data-view-target="journeyView"' in html
+    assert 'id="journeyView"' in html
+    assert 'id="journeyCardIntimation"' in html
+    assert 'id="journeyCardNotice"' in html
+    assert 'id="journeyCardOrder"' in html
+    assert 'id="journeyIntimationContainer"' in html
+    assert 'id="journeyNoticeContainer"' in html
+    assert 'id="journeyOrderContainer"' in html
+    assert 'setJourneyTab' in html
+    assert 'id="journeyIntimationsTable"' in html
+    assert 'id="journeyNoticesTable"' in html
+    assert 'id="journeyOrdersTable"' in html
+    assert 'id="journeyIntimationRows"' in html
+    assert 'id="journeyNoticeRows"' in html
+    assert 'id="journeyOrderRows"' in html
+    assert 'id="journeyAccountFilter"' in html
+    assert 'id="journeySearchInput"' in html
+    assert 'loadJourneyData' in html
+    assert 'filterCaseById' in html
+
+
+def test_journey_intimations_extraction(tmp_path):
+    downloads = tmp_path / "downloads"
+    account_root = downloads / "SRS_Imp17"
+    database_path = tmp_path / "dashboard.sqlite3"
+    case_folder = account_root / "Determination_Of_Tax" / "ZD330223038691P__Determination_Of_Tax"
+    tab_data_dir = case_folder / "tab_data"
+    tab_data_dir.mkdir(parents=True)
+
+    # INTIMATIONS.csv
+    int_csv = tab_data_dir / "INTIMATIONS.csv"
+    int_csv.write_text(
+        "Table_Name,Type,Reference Number,Issue Date,Due Date to Reply,Section Number,Attachments\n"
+        "INTIMATIONS_1,Intimation DRC-01A,ZD330223038691P,09/02/2023,24/02/2023,74,DRC01A.pdf\n",
+        encoding="utf-8-sig",
+    )
+
+    gst_dashboard.initialize_database(database_path)
+    with gst_dashboard.connect_database(database_path) as conn:
+        conn.execute("INSERT OR IGNORE INTO accounts VALUES ('SRS_Imp17', 'SRS Imp 17', '', '2026-01-01')")
+        conn.execute(
+            "INSERT OR REPLACE INTO notices (account_id, notice_id, case_type, case_id, issue_date, due_date, case_status, first_seen_at, last_seen_at) "
+            "VALUES ('SRS_Imp17', 'ZD330223038691P', 'Determination_Of_Tax', 'AD330223017628C', '09/02/2023', '24/02/2023', 'Order for dropping proceedings issued', '2026-01-01', '2026-01-01')"
+        )
+
+    res = gst_dashboard.get_compliance_journey_data(
+        downloads_dir=downloads,
+        database_path=database_path,
+    )
+
+    assert len(res["intimations"]) == 1
+    int_item = res["intimations"][0]
+    assert int_item["intimation_id"] == "ZD330223038691P"
+    assert int_item["issue_date"] == "09/02/2023"
+    assert int_item["due_date"] == "24/02/2023"
+    assert int_item["status"] == "Dropped"
+    assert int_item["badge_text"] == "Proceedings Dropped"
+    assert res["summary"]["total_intimations"] == 1
+    assert res["summary"]["settled_intimations"] == 1
+
+
+
+
