@@ -149,6 +149,7 @@ def _run_portal_job(
     job_id: str,
     account_id: str,
     target_identity: tuple[str, str] | None = None,
+    sync_mode: str = "smart",
 ) -> None:
     try:
         import main as scraper
@@ -194,7 +195,7 @@ def _run_portal_job(
         scraper.set_active_account(account)
         with gst_dashboard.connect_database() as connection:
             known_notice_rows = connection.execute(
-                """SELECT DISTINCT notice_id, case_type FROM notices
+                """SELECT DISTINCT notice_id, case_type, case_status FROM notices
                    WHERE account_id = ?""",
                 (account_id,),
             ).fetchall()
@@ -202,6 +203,15 @@ def _run_portal_job(
         known_notice_identities = {
             (row["notice_id"], row["case_type"])
             for row in known_notice_rows
+        }
+        known_status_by_identity = {
+            (row["notice_id"], row["case_type"]): (row["case_status"] or "").strip()
+            for row in known_notice_rows
+        }
+        closed_identities = {
+            (row["notice_id"], row["case_type"])
+            for row in known_notice_rows
+            if gst_dashboard.is_case_closed_status(row["case_status"])[0]
         }
         missing_notice_identities = missing_case_folder_identities(
             scraper,
@@ -225,6 +235,9 @@ def _run_portal_job(
             known_notice_identities=known_notice_identities,
             missing_notice_identities=missing_notice_identities,
             target_identity=target_identity,
+            sync_mode=sync_mode,
+            known_status_by_identity=known_status_by_identity,
+            closed_identities=closed_identities,
         )
 
         sync_result = gst_dashboard.sync_local_exports()
@@ -244,6 +257,7 @@ def _run_portal_job(
         new_ids = int(result.get("new_ids", 0))
         retry_cases = int(result.get("retry_cases", 0))
         failed_cases = int(result.get("failed_cases", 0))
+        processed_cases = int(result.get("processed_cases", 0))
         if target_identity is not None and not failed_cases:
             status = "completed"
             target_label = (
@@ -257,14 +271,17 @@ def _run_portal_job(
             message = _build_failed_case_message(result)
             if retry_cases:
                 message += f" Re-extracted {retry_cases} case(s) with missing folders."
-        elif new_ids == 0 and retry_cases == 0:
+        elif processed_cases == 0 and new_ids == 0 and retry_cases == 0:
             status = "no_new_ids"
             message = (
-                "Portal list was read completely. No new Notice/Demand Order IDs found."
+                "Deep Sync completed: All active cases are up-to-date (closed cases were skipped)."
+                if sync_mode == "deep_sync"
+                else "Portal list was read completely. No new Notice/Demand Order IDs found."
             )
         else:
             status = "completed"
-            message = f"Processed {new_ids} new Notice/Demand Order ID(s)."
+            action_desc = "deep-synced" if sync_mode == "deep_sync" else "processed"
+            message = f"Successfully {action_desc} {processed_cases} case(s) ({new_ids} new)."
             if retry_cases:
                 message += f" Re-extracted {retry_cases} case(s) with missing folders."
         _finish_job(job_id, status, message, result=result)
@@ -281,9 +298,15 @@ def start_portal_job(
     account_id: str,
     target_notice_id: str | None = None,
     target_case_type: str | None = None,
+    sync_mode: str = "smart",
 ) -> dict[str, str]:
     import main as scraper
     import gst_dashboard
+
+    valid_modes = {"smart", "deep_sync"}
+    mode = sync_mode.strip().lower() if sync_mode else "smart"
+    if mode not in valid_modes:
+        mode = "smart"
 
     if (target_notice_id is None) != (target_case_type is None):
         raise HTTPException(
@@ -331,7 +354,7 @@ def start_portal_job(
 
         thread = threading.Thread(
             target=_run_portal_job,
-            args=(job_id, account_id, target_identity),
+            args=(job_id, account_id, target_identity, mode),
             name=f"gst-portal-{account_id}",
             daemon=True,
         )

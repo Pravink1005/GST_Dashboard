@@ -883,6 +883,57 @@
     .journey-category-card.active .view-indicator-text {
       color: var(--accent);
     }
+
+    /* PDF Preview Modal Styles */
+    .modal-box-pdf {
+      max-width: 1100px;
+      width: 95vw;
+      height: 90vh;
+      max-height: 92vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      padding: 0;
+    }
+    .journey-pdf-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #0284c7;
+      background: rgba(2, 132, 199, 0.08);
+      border: 1px solid rgba(2, 132, 199, 0.28);
+      border-radius: 4px;
+      cursor: pointer;
+      text-decoration: none;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+    .journey-pdf-btn:hover {
+      background: #0284c7;
+      color: #fff;
+      border-color: #0284c7;
+    }
+    .download-icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3px 6px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-muted);
+      background: var(--surface-subtle);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      text-decoration: none;
+      transition: all 0.15s ease;
+    }
+    .download-icon-btn:hover {
+      color: var(--text);
+      border-color: var(--text-muted);
+    }
   </style>
 </head>
 <body>
@@ -920,7 +971,8 @@
           <div class="actions">
             <div class="portal-command">
               <select id="portalAccount" aria-label="GST account for portal check"><option value="">Choose account</option></select>
-              <button class="primary" id="portalCheckButton" type="button">Check portal</button>
+              <button class="primary" id="portalCheckButton" type="button" title="Fast scan: Extracts new cases and updates status from list without re-checking unchanged cases">⚡ Check portal</button>
+              <button class="secondary" id="portalDeepSyncButton" type="button" title="Deep Audit: Re-checks all active, open cases for newly added tabs (REPLIES, ORDERS) and PDFs, skipping terminal/closed cases">🔄 Deep Sync</button>
             </div>
             <div class="utility-actions">
               <button class="secondary" id="manageAccountsQuickBtn" type="button">⚙️ Accounts</button>
@@ -1088,6 +1140,10 @@
             </select>
             <input id="journeySearchInput" type="search" placeholder="Search Case ID, Notice ID, Order ID, Type..." aria-label="Search Journey">
           </div>
+          <label class="journey-closed-toggle" style="display:inline-flex;align-items:center;gap:7px;font-size:13px;cursor:pointer;user-select:none;color:var(--text-muted);font-weight:500;padding:6px 12px;background:var(--bg-card);border:1px solid var(--border);border-radius:8px;">
+            <input type="checkbox" id="journeyIncludeClosedToggle" style="cursor:pointer;accent-color:var(--primary);width:15px;height:15px;">
+            <span>Show Concluded / Dropped (<b id="journeyClosedCountLabel">0</b>)</span>
+          </label>
           <button class="secondary" id="refreshJourneyBtn" type="button" style="min-height:36px;display:inline-flex;align-items:center;gap:6px;">
             <span style="font-size:14px;">↻</span> Refresh Journey
           </button>
@@ -1458,6 +1514,15 @@
           </div>
         </div>
 
+        <!-- Concluded / Dropped Case Notification Banner -->
+        <div class="journey-concluded-banner" id="journeyConcludedBanner" hidden style="padding:14px 18px;border-radius:10px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.3);color:var(--text);display:flex;align-items:center;gap:14px;">
+          <span style="font-size:26px;" id="journeyConcludedBannerIcon">✅</span>
+          <div style="flex:1;">
+            <div style="font-weight:700;font-size:14px;color:#059669;" id="journeyConcludedBannerTitle">Case Concluded &bull; Proceedings Dropped</div>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-top:2px;" id="journeyConcludedBannerDesc">This matter has reached a final terminal status on the GST portal. No pending taxpayer reply, tax liability, or statutory appeal is required.</div>
+          </div>
+        </div>
+
         <!-- 4-Stage Visual Stepper -->
         <div class="journey-stepper" id="journeyStepper">
           <div class="journey-step-node" id="stepNodeNotice">
@@ -1595,6 +1660,40 @@
     </div>
   </div>
 
+  <!-- IN-DASHBOARD PDF PREVIEW MODAL -->
+  <div class="modal-backdrop" id="pdfPreviewModalBackdrop" hidden>
+    <div class="modal-box modal-box-pdf" role="dialog" aria-modal="true" aria-labelledby="pdfPreviewTitle">
+      <div class="modal-header" style="padding:12px 18px;border-bottom:1px solid var(--line);background:var(--surface);">
+        <div class="modal-title-stack" style="overflow:hidden;flex:1;">
+          <div style="display:flex;align-items:center;gap:8px;max-width:100%;">
+            <span style="font-size:18px;">📄</span>
+            <h3 class="modal-title" id="pdfPreviewTitle" style="font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Document Preview</h3>
+          </div>
+          <p class="modal-subtitle" id="pdfPreviewSubtitle" style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">Statutory Legal Notice / Order Artifact</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-shrink:0;">
+          <a id="pdfPreviewNewTabBtn" href="#" target="_blank" class="secondary" style="text-decoration:none;font-size:12px;padding:5px 12px;min-height:30px;display:inline-flex;align-items:center;gap:5px;">
+            <span>↗</span> New Tab
+          </a>
+          <a id="pdfPreviewDownloadBtn" href="#" download class="primary" style="text-decoration:none;font-size:12px;padding:5px 14px;min-height:30px;display:inline-flex;align-items:center;gap:5px;">
+            <span>⬇</span> Download
+          </a>
+          <button class="modal-close" id="closePdfPreviewModalBtn" type="button" aria-label="Close modal">×</button>
+        </div>
+      </div>
+      <div class="modal-body pdf-preview-body" style="padding:0;overflow:hidden;background:#525659;position:relative;flex:1;display:flex;flex-direction:column;min-height:72vh;">
+        <div id="pdfLoadingSpinner" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#fff;font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px;z-index:2;background:rgba(0,0,0,0.65);padding:10px 18px;border-radius:6px;">
+          <span>↻ Loading PDF preview...</span>
+        </div>
+        <iframe id="pdfPreviewIframe" src="" style="width:100%;height:100%;flex:1;border:none;display:block;position:relative;z-index:3;background:#525659;" title="GST PDF Preview"></iframe>
+      </div>
+      <div class="modal-footer" style="padding:8px 18px;border-top:1px solid var(--line);background:var(--surface);display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--text-muted);">
+        <span>💡 Use browser controls inside the viewer to zoom, search text, or print.</span>
+        <button class="secondary" id="closePdfPreviewFooterBtn" type="button" style="font-size:12px;padding:4px 14px;min-height:28px;">Close</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script>
@@ -1606,6 +1705,7 @@
     const resetButton = document.getElementById('resetButton');
     const portalAccount = document.getElementById('portalAccount');
     const portalCheckButton = document.getElementById('portalCheckButton');
+    const portalDeepSyncButton = document.getElementById('portalDeepSyncButton');
     const singleCaseForm = document.getElementById('singleCaseForm');
     const submissionForm = document.getElementById('submissionForm');
     const gstAccountForm = document.getElementById('gstAccountForm');
@@ -2025,6 +2125,7 @@
       document.getElementById('portalProgressFill').style.width = `${percent}%`;
       const jobIsActive = !terminalJobStatuses.has(job.status) && job.status !== 'idle';
       portalCheckButton.disabled = jobIsActive;
+      if (portalDeepSyncButton) portalDeepSyncButton.disabled = jobIsActive;
       syncButton.disabled = jobIsActive;
       document.querySelectorAll('[data-rerun-case], [data-delete-case], [data-delete-category]')
         .forEach(button => { button.disabled = jobIsActive; });
@@ -2054,6 +2155,7 @@
       } catch (error) {
         activePortalJobId = '';
         portalCheckButton.disabled = false;
+        if (portalDeepSyncButton) portalDeepSyncButton.disabled = false;
         showToast(error.message || 'Portal job status check failed.');
       }
     }
@@ -2456,6 +2558,7 @@
 
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape') {
+        if (pdfPreviewModalBackdrop && !pdfPreviewModalBackdrop.hidden) closePdfPreviewModal();
         if (caseJourneyModalBackdrop && !caseJourneyModalBackdrop.hidden) closeCaseJourneyModal();
         if (accountModalBackdrop && !accountModalBackdrop.hidden) closeAccountModal();
       }
@@ -2657,6 +2760,60 @@
       });
     }
 
+    // In-Dashboard PDF Preview Modal Logic
+    const pdfPreviewModalBackdrop = document.getElementById('pdfPreviewModalBackdrop');
+    const closePdfPreviewModalBtn = document.getElementById('closePdfPreviewModalBtn');
+    const closePdfPreviewFooterBtn = document.getElementById('closePdfPreviewFooterBtn');
+    const pdfPreviewIframe = document.getElementById('pdfPreviewIframe');
+    const pdfPreviewTitle = document.getElementById('pdfPreviewTitle');
+    const pdfPreviewSubtitle = document.getElementById('pdfPreviewSubtitle');
+    const pdfPreviewNewTabBtn = document.getElementById('pdfPreviewNewTabBtn');
+    const pdfPreviewDownloadBtn = document.getElementById('pdfPreviewDownloadBtn');
+    const pdfLoadingSpinner = document.getElementById('pdfLoadingSpinner');
+
+    function openPdfPreviewModal(url, filename = 'Document.pdf', subtitle = '') {
+      if (!pdfPreviewModalBackdrop || !pdfPreviewIframe) return;
+
+      if (pdfPreviewTitle) pdfPreviewTitle.textContent = filename || 'Document Preview';
+      if (pdfPreviewSubtitle) pdfPreviewSubtitle.textContent = subtitle || 'Statutory Legal Notice / Order Artifact';
+
+      // Build inline URL for iframe
+      let inlineUrl = url || '';
+      if (inlineUrl.includes('/api/download-pdf') && !inlineUrl.includes('inline=true')) {
+        inlineUrl += (inlineUrl.includes('?') ? '&' : '?') + 'inline=true';
+      }
+
+      // Download URL without inline
+      let downloadUrl = (url || '').replace('&inline=true', '').replace('?inline=true', '');
+
+      if (pdfPreviewNewTabBtn) pdfPreviewNewTabBtn.href = inlineUrl || '#';
+      if (pdfPreviewDownloadBtn) {
+        pdfPreviewDownloadBtn.href = downloadUrl || '#';
+        pdfPreviewDownloadBtn.setAttribute('download', filename);
+      }
+
+      if (pdfLoadingSpinner) pdfLoadingSpinner.style.display = 'flex';
+      pdfPreviewIframe.src = inlineUrl;
+      pdfPreviewIframe.onload = () => {
+        if (pdfLoadingSpinner) pdfLoadingSpinner.style.display = 'none';
+      };
+
+      pdfPreviewModalBackdrop.hidden = false;
+    }
+
+    function closePdfPreviewModal() {
+      if (pdfPreviewModalBackdrop) pdfPreviewModalBackdrop.hidden = true;
+      if (pdfPreviewIframe) pdfPreviewIframe.src = 'about:blank';
+    }
+
+    if (closePdfPreviewModalBtn) closePdfPreviewModalBtn.addEventListener('click', closePdfPreviewModal);
+    if (closePdfPreviewFooterBtn) closePdfPreviewFooterBtn.addEventListener('click', closePdfPreviewModal);
+    if (pdfPreviewModalBackdrop) {
+      pdfPreviewModalBackdrop.addEventListener('click', event => {
+        if (event.target === pdfPreviewModalBackdrop) closePdfPreviewModal();
+      });
+    }
+
     // Case Compliance Journey Modal Logic
     const caseJourneyModalBackdrop = document.getElementById('caseJourneyModalBackdrop');
     const closeCaseJourneyModalBtn = document.getElementById('closeCaseJourneyModalBtn');
@@ -2703,6 +2860,51 @@
         document.getElementById('journeyStatusBadge').textContent = data.case_status || (o.has_order ? 'Order Passed' : (r.has_reply ? 'Replied' : 'Active'));
         document.getElementById('journeyStatusBadge').className = `status-badge ${getStatusBadgeClass(data.case_status || (o.has_order ? 'Order Passed' : ''))}`;
 
+        // Concluded / Dropped Case Notification Banner
+        const concludedBanner = document.getElementById('journeyConcludedBanner');
+        const concludedIcon = document.getElementById('journeyConcludedBannerIcon');
+        const concludedTitle = document.getElementById('journeyConcludedBannerTitle');
+        const concludedDesc = document.getElementById('journeyConcludedBannerDesc');
+        if (j.is_closed) {
+          if (concludedBanner) concludedBanner.hidden = false;
+          if (j.closure_type === 'dropped') {
+            if (concludedIcon) concludedIcon.textContent = '✅';
+            if (concludedTitle) {
+              concludedTitle.textContent = 'Case Concluded • Proceedings Dropped';
+              concludedTitle.style.color = '#059669';
+            }
+            if (concludedDesc) concludedDesc.textContent = 'The proper officer has issued an order dropping proceedings. All demand proceedings and notice obligations under this case are fully discharged.';
+            if (concludedBanner) {
+              concludedBanner.style.background = 'rgba(16,185,129,0.12)';
+              concludedBanner.style.borderColor = 'rgba(16,185,129,0.3)';
+            }
+          } else if (j.closure_type === 'rejected') {
+            if (concludedIcon) concludedIcon.textContent = '⛔';
+            if (concludedTitle) {
+              concludedTitle.textContent = 'Case Concluded • Application Rejected';
+              concludedTitle.style.color = '#dc2626';
+            }
+            if (concludedDesc) concludedDesc.textContent = 'The application under this case has been rejected by the tax authority. The statutory matter is formally concluded on the portal.';
+            if (concludedBanner) {
+              concludedBanner.style.background = 'rgba(239,68,68,0.1)';
+              concludedBanner.style.borderColor = 'rgba(239,68,68,0.25)';
+            }
+          } else {
+            if (concludedIcon) concludedIcon.textContent = '📋';
+            if (concludedTitle) {
+              concludedTitle.textContent = `Case Concluded • ${j.closure_title || 'Disposed'}`;
+              concludedTitle.style.color = '#475569';
+            }
+            if (concludedDesc) concludedDesc.textContent = 'This matter has reached a final disposition on the GST portal.';
+            if (concludedBanner) {
+              concludedBanner.style.background = 'rgba(100,116,139,0.1)';
+              concludedBanner.style.borderColor = 'rgba(100,116,139,0.25)';
+            }
+          }
+        } else {
+          if (concludedBanner) concludedBanner.hidden = true;
+        }
+
         // Metadata Strip
         document.getElementById('journeyCaseIdVal').textContent = data.case_id || '—';
         document.getElementById('journeyGstinVal').textContent = data.gstin || '—';
@@ -2735,6 +2937,10 @@
           nodeReply.classList.add('completed');
           document.getElementById('stepSubReply').textContent = r.reply_date || 'Filed';
           if (line1) line1.classList.add('completed');
+        } else if (j.is_closed) {
+          nodeReply.classList.add('completed');
+          document.getElementById('stepSubReply').textContent = 'Not Required';
+          if (line1) line1.classList.add('completed');
         } else if (n.days_remaining !== null && n.days_remaining <= 3) {
           nodeReply.classList.add('critical');
           document.getElementById('stepSubReply').textContent = `${n.days_remaining}d Left!`;
@@ -2744,7 +2950,11 @@
         }
 
         // Step 3: Order
-        if (o.has_order) {
+        if (j.is_closed) {
+          nodeOrder.classList.add('completed');
+          document.getElementById('stepSubOrder').textContent = j.closure_title || 'Concluded';
+          if (line2) line2.classList.add('completed');
+        } else if (o.has_order) {
           nodeOrder.classList.add('completed');
           document.getElementById('stepSubOrder').textContent = o.order_date || 'Passed';
           if (line2) line2.classList.add('completed');
@@ -2753,7 +2963,11 @@
         }
 
         // Step 4: Appeal
-        if (a.is_appeal_case || (a.status || '').includes('Admitted')) {
+        if (j.is_closed) {
+          nodeAppeal.classList.add('completed');
+          document.getElementById('stepSubAppeal').textContent = 'Concluded';
+          if (line3) line3.classList.add('completed');
+        } else if (a.is_appeal_case || (a.status || '').includes('Admitted')) {
           nodeAppeal.classList.add('completed');
           document.getElementById('stepSubAppeal').textContent = 'Appeal Filed';
           if (line3) line3.classList.add('completed');
@@ -2784,7 +2998,7 @@
         document.getElementById('journeyNoticeBadge').className = `status-badge ${n.badge_class || 'neutral'}`;
 
         const noticeAlertBox = document.getElementById('journeyNoticeAlertBox');
-        if (n.badge_text) {
+        if (!j.is_closed && n.badge_text) {
           noticeAlertBox.hidden = false;
           noticeAlertBox.className = `journey-alert-box ${n.badge_class || 'info'}`;
           noticeAlertBox.innerHTML = `<span>⏳</span> <span><b>Reply Deadline:</b> ${escapeHtml(n.due_date_to_reply || 'As Applicable*')} — ${escapeHtml(n.badge_text)}</span>`;
@@ -2794,12 +3008,12 @@
         renderDocPills(document.getElementById('journeyNoticeDocsList'), n.documents || []);
 
         // Card 2: Reply Details
-        document.getElementById('journeyReplyStatusVal').textContent = r.status || (r.has_reply ? 'Filed' : 'Pending');
+        document.getElementById('journeyReplyStatusVal').textContent = r.status || (r.has_reply ? 'Filed' : (j.is_closed ? 'Not Required' : 'Pending'));
         document.getElementById('journeyReplyDateVal').textContent = r.reply_date || '—';
         document.getElementById('journeyReplyAgainstVal').textContent = r.reply_filed_against || '—';
         document.getElementById('journeyReplyPhVal').textContent = r.personal_hearing_opted || 'N';
-        document.getElementById('journeyReplyBadge').textContent = r.has_reply ? (r.reply_date ? `Filed on ${r.reply_date}` : 'Submitted') : 'Pending';
-        document.getElementById('journeyReplyBadge').className = `status-badge ${r.badge_class || 'neutral'}`;
+        document.getElementById('journeyReplyBadge').textContent = r.has_reply ? (r.reply_date ? `Filed on ${r.reply_date}` : 'Submitted') : (j.is_closed ? 'Not Required' : 'Pending');
+        document.getElementById('journeyReplyBadge').className = `status-badge ${r.badge_class || (j.is_closed ? 'neutral' : 'warning')}`;
         renderDocPills(document.getElementById('journeyReplyDocsList'), r.documents || []);
 
         // Card 3: Order Details
@@ -2807,14 +3021,14 @@
         document.getElementById('journeyOrderDateVal').textContent = o.order_date || '—';
         document.getElementById('journeyOrderTypeVal').textContent = o.order_type || '—';
         document.getElementById('journeyOrderAdjudicationVal').textContent = o.status || (o.has_order ? 'Order Passed' : 'Pending');
-        document.getElementById('journeyOrderBadge').textContent = o.has_order ? (o.order_date ? `Passed on ${o.order_date}` : 'Passed') : 'Pending';
+        document.getElementById('journeyOrderBadge').textContent = o.status || (o.has_order ? (o.order_date ? `Passed on ${o.order_date}` : 'Passed') : 'Pending');
         document.getElementById('journeyOrderBadge').className = `status-badge ${o.badge_class || 'neutral'}`;
         renderDocPills(document.getElementById('journeyOrderDocsList'), o.documents || []);
 
         // Card 4: Appeal Details
         document.getElementById('journeyAppealOrderDateVal').textContent = a.order_date || '—';
-        document.getElementById('journeyAppealLimitDateVal').textContent = a.limitation_date || '—';
-        document.getElementById('journeyAppealCondDateVal').textContent = a.condonation_date || '—';
+        document.getElementById('journeyAppealLimitDateVal').textContent = a.limitation_date || (j.is_closed ? 'Not Required' : '—');
+        document.getElementById('journeyAppealCondDateVal').textContent = a.condonation_date || (j.is_closed ? 'Not Required' : '—');
         if (a.pre_deposit) {
           const pd = a.pre_deposit;
           const amtStr = pd.total ? `₹${Number(pd.total).toLocaleString('en-IN')}` : '10% Mandatory';
@@ -2826,7 +3040,7 @@
         document.getElementById('journeyAppealBadge').className = `status-badge ${a.badge_class || 'neutral'}`;
 
         const appealAlertBox = document.getElementById('journeyAppealAlertBox');
-        if (a.limitation_date) {
+        if (!j.is_closed && a.limitation_date) {
           appealAlertBox.hidden = false;
           appealAlertBox.className = `journey-alert-box ${a.badge_class || 'info'}`;
           appealAlertBox.innerHTML = `<span>⚖️</span> <span><b>Section 107 Limitation:</b> ${escapeHtml(a.limitation_date)} (90 Days) — ${escapeHtml(a.badge_text || '')}</span>`;
@@ -2855,15 +3069,21 @@
         container.innerHTML = '<span style="font-size:11.5px;color:var(--text-muted);">No documents attached for this stage.</span>';
         return;
       }
-      container.innerHTML = docs.map(d => `
+      container.innerHTML = docs.map(d => {
+        const previewUrl = d.download_url ? `${d.download_url}&inline=true` : '';
+        const downloadUrl = d.download_url || '#';
+        const filename = escapeHtml(d.filename || 'Document.pdf');
+        const docType = escapeHtml(d.document_type || 'Document');
+        return `
         <div class="journey-doc-item">
-          <span class="journey-doc-name" title="${escapeHtml(d.filename)}">📄 ${escapeHtml(d.filename)}</span>
+          <span class="journey-doc-name" title="${filename}" style="cursor:pointer;" onclick="openPdfPreviewModal('${escapeHtml(previewUrl)}', '${filename}', '${docType}')">📄 ${filename}</span>
           <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
             <span style="font-size:11px;color:var(--text-muted);">${escapeHtml(d.file_size || '')}</span>
-            <a class="btn-xs" href="${escapeHtml(d.download_url || '#')}" download style="text-decoration:none;">Download</a>
+            <button type="button" class="journey-pdf-btn" onclick="openPdfPreviewModal('${escapeHtml(previewUrl)}', '${filename}', '${docType}')" title="Preview in Dashboard">👁️ Preview</button>
+            <a class="download-icon-btn" href="${escapeHtml(downloadUrl)}" download style="text-decoration:none;" title="Download PDF file">⬇</a>
           </div>
         </div>
-      `).join('');
+      `;}).join('');
     }
 
     submissionForm.addEventListener('submit', async event => {
@@ -2891,24 +3111,32 @@
 
     document.getElementById('cancelSubmissionEdit').addEventListener('click', () => setSubmissionForm());
 
-    portalCheckButton.addEventListener('click', async () => {
+    async function triggerPortalCheck(mode = 'smart') {
       if (!portalAccount.value) {
         showToast('Choose a configured account first.');
         return;
       }
       portalCheckButton.disabled = true;
+      if (portalDeepSyncButton) portalDeepSyncButton.disabled = true;
+      const isDeep = mode === 'deep_sync';
       try {
-        const response = await fetch(`/api/portal-check?account=${encodeURIComponent(portalAccount.value)}`, {method: 'POST'});
+        const response = await fetch(`/api/portal-check?account=${encodeURIComponent(portalAccount.value)}&mode=${encodeURIComponent(mode)}`, {method: 'POST'});
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || 'Could not start portal check.');
         activePortalJobId = result.job_id;
-        showToast('A browser will open. Complete the CAPTCHA and login there.');
+        showToast(isDeep ? 'Deep Sync started. Complete login if prompted.' : 'A browser will open. Complete the CAPTCHA and login there.');
         pollPortalJob(result.job_id);
       } catch (error) {
         portalCheckButton.disabled = false;
+        if (portalDeepSyncButton) portalDeepSyncButton.disabled = false;
         showToast(error.message || 'Could not start portal check.');
       }
-    });
+    }
+
+    portalCheckButton.addEventListener('click', () => triggerPortalCheck('smart'));
+    if (portalDeepSyncButton) {
+      portalDeepSyncButton.addEventListener('click', () => triggerPortalCheck('deep_sync'));
+    }
 
     singleCaseForm.addEventListener('submit', async event => {
       event.preventDefault();
@@ -3019,6 +3247,9 @@
     // -------------------------------------------------------------
     // Statutory Case Journey & Deadlines Logic (3-Card Click Switcher)
     // -------------------------------------------------------------
+    let rawJourneyIntimationsData = [];
+    let rawJourneyNoticesData = [];
+    let rawJourneyOrdersData = [];
     let journeyIntimationsData = [];
     let journeyNoticesData = [];
     let journeyOrdersData = [];
@@ -3106,164 +3337,202 @@
         const data = await response.json();
         if (!response.ok) throw new Error(data.detail || 'Failed to load journey data');
 
-        journeyIntimationsData = data.intimations || [];
-        journeyNoticesData = data.notices || [];
-        journeyOrdersData = data.orders || [];
+        rawJourneyIntimationsData = data.intimations || [];
+        rawJourneyNoticesData = data.notices || [];
+        rawJourneyOrdersData = data.orders || [];
         const summary = data.summary || {};
 
-        // Update Card 0: Intimations stats
-        const cardIntimationPill = document.getElementById('cardIntimationPill');
-        const cardIntimationTotal = document.getElementById('cardIntimationTotal');
-        const cardIntimationSettled = document.getElementById('cardIntimationSettled');
-        const cardIntimationPending = document.getElementById('cardIntimationPending');
-        const intimationBadge = document.getElementById('journeyIntimationCountBadge');
+        const totalClosed = summary.total_closed_items ?? (
+          rawJourneyIntimationsData.filter(i => i.is_closed).length +
+          rawJourneyNoticesData.filter(n => n.is_closed).length +
+          rawJourneyOrdersData.filter(o => o.is_closed).length
+        );
+        const closedCountLabel = document.getElementById('journeyClosedCountLabel');
+        if (closedCountLabel) closedCountLabel.textContent = totalClosed;
 
-        const totalIntimations = summary.total_intimations ?? journeyIntimationsData.length;
-        const settledIntimations = summary.settled_intimations ?? 0;
-        const pendingIntimations = summary.pending_intimations ?? 0;
+        function renderJourneyTables() {
+          const includeClosed = Boolean(document.getElementById('journeyIncludeClosedToggle')?.checked);
+          journeyIntimationsData = includeClosed ? rawJourneyIntimationsData : rawJourneyIntimationsData.filter(i => !i.is_closed);
+          journeyNoticesData = includeClosed ? rawJourneyNoticesData : rawJourneyNoticesData.filter(n => !n.is_closed);
+          journeyOrdersData = includeClosed ? rawJourneyOrdersData : rawJourneyOrdersData.filter(o => !o.is_closed);
 
-        if (cardIntimationPill) cardIntimationPill.textContent = `${totalIntimations} Intimations`;
-        if (cardIntimationTotal) cardIntimationTotal.textContent = totalIntimations;
-        if (cardIntimationSettled) cardIntimationSettled.textContent = settledIntimations;
-        if (cardIntimationPending) cardIntimationPending.textContent = pendingIntimations;
-        if (intimationBadge) intimationBadge.textContent = `${totalIntimations} Intimations`;
+          // Update Card 0: Intimations stats
+          const cardIntimationPill = document.getElementById('cardIntimationPill');
+          const cardIntimationTotal = document.getElementById('cardIntimationTotal');
+          const cardIntimationSettled = document.getElementById('cardIntimationSettled');
+          const cardIntimationPending = document.getElementById('cardIntimationPending');
+          const intimationBadge = document.getElementById('journeyIntimationCountBadge');
 
-        // Update Card 1: Notice stats
-        const cardNoticePill = document.getElementById('cardNoticePill');
-        const cardNoticeTotal = document.getElementById('cardNoticeTotal');
-        const cardNoticeReplied = document.getElementById('cardNoticeReplied');
-        const cardNoticePending = document.getElementById('cardNoticePending');
-        const noticeBadge = document.getElementById('journeyNoticeCountBadge');
+          const totalIntimations = includeClosed ? (summary.total_intimations ?? rawJourneyIntimationsData.length) : (summary.active_intimations ?? journeyIntimationsData.length);
+          const settledIntimations = summary.settled_intimations ?? 0;
+          const pendingIntimations = summary.pending_intimations ?? 0;
 
-        const totalNotices = summary.total_notices ?? journeyNoticesData.length;
-        const repliedNotices = summary.replied_notices ?? 0;
-        const pendingNotices = summary.pending_notices ?? 0;
+          if (cardIntimationPill) cardIntimationPill.textContent = `${totalIntimations} Intimations`;
+          if (cardIntimationTotal) cardIntimationTotal.textContent = totalIntimations;
+          if (cardIntimationSettled) cardIntimationSettled.textContent = settledIntimations;
+          if (cardIntimationPending) cardIntimationPending.textContent = pendingIntimations;
+          if (intimationBadge) intimationBadge.textContent = `${totalIntimations} Intimations`;
 
-        if (cardNoticePill) cardNoticePill.textContent = `${totalNotices} Notices`;
-        if (cardNoticeTotal) cardNoticeTotal.textContent = totalNotices;
-        if (cardNoticeReplied) cardNoticeReplied.textContent = repliedNotices;
-        if (cardNoticePending) cardNoticePending.textContent = pendingNotices;
-        if (noticeBadge) noticeBadge.textContent = `${totalNotices} Notices`;
+          // Update Card 1: Notice stats
+          const cardNoticePill = document.getElementById('cardNoticePill');
+          const cardNoticeTotal = document.getElementById('cardNoticeTotal');
+          const cardNoticeReplied = document.getElementById('cardNoticeReplied');
+          const cardNoticePending = document.getElementById('cardNoticePending');
+          const noticeBadge = document.getElementById('journeyNoticeCountBadge');
 
-        // Update Card 2: Order stats
-        const cardOrderPill = document.getElementById('cardOrderPill');
-        const cardOrderTotal = document.getElementById('cardOrderTotal');
-        const cardOrderActiveAppeals = document.getElementById('cardOrderActiveAppeals');
-        const orderBadge = document.getElementById('journeyOrderCountBadge');
+          const totalNotices = includeClosed ? (summary.total_notices ?? rawJourneyNoticesData.length) : (summary.active_notices ?? journeyNoticesData.length);
+          const repliedNotices = summary.replied_notices ?? 0;
+          const pendingNotices = summary.pending_notices ?? 0;
 
-        const totalOrders = summary.total_orders ?? journeyOrdersData.length;
-        const activeAppeals = summary.active_appeals ?? 0;
+          if (cardNoticePill) cardNoticePill.textContent = `${totalNotices} Notices`;
+          if (cardNoticeTotal) cardNoticeTotal.textContent = totalNotices;
+          if (cardNoticeReplied) cardNoticeReplied.textContent = repliedNotices;
+          if (cardNoticePending) cardNoticePending.textContent = pendingNotices;
+          if (noticeBadge) noticeBadge.textContent = `${totalNotices} Notices`;
 
-        if (cardOrderPill) cardOrderPill.textContent = `${totalOrders} Orders`;
-        if (cardOrderTotal) cardOrderTotal.textContent = totalOrders;
-        if (cardOrderActiveAppeals) cardOrderActiveAppeals.textContent = activeAppeals;
-        if (orderBadge) orderBadge.textContent = `${totalOrders} Orders`;
+          // Update Card 2: Order stats
+          const cardOrderPill = document.getElementById('cardOrderPill');
+          const cardOrderTotal = document.getElementById('cardOrderTotal');
+          const cardOrderActiveAppeals = document.getElementById('cardOrderActiveAppeals');
+          const orderBadge = document.getElementById('journeyOrderCountBadge');
 
-        // Ensure current active container is respected
-        setJourneyTab(currentJourneyTab);
+          const totalOrders = includeClosed ? (summary.total_orders ?? rawJourneyOrdersData.length) : (summary.active_orders ?? journeyOrdersData.length);
+          const activeAppeals = summary.active_appeals ?? 0;
 
-        function cleanDateStr(d) {
-          return String(d || '').split('|')[0].trim();
-        }
+          if (cardOrderPill) cardOrderPill.textContent = `${totalOrders} Orders`;
+          if (cardOrderTotal) cardOrderTotal.textContent = totalOrders;
+          if (cardOrderActiveAppeals) cardOrderActiveAppeals.textContent = activeAppeals;
+          if (orderBadge) orderBadge.textContent = `${totalOrders} Orders`;
 
-        // Render Table 0: Pre-Notice Intimations
-        if (intimationRows) {
-          if (!journeyIntimationsData.length) {
-            intimationRows.innerHTML = '<tr><td colspan="7" class="empty">No intimation records match the selected filter.</td></tr>';
-          } else {
-            intimationRows.innerHTML = journeyIntimationsData.map(item => `
-              <tr>
-                <td>
-                  <a class="journey-case-link" href="#caseIdView" onclick="filterCaseById('${escapeHtml(item.case_id)}', '${escapeHtml(item.account_id)}')" title="View Case Timeline">
-                    <strong>${escapeHtml(item.case_id || item.intimation_id)}</strong>
-                  </a>
-                </td>
-                <td><strong style="font-family:monospace;font-size:12px;">${escapeHtml(item.intimation_id)}</strong></td>
-                <td>
-                  <div style="font-weight:600;color:var(--text);">${escapeHtml(item.intimation_type || 'Intimation')}</div>
-                  <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(item.account_id)} &bull; ${escapeHtml(item.case_type)}</div>
-                </td>
-                <td>${escapeHtml(cleanDateStr(item.issue_date) || '-')}</td>
-                <td><strong>${escapeHtml(cleanDateStr(item.due_date) || '-')}</strong></td>
-                <td><span class="badge ${escapeHtml(item.badge_class || 'info')}">${escapeHtml(cleanDateStr(item.badge_text) || item.status || 'Active')}</span></td>
-                <td>
-                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                    ${item.pdf_url ? `<a href="${escapeHtml(item.pdf_url)}" target="_blank" class="download-link" title="Download Intimation PDF">PDF</a>` : ''}
-                    <button type="button" class="journey-action-btn" onclick="openCaseJourneyModal('${escapeHtml(item.account_id)}', '${escapeHtml(item.intimation_id)}', '${escapeHtml(item.case_type)}')" title="View Full Statutory Case Journey">
-                      Journey
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            `).join('');
+          // Ensure current active container is respected
+          setJourneyTab(currentJourneyTab);
+
+          function cleanDateStr(d) {
+            return String(d || '').split('|')[0].trim();
+          }
+
+          // Render Table 0: Pre-Notice Intimations
+          if (intimationRows) {
+            if (!journeyIntimationsData.length) {
+              intimationRows.innerHTML = '<tr><td colspan="7" class="empty">No intimation records match the selected filter.</td></tr>';
+            } else {
+              intimationRows.innerHTML = journeyIntimationsData.map(item => `
+                <tr${item.is_closed ? ' style="opacity:0.88;background:rgba(16,185,129,0.03);"' : ''}>
+                  <td>
+                    <a class="journey-case-link" href="#caseIdView" onclick="filterCaseById('${escapeHtml(item.case_id)}', '${escapeHtml(item.account_id)}')" title="View Case Timeline">
+                      <strong>${escapeHtml(item.case_id || item.intimation_id)}</strong>
+                    </a>
+                  </td>
+                  <td><strong style="font-family:monospace;font-size:12px;">${escapeHtml(item.intimation_id)}</strong></td>
+                  <td>
+                    <div style="font-weight:600;color:var(--text);">${escapeHtml(item.intimation_type || 'Intimation')}</div>
+                    <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(item.account_id)} &bull; ${escapeHtml(item.case_type)}</div>
+                  </td>
+                  <td>${escapeHtml(cleanDateStr(item.issue_date) || '-')}</td>
+                  <td><strong>${escapeHtml(cleanDateStr(item.due_date) || '-')}</strong></td>
+                  <td><span class="badge ${escapeHtml(item.badge_class || 'info')}">${escapeHtml(cleanDateStr(item.badge_text) || item.status || 'Active')}</span></td>
+                  <td>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                      ${item.pdf_url ? `
+                        <button type="button" class="journey-pdf-btn" onclick="openPdfPreviewModal('${escapeHtml(item.pdf_url)}', '${escapeHtml(item.pdf_name || item.intimation_id + '.pdf')}', '${escapeHtml(item.account_id)} • ${escapeHtml(item.case_type)}')" title="Preview Intimation PDF in Dashboard">
+                          👁️ PDF
+                        </button>
+                        <a href="${escapeHtml(item.pdf_url)}" download class="download-icon-btn" title="Download Intimation PDF file">⬇</a>
+                      ` : ''}
+                      <button type="button" class="journey-action-btn" onclick="openCaseJourneyModal('${escapeHtml(item.account_id)}', '${escapeHtml(item.intimation_id)}', '${escapeHtml(item.case_type)}')" title="View Full Statutory Case Journey">
+                        Journey
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              `).join('');
+            }
+          }
+
+          // Render Table 1: Pre-Order Notices
+          if (noticeRows) {
+            if (!journeyNoticesData.length) {
+              noticeRows.innerHTML = '<tr><td colspan="8" class="empty">No notice records match the selected filter.</td></tr>';
+            } else {
+              noticeRows.innerHTML = journeyNoticesData.map(item => `
+                <tr${item.is_closed ? ' style="opacity:0.88;background:rgba(16,185,129,0.03);"' : ''}>
+                  <td>
+                    <a class="journey-case-link" href="#caseIdView" onclick="filterCaseById('${escapeHtml(item.case_id)}', '${escapeHtml(item.account_id)}')" title="View Case Timeline">
+                      <strong>${escapeHtml(item.case_id || item.notice_id)}</strong>
+                    </a>
+                  </td>
+                  <td><strong style="font-family:monospace;font-size:12px;">${escapeHtml(item.notice_id)}</strong></td>
+                  <td>
+                    <div style="font-weight:600;color:var(--text);">${escapeHtml(item.notice_type || 'Notice')}</div>
+                    <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(item.account_id)} &bull; ${escapeHtml(item.case_type)}</div>
+                  </td>
+                  <td>${escapeHtml(cleanDateStr(item.issue_date) || '-')}</td>
+                  <td><strong>${escapeHtml(cleanDateStr(item.due_date) || '-')}</strong></td>
+                  <td>${item.reply_date && item.reply_date !== '-' ? `<span style="font-weight:700;color:var(--green);">${escapeHtml(cleanDateStr(item.reply_date))}</span>` : (item.is_closed ? '<span style="color:var(--text-muted);font-weight:500;">Not Required</span>' : '<span style="color:var(--text-muted);">&mdash;</span>')}</td>
+                  <td><span class="badge ${escapeHtml(item.badge_class || 'info')}">${escapeHtml(cleanDateStr(item.badge_text) || item.status || 'Active')}</span></td>
+                  <td>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                      ${item.pdf_url ? `
+                        <button type="button" class="journey-pdf-btn" onclick="openPdfPreviewModal('${escapeHtml(item.pdf_url)}', '${escapeHtml(item.pdf_name || item.notice_id + '.pdf')}', '${escapeHtml(item.account_id)} • ${escapeHtml(item.case_type)}')" title="Preview Notice PDF in Dashboard">
+                          👁️ PDF
+                        </button>
+                        <a href="${escapeHtml(item.pdf_url)}" download class="download-icon-btn" title="Download Notice PDF file">⬇</a>
+                      ` : ''}
+                      <button type="button" class="journey-action-btn" onclick="openCaseJourneyModal('${escapeHtml(item.account_id)}', '${escapeHtml(item.notice_id)}', '${escapeHtml(item.case_type)}')" title="View Full Statutory Case Journey">
+                        Journey
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              `).join('');
+            }
+          }
+
+          // Render Table 2: Post-Order Appeals (+90 Days)
+          if (orderRows) {
+            if (!journeyOrdersData.length) {
+              orderRows.innerHTML = '<tr><td colspan="7" class="empty">No order records match the selected filter.</td></tr>';
+            } else {
+              orderRows.innerHTML = journeyOrdersData.map(item => `
+                <tr${item.is_closed ? ' style="opacity:0.88;background:rgba(16,185,129,0.03);"' : ''}>
+                  <td>
+                    <a class="journey-case-link" href="#caseIdView" onclick="filterCaseById('${escapeHtml(item.case_id)}', '${escapeHtml(item.account_id)}')" title="View Case Timeline">
+                      <strong>${escapeHtml(item.case_id || item.order_id)}</strong>
+                    </a>
+                  </td>
+                  <td><strong style="font-family:monospace;font-size:12px;">${escapeHtml(item.order_id)}</strong></td>
+                  <td>
+                    <div style="font-weight:600;color:var(--text);">${escapeHtml(item.order_type || 'Order')}</div>
+                    <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(item.account_id)} &bull; ${escapeHtml(item.case_type)}</div>
+                  </td>
+                  <td>${escapeHtml(cleanDateStr(item.order_date) || '-')}</td>
+                  <td><strong style="color:${item.is_closed ? 'var(--text-muted)' : 'var(--primary)'};">${escapeHtml(cleanDateStr(item.appeal_due_date) || '-')}</strong></td>
+                  <td><span class="badge ${escapeHtml(item.badge_class || 'info')}">${escapeHtml(item.badge_text || item.status || 'Active')}</span></td>
+                  <td>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                      ${item.pdf_url ? `
+                        <button type="button" class="journey-pdf-btn" onclick="openPdfPreviewModal('${escapeHtml(item.pdf_url)}', '${escapeHtml(item.pdf_name || item.order_id + '.pdf')}', '${escapeHtml(item.account_id)} • ${escapeHtml(item.case_type)}')" title="Preview Order PDF in Dashboard">
+                          👁️ PDF
+                        </button>
+                        <a href="${escapeHtml(item.pdf_url)}" download class="download-icon-btn" title="Download Order PDF file">⬇</a>
+                      ` : ''}
+                      <button type="button" class="journey-action-btn" onclick="openCaseJourneyModal('${escapeHtml(item.account_id)}', '${escapeHtml(item.order_id)}', '${escapeHtml(item.case_type)}')" title="View Full Statutory Case Journey">
+                        Journey
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              `).join('');
+            }
           }
         }
 
-        // Render Table 1: Pre-Order Notices
-        if (noticeRows) {
-          if (!journeyNoticesData.length) {
-            noticeRows.innerHTML = '<tr><td colspan="8" class="empty">No notice records match the selected filter.</td></tr>';
-          } else {
-            noticeRows.innerHTML = journeyNoticesData.map(item => `
-              <tr>
-                <td>
-                  <a class="journey-case-link" href="#caseIdView" onclick="filterCaseById('${escapeHtml(item.case_id)}', '${escapeHtml(item.account_id)}')" title="View Case Timeline">
-                    <strong>${escapeHtml(item.case_id || item.notice_id)}</strong>
-                  </a>
-                </td>
-                <td><strong style="font-family:monospace;font-size:12px;">${escapeHtml(item.notice_id)}</strong></td>
-                <td>
-                  <div style="font-weight:600;color:var(--text);">${escapeHtml(item.notice_type || 'Notice')}</div>
-                  <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(item.account_id)} &bull; ${escapeHtml(item.case_type)}</div>
-                </td>
-                <td>${escapeHtml(cleanDateStr(item.issue_date) || '-')}</td>
-                <td><strong>${escapeHtml(cleanDateStr(item.due_date) || '-')}</strong></td>
-                <td>${item.reply_date && item.reply_date !== '-' ? `<span style="font-weight:700;color:var(--green);">${escapeHtml(cleanDateStr(item.reply_date))}</span>` : '<span style="color:var(--text-muted);">&mdash;</span>'}</td>
-                <td><span class="badge ${escapeHtml(item.badge_class || 'info')}">${escapeHtml(cleanDateStr(item.badge_text) || item.status || 'Active')}</span></td>
-                <td>
-                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                    ${item.pdf_url ? `<a href="${escapeHtml(item.pdf_url)}" target="_blank" class="download-link" title="Download Notice PDF">PDF</a>` : ''}
-                    <button type="button" class="journey-action-btn" onclick="openCaseJourneyModal('${escapeHtml(item.account_id)}', '${escapeHtml(item.notice_id)}', '${escapeHtml(item.case_type)}')" title="View Full Statutory Case Journey">
-                      Journey
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            `).join('');
-          }
-        }
+        renderJourneyTables();
 
-        // Render Table 2: Post-Order Appeals (+90 Days)
-        if (orderRows) {
-          if (!journeyOrdersData.length) {
-            orderRows.innerHTML = '<tr><td colspan="7" class="empty">No order records match the selected filter.</td></tr>';
-          } else {
-            orderRows.innerHTML = journeyOrdersData.map(item => `
-              <tr>
-                <td>
-                  <a class="journey-case-link" href="#caseIdView" onclick="filterCaseById('${escapeHtml(item.case_id)}', '${escapeHtml(item.account_id)}')" title="View Case Timeline">
-                    <strong>${escapeHtml(item.case_id || item.order_id)}</strong>
-                  </a>
-                </td>
-                <td><strong style="font-family:monospace;font-size:12px;">${escapeHtml(item.order_id)}</strong></td>
-                <td>
-                  <div style="font-weight:600;color:var(--text);">${escapeHtml(item.order_type || 'Order')}</div>
-                  <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(item.account_id)} &bull; ${escapeHtml(item.case_type)}</div>
-                </td>
-                <td>${escapeHtml(cleanDateStr(item.order_date) || '-')}</td>
-                <td><strong style="color:var(--primary);">${escapeHtml(cleanDateStr(item.appeal_due_date) || '-')}</strong></td>
-                <td><span class="badge ${escapeHtml(item.badge_class || 'info')}">${escapeHtml(item.badge_text || item.status || 'Active')}</span></td>
-                <td>
-                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                    ${item.pdf_url ? `<a href="${escapeHtml(item.pdf_url)}" target="_blank" class="download-link" title="Download Order PDF">PDF</a>` : ''}
-                    <button type="button" class="journey-action-btn" onclick="openCaseJourneyModal('${escapeHtml(item.account_id)}', '${escapeHtml(item.order_id)}', '${escapeHtml(item.case_type)}')" title="View Full Statutory Case Journey">
-                      Journey
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            `).join('');
-          }
+        const closedToggle = document.getElementById('journeyIncludeClosedToggle');
+        if (closedToggle && !closedToggle.dataset.bound) {
+          closedToggle.dataset.bound = 'true';
+          closedToggle.addEventListener('change', renderJourneyTables);
         }
       } catch (err) {
         if (intimationRows) intimationRows.innerHTML = `<tr><td colspan="7" class="empty" style="color:var(--red);">Error loading intimations: ${escapeHtml(err.message)}</td></tr>`;

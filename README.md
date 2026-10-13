@@ -18,6 +18,16 @@ An enterprise-ready, local-first GST Notice & Order intelligence platform with d
   - **Safe Account Removal**: **"🗑️ Remove"** accounts from configuration while preserving downloaded PDF archives.
   - **Live State Sync**: Adding or removing accounts immediately synchronizes portal check selectors, archive cards, and metric counts.
 
+- **⚡ Smart Auto-Check + 🔄 Deep Sync Dual-Mode Crawler:**
+  - **`⚡ Check portal` (Smart Auto-Check)**: Ultra-fast delta scan (~15–20 sec). Detects newly published notices and portal status transitions without opening unchanged cases.
+  - **`🔄 Deep Sync` (Case Evolution Audit)**: Thorough audit across all active proceedings. Re-inspects case folders for newly added tabs (`REPLIES`, `ORDERS`), personal hearing notices, and newly uploaded PDFs without downloading duplicates.
+  - **Intelligent Terminal Case Skipping**: Permanently skips concluded/closed cases (`"Order for dropping proceedings issued"`, `"Application rejected"`, `"withdrawn"`, `"disposed"`, `"dismissed"`) in both modes, saving ~70% crawler time and eliminating portal rate-limit risks.
+  - **Full technical breakdown**: See [SMART_SYNC_AND_EVOLUTION_GUIDE.md](file:///d:/GST_Extract/SMART_SYNC_AND_EVOLUTION_GUIDE.md) for complete legal, architectural, and operational details.
+
+- **📄 In-Dashboard PDF Preview Modal:**
+  - View any notice, SCN, reply, or assessment order PDF directly inside the dashboard with zero downloads required.
+  - Includes zoom, native browser PDF controls, 1-click **"↗ Open in New Tab"**, and **"⬇ Download"**.
+
 - **📁 Incremental & Resume-Safe Extraction:**
   - Automatically scans and paginates across all portal notice and order menus:
     - *Additional Notices and Orders*

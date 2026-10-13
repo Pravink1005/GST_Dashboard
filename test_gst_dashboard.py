@@ -1043,5 +1043,263 @@ def test_journey_intimations_extraction(tmp_path):
     assert res["summary"]["settled_intimations"] == 1
 
 
+def test_is_case_closed_status():
+    assert gst_dashboard.is_case_closed_status("Order for dropping proceedings issued") == (True, "dropped", "Proceedings Dropped")
+    assert gst_dashboard.is_case_closed_status("Application rejected") == (True, "rejected", "Application Rejected")
+    assert gst_dashboard.is_case_closed_status("Demand Withdrawn by Taxpayer") == (True, "withdrawn", "Demand Withdrawn")
+    assert gst_dashboard.is_case_closed_status("Case disposed of") == (True, "disposed", "Proceedings Disposed")
+    assert gst_dashboard.is_case_closed_status("Appeal dismissed") == (True, "dismissed", "Dismissed")
+    assert gst_dashboard.is_case_closed_status("Pending Reply") == (False, "", "")
+    assert gst_dashboard.is_case_closed_status("Order for creation of demand issued") == (False, "", "")
+    assert gst_dashboard.is_case_closed_status("") == (False, "", "")
+    assert gst_dashboard.is_case_closed_status(None) == (False, "", "")
+
+
+def test_statutory_case_journey_closed_cases(tmp_path):
+    downloads = tmp_path / "downloads"
+    account_root = downloads / "SRS_Imp17"
+    database_path = tmp_path / "dashboard.sqlite3"
+    case_folder = account_root / "Determination_Of_Tax" / "ZD330423015616Q__Determination_Of_Tax"
+    tab_data_dir = case_folder / "tab_data"
+    tab_data_dir.mkdir(parents=True)
+
+    notices_csv = tab_data_dir / "NOTICES.csv"
+    notices_csv.write_text(
+        "Table_Name,Type,Reference Number,Issue Date,Due Date to Reply/PH,Personal Hearing,Section,Attachments,Action (Personal Hearing)\n"
+        "NOTICES_1,SCN and DRC-01,ZD330423015616Q,20/04/2023,19/05/2023,No,73,SCN.pdf,Accept\n",
+        encoding="utf-8-sig",
+    )
+
+    tab_data_tables = [{
+        "table_name": "NOTICES",
+        "headers": ["Table_Name", "Type", "Reference Number", "Issue Date", "Due Date to Reply/PH"],
+        "rows": [{
+            "Table_Name": "NOTICES_1",
+            "Type": "SCN and DRC-01",
+            "Reference Number": "ZD330423015616Q",
+            "Issue Date": "20/04/2023",
+            "Due Date to Reply/PH": "19/05/2023",
+        }],
+    }]
+
+    gst_dashboard.initialize_database(database_path)
+
+    # 1. Dropped case journey
+    journey_dropped = gst_dashboard.build_statutory_case_journey(
+        account_id="SRS_Imp17",
+        notice_id="ZD330423015616Q",
+        resolved_case_type="Determination_Of_Tax",
+        case_folder=case_folder,
+        banner_info={"Status": "Order for dropping proceedings issued", "Case_ID": "AD330223017628C"},
+        notice_row={"issue_date": "20/04/2023", "due_date": "19/05/2023", "case_status": "Order for dropping proceedings issued"},
+        docs_payload=[],
+        tab_data_tables=tab_data_tables,
+        downloads_dir=downloads,
+        database_path=database_path,
+        order_date_fallback="25/04/2023",
+    )
+    assert journey_dropped["is_closed"] is True
+    assert journey_dropped["closure_type"] == "dropped"
+    assert journey_dropped["closure_title"] == "Proceedings Dropped"
+    assert journey_dropped["notice"]["days_remaining"] is None
+    assert journey_dropped["notice"]["status"] == "Proceedings Dropped"
+    assert journey_dropped["appeal"]["days_remaining"] is None
+    assert "Dropped" in journey_dropped["appeal"]["status"]
+
+    # 2. Rejected case journey
+    journey_rejected = gst_dashboard.build_statutory_case_journey(
+        account_id="SRS_Imp17",
+        notice_id="ZD330226058761G",
+        resolved_case_type="Appeal",
+        case_folder=case_folder,
+        banner_info={"Status": "Application rejected", "Case_ID": "AD331225062034L"},
+        notice_row={"issue_date": "20/02/2026", "due_date": "19/03/2026", "case_status": "Application rejected"},
+        docs_payload=[],
+        tab_data_tables=[],
+        downloads_dir=downloads,
+        database_path=database_path,
+        order_date_fallback="20/02/2026",
+    )
+    assert journey_rejected["is_closed"] is True
+    assert journey_rejected["closure_type"] == "rejected"
+    assert journey_rejected["appeal"]["days_remaining"] is None
+    assert journey_rejected["appeal"]["status"] == "Application Rejected"
+
+
+def test_compliance_journey_closed_case_filtering_and_counts(tmp_path):
+    downloads = tmp_path / "downloads"
+    account_root = downloads / "SRS_Imp17"
+    database_path = tmp_path / "dashboard.sqlite3"
+    case_folder = account_root / "Determination_Of_Tax" / "CASE1__Determination_Of_Tax"
+    tab_data_dir = case_folder / "tab_data"
+    tab_data_dir.mkdir(parents=True)
+
+    # NOTICES.csv with 1 active notice and 1 dropped notice
+    notices_csv = tab_data_dir / "NOTICES.csv"
+    notices_csv.write_text(
+        "Table_Name,Type,Reference Number,Issue Date,Due Date to Reply/PH,Personal Hearing,Section,Attachments,Action (Personal Hearing)\n"
+        "NOTICES_1,SCN and DRC-01,ACTIVE_NOT_1,20/07/2026,19/08/2026,No,73,SCN.pdf,Accept\n"
+        "NOTICES_2,SCN and DRC-01,DROPPED_NOT_1,20/04/2023,19/05/2023,No,73,SCN.pdf,Accept\n",
+        encoding="utf-8-sig",
+    )
+
+    # ORDERS.csv with 1 active order and 1 dropped order
+    orders_csv = tab_data_dir / "ORDERS.csv"
+    orders_csv.write_text(
+        "Table_Name,Type,Order Number,Order Date,Attachments\n"
+        "ORDERS_1,ASSESSMENT ORDER AND GST DRC-07,ACTIVE_ORD_1,16/09/2026,DRC07.pdf\n"
+        "ORDERS_2,ASSESSMENT ORDER AND GST DRC-07,DROPPED_ORD_1,16/04/2023,DRC07.pdf\n",
+        encoding="utf-8-sig",
+    )
+
+    gst_dashboard.initialize_database(database_path)
+    with gst_dashboard.connect_database(database_path) as conn:
+        conn.execute("INSERT OR IGNORE INTO accounts VALUES ('SRS_Imp17', 'SRS Imp 17', '', '2026-01-01')")
+        conn.execute(
+            "INSERT OR REPLACE INTO notices (account_id, notice_id, case_type, case_id, issue_date, due_date, case_status, first_seen_at, last_seen_at) "
+            "VALUES ('SRS_Imp17', 'ACTIVE_NOT_1', 'Determination_Of_Tax', 'CASE_ACT_1', '20/07/2026', '19/08/2026', 'Order for creation of demand issued', '2026-01-01', '2026-01-01')"
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO notices (account_id, notice_id, case_type, case_id, issue_date, due_date, case_status, first_seen_at, last_seen_at) "
+            "VALUES ('SRS_Imp17', 'DROPPED_NOT_1', 'Determination_Of_Tax', 'CASE_DROP_1', '20/04/2023', '19/05/2023', 'Order for dropping proceedings issued', '2026-01-01', '2026-01-01')"
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO notices (account_id, notice_id, case_type, case_id, issue_date, due_date, case_status, first_seen_at, last_seen_at) "
+            "VALUES ('SRS_Imp17', 'ACTIVE_ORD_1', 'Determination_Of_Tax', 'CASE_ACT_1', '16/09/2026', '16/12/2026', 'Order for creation of demand issued', '2026-01-01', '2026-01-01')"
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO notices (account_id, notice_id, case_type, case_id, issue_date, due_date, case_status, first_seen_at, last_seen_at) "
+            "VALUES ('SRS_Imp17', 'DROPPED_ORD_1', 'Determination_Of_Tax', 'CASE_DROP_1', '16/04/2023', '16/07/2023', 'Order for dropping proceedings issued', '2026-01-01', '2026-01-01')"
+        )
+
+    res = gst_dashboard.get_compliance_journey_data(
+        downloads_dir=downloads,
+        database_path=database_path,
+    )
+
+    # Verify notices
+    assert len(res["notices"]) == 2
+    act_not = next(n for n in res["notices"] if n["notice_id"] == "ACTIVE_NOT_1")
+    assert act_not["is_closed"] is False
+    assert act_not["days_left"] is not None
+
+    drop_not = next(n for n in res["notices"] if n["notice_id"] == "DROPPED_NOT_1")
+    assert drop_not["is_closed"] is True
+    assert drop_not["closure_type"] == "dropped"
+    assert drop_not["status"] == "Dropped"
+    assert drop_not["badge_text"] == "Proceedings Dropped"
+    assert drop_not["days_left"] is None
+
+    # Verify orders
+    assert len(res["orders"]) == 2
+    act_ord = next(o for o in res["orders"] if o["order_id"] == "ACTIVE_ORD_1")
+    assert act_ord["is_closed"] is False
+    assert act_ord["days_left"] is not None
+
+    drop_ord = next(o for o in res["orders"] if o["order_id"] == "DROPPED_ORD_1")
+    assert drop_ord["is_closed"] is True
+    assert drop_ord["closure_type"] == "dropped"
+    assert drop_ord["status"] == "Dropped"
+    assert drop_ord["badge_text"] == "Proceedings Dropped"
+    assert drop_ord["days_left"] is None
+
+    # Verify summary counts
+    summary = res["summary"]
+    assert summary["total_notices"] == 2
+    assert summary["active_notices"] == 1
+    assert summary["closed_notices"] == 1
+    assert summary["total_orders"] == 2
+    assert summary["active_orders"] == 1
+    assert summary["closed_orders"] == 1
+    assert summary["total_closed_items"] == 2
+
+
+def test_html_contains_closed_case_controls():
+    html = gst_dashboard.DASHBOARD_PATH.read_text(encoding="utf-8")
+    assert 'id="journeyIncludeClosedToggle"' in html
+    assert 'id="journeyClosedCountLabel"' in html
+    assert 'id="journeyConcludedBanner"' in html
+    assert 'renderJourneyTables' in html
+
+
+def test_pdf_preview_api_endpoints(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(gst_dashboard, "BASE_DIR", tmp_path)
+    downloads = tmp_path / "downloads"
+    account_root = downloads / "SRS_Imp17"
+    pdf_file = account_root / "Appeal" / "ZD123__Appeal" / "ORDERS" / "test_order.pdf"
+    pdf_file.parent.mkdir(parents=True, exist_ok=True)
+    pdf_file.write_bytes(b"%PDF-1.4 test pdf content")
+
+    monkeypatch.setattr(gst_dashboard, "DOWNLOADS_DIR", downloads)
+
+    client = TestClient(gst_dashboard.app)
+
+    # 1. Test /api/download-pdf with path (attachment)
+    rel_path = pdf_file.relative_to(tmp_path).as_posix()
+    res_dl = client.get(f"/api/download-pdf?path={rel_path}")
+    assert res_dl.status_code == 200
+    assert "application/pdf" in res_dl.headers["content-type"]
+    assert "attachment" in res_dl.headers.get("content-disposition", "")
+    assert res_dl.content == b"%PDF-1.4 test pdf content"
+
+    # 2. Test /api/download-pdf with path and inline=true
+    res_inline = client.get(f"/api/download-pdf?path={rel_path}&inline=true")
+    assert res_inline.status_code == 200
+    assert "inline" in res_inline.headers.get("content-disposition", "")
+
+    # 3. Test /api/preview-pdf endpoint (defaults to inline)
+    res_preview = client.get(f"/api/preview-pdf?path={rel_path}")
+    assert res_preview.status_code == 200
+    assert "application/pdf" in res_preview.headers["content-type"]
+    assert "inline" in res_preview.headers.get("content-disposition", "")
+
+    # 4. Traversal protection
+    res_invalid = client.get("/api/download-pdf?path=../../outside.pdf")
+    assert res_invalid.status_code == 404
+
+
+def test_html_contains_pdf_preview_modal():
+    html = gst_dashboard.DASHBOARD_PATH.read_text(encoding="utf-8")
+    assert 'id="pdfPreviewModalBackdrop"' in html
+    assert 'id="pdfPreviewIframe"' in html
+    assert 'id="pdfPreviewTitle"' in html
+    assert 'id="pdfPreviewNewTabBtn"' in html
+    assert 'id="pdfPreviewDownloadBtn"' in html
+    assert 'openPdfPreviewModal' in html
+    assert 'closePdfPreviewModal' in html
+
+
+def test_html_contains_deep_sync_button():
+    html = gst_dashboard.DASHBOARD_PATH.read_text(encoding="utf-8")
+    assert 'id="portalDeepSyncButton"' in html
+    assert 'Deep Sync' in html
+    assert 'triggerPortalCheck' in html
+
+
+def test_api_portal_check_accepts_mode(monkeypatch):
+    from fastapi.testclient import TestClient
+    import gst_portal_worker
+
+    called_args = []
+
+    def fake_start_portal_job(account_id, target_notice_id=None, target_case_type=None, sync_mode="smart"):
+        called_args.append((account_id, sync_mode))
+        return {"job_id": "job-test", "status": "queued", "account_id": account_id}
+
+    monkeypatch.setattr(gst_portal_worker, "start_portal_job", fake_start_portal_job)
+
+    client = TestClient(gst_dashboard.app)
+    res_smart = client.post("/api/portal-check?account=SRS_Imp17")
+    assert res_smart.status_code == 200
+    assert called_args[-1] == ("SRS_Imp17", "smart")
+
+    res_deep = client.post("/api/portal-check?account=SRS_Imp17&mode=deep_sync")
+    assert res_deep.status_code == 200
+    assert called_args[-1] == ("SRS_Imp17", "deep_sync")
+
+
+
 
 

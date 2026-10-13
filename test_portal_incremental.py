@@ -264,4 +264,93 @@ def test_safe_write_csv_handles_file_lock_fallback(tmp_path, monkeypatch):
     monkeypatch.setattr("builtins.open", mock_open)
     res = main.safe_write_csv(str(csv_file), ["col1"], [{"col1": "val"}])
     assert res.endswith("_new.csv")
-    assert os.path.exists(res)
+    assert os.path.exists(res)
+
+
+def test_smart_mode_skips_unchanged_cases_and_detects_status_changes():
+    rows = [
+        {"Notice_Demand_Order_Id": "ACTIVE-1", "Type": "Appeal", "Status": "Pending for reply"},
+        {"Notice_Demand_Order_Id": "ACTIVE-2", "Type": "Audit", "Status": "Personal Hearing fixed"},
+        {"Notice_Demand_Order_Id": "DROPPED-1", "Type": "Assessment", "Status": "Order for dropping proceedings issued"},
+        {"Notice_Demand_Order_Id": "NEW-1", "Type": "Orders", "Status": "Notice issued"},
+    ]
+    known_ids = {"ACTIVE-1", "ACTIVE-2", "DROPPED-1"}
+    known_identities = {
+        ("ACTIVE-1", "Appeal"),
+        ("ACTIVE-2", "Audit"),
+        ("DROPPED-1", "Assessment"),
+    }
+    known_status = {
+        ("ACTIVE-1", "Appeal"): "Pending for reply",        # Unchanged
+        ("ACTIVE-2", "Audit"): "Show Cause Notice issued",  # Changed to 'Personal Hearing fixed'
+        ("DROPPED-1", "Assessment"): "Order for dropping proceedings issued",
+    }
+    closed_identities = {("DROPPED-1", "Assessment")}
+
+    # In 'smart' mode:
+    # ACTIVE-1: unchanged status -> SKIP
+    # ACTIVE-2: status changed on portal -> KEEP
+    # DROPPED-1: terminal status -> SKIP
+    # NEW-1: brand new case -> KEEP
+    selected = main.select_unseen_notice_rows(
+        rows,
+        known_ids,
+        known_notice_identities=known_identities,
+        sync_mode="smart",
+        known_status_by_identity=known_status,
+        closed_identities=closed_identities,
+    )
+
+    assert [r["Notice_Demand_Order_Id"] for r in selected] == ["ACTIVE-2", "NEW-1"]
+
+
+def test_deep_sync_keeps_all_active_cases_but_skips_terminal_cases():
+    rows = [
+        {"Notice_Demand_Order_Id": "ACTIVE-1", "Type": "Appeal", "Status": "Pending for reply"},
+        {"Notice_Demand_Order_Id": "ACTIVE-2", "Type": "Audit", "Status": "Show Cause Notice issued"},
+        {"Notice_Demand_Order_Id": "CLOSED-1", "Type": "Assessment", "Status": "Application rejected"},
+        {"Notice_Demand_Order_Id": "CLOSED-2", "Type": "Demand", "Status": "Demand Withdrawn by Taxpayer"},
+        {"Notice_Demand_Order_Id": "NEW-1", "Type": "Orders", "Status": "Pending"},
+    ]
+    known_ids = {"ACTIVE-1", "ACTIVE-2", "CLOSED-1", "CLOSED-2"}
+    known_identities = {
+        ("ACTIVE-1", "Appeal"),
+        ("ACTIVE-2", "Audit"),
+        ("CLOSED-1", "Assessment"),
+        ("CLOSED-2", "Demand"),
+    }
+    known_status = {
+        ("ACTIVE-1", "Appeal"): "Pending for reply",
+        ("ACTIVE-2", "Audit"): "Show Cause Notice issued",
+        ("CLOSED-1", "Assessment"): "Application rejected",
+        ("CLOSED-2", "Demand"): "Demand Withdrawn by Taxpayer",
+    }
+    closed_identities = {
+        ("CLOSED-1", "Assessment"),
+        ("CLOSED-2", "Demand"),
+    }
+
+    # In 'deep_sync' mode:
+    # ACTIVE-1 & ACTIVE-2: open cases -> KEEP (audits tabs & PDFs)
+    # CLOSED-1 & CLOSED-2: terminal cases -> PERMANENTLY SKIPPED
+    # NEW-1: new case -> KEEP
+    selected = main.select_unseen_notice_rows(
+        rows,
+        known_ids,
+        known_notice_identities=known_identities,
+        sync_mode="deep_sync",
+        known_status_by_identity=known_status,
+        closed_identities=closed_identities,
+    )
+
+    assert [r["Notice_Demand_Order_Id"] for r in selected] == ["ACTIVE-1", "ACTIVE-2", "NEW-1"]
+
+
+def test_is_case_closed_status_recognizes_statutory_closure_types():
+    assert main.is_case_closed_status("Order for dropping proceedings issued") == (True, "dropped", "Proceedings Dropped")
+    assert main.is_case_closed_status("Application rejected") == (True, "rejected", "Application Rejected")
+    assert main.is_case_closed_status("Demand Withdrawn by Taxpayer") == (True, "withdrawn", "Demand Withdrawn")
+    assert main.is_case_closed_status("Matter Disposed") == (True, "disposed", "Proceedings Disposed")
+    assert main.is_case_closed_status("Appeal Dismissed") == (True, "dismissed", "Dismissed")
+    assert main.is_case_closed_status("Pending for reply") == (False, "", "")
+    assert main.is_case_closed_status("Show Cause Notice issued") == (False, "", "")

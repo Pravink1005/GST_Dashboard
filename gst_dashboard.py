@@ -1440,10 +1440,10 @@ def api_delete_archive_case(payload: ArchiveDeletePayload) -> dict[str, Any]:
 
 
 @app.post("/api/portal-check")
-def api_start_portal_check(account: str) -> dict[str, str]:
+def api_start_portal_check(account: str, mode: str = "smart") -> dict[str, str]:
     from gst_portal_worker import start_portal_job
 
-    return start_portal_job(account.strip())
+    return start_portal_job(account.strip(), sync_mode=mode.strip().lower())
 
 
 @app.post("/api/portal-retry")
@@ -1619,28 +1619,66 @@ def api_download_pdf_folder(
 
 @app.get("/api/download-pdf")
 def api_download_pdf(
-    document_id: int,
-    account: str,
-    notice: str,
-    case_type: str,
+    document_id: int | None = None,
+    account: str | None = None,
+    notice: str | None = None,
+    case_type: str | None = None,
+    path: str | None = None,
+    inline: bool = False,
 ) -> FileResponse:
-    initialize_database(DATABASE_PATH)
-    with connect_database(DATABASE_PATH) as connection:
-        row = connection.execute(
-            """SELECT file_path, filename FROM documents
-               WHERE document_id = ? AND account_id = ? AND notice_id = ?
-                 AND case_type = ? AND lower(filename) LIKE '%.pdf'""",
-            (document_id, account, notice, normalize_case_type(case_type)),
-        ).fetchone()
-    if row is None:
-        raise HTTPException(status_code=404, detail="Indexed PDF not found.")
-    file_path = (BASE_DIR / row["file_path"]).resolve()
-    if not file_path.is_relative_to(DOWNLOADS_DIR.resolve()) or not file_path.is_file():
-        raise HTTPException(status_code=404, detail="Indexed PDF file is unavailable.")
-    return FileResponse(
-        file_path,
-        media_type="application/pdf",
-        filename=row["filename"],
+    if path:
+        file_path = (BASE_DIR / path.strip()).resolve()
+        if (
+            not file_path.is_relative_to(DOWNLOADS_DIR.resolve())
+            or not file_path.is_file()
+            or not file_path.name.lower().endswith(".pdf")
+        ):
+            raise HTTPException(status_code=404, detail="Requested PDF file is unavailable.")
+        return FileResponse(
+            file_path,
+            media_type="application/pdf",
+            filename=file_path.name,
+            content_disposition_type="inline" if inline else "attachment",
+        )
+
+    if document_id is not None and account and notice:
+        initialize_database(DATABASE_PATH)
+        with connect_database(DATABASE_PATH) as connection:
+            row = connection.execute(
+                """SELECT file_path, filename FROM documents
+                   WHERE document_id = ? AND account_id = ? AND notice_id = ?
+                     AND case_type = ? AND lower(filename) LIKE '%.pdf'""",
+                (document_id, account, notice, normalize_case_type(case_type or "")),
+            ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Indexed PDF not found.")
+        file_path = (BASE_DIR / row["file_path"]).resolve()
+        if not file_path.is_relative_to(DOWNLOADS_DIR.resolve()) or not file_path.is_file():
+            raise HTTPException(status_code=404, detail="Indexed PDF file is unavailable.")
+        return FileResponse(
+            file_path,
+            media_type="application/pdf",
+            filename=row["filename"],
+            content_disposition_type="inline" if inline else "attachment",
+        )
+    raise HTTPException(status_code=422, detail="Provide either path or (document_id, account, notice, case_type).")
+
+
+@app.get("/api/preview-pdf")
+def api_preview_pdf(
+    document_id: int | None = None,
+    account: str | None = None,
+    notice: str | None = None,
+    case_type: str | None = None,
+    path: str | None = None,
+) -> FileResponse:
+    return api_download_pdf(
+        document_id=document_id,
+        account=account,
+        notice=notice,
+        case_type=case_type,
+        path=path,
+        inline=True,
     )
 
 
@@ -1697,6 +1735,30 @@ def generate_dossier_summary_text(
     return "\n".join(lines)
 
 
+def is_case_closed_status(status_str: str) -> tuple[bool, str, str]:
+    """
+    Determines if a GST case status indicates a terminal/closed matter where further
+    statutory action (reply, appeal, pre-deposit) is concluded or not required.
+    Returns: (is_closed: bool, closure_type: str, closure_title: str)
+      closure_type: 'dropped' | 'rejected' | 'withdrawn' | 'disposed' | 'dismissed' | ''
+      closure_title: Human-readable display title (e.g. 'Proceedings Dropped')
+    """
+    s = (status_str or "").strip().lower()
+    if not s:
+        return False, "", ""
+    if "drop" in s:
+        return True, "dropped", "Proceedings Dropped"
+    if "reject" in s:
+        return True, "rejected", "Application Rejected"
+    if "withdrawn" in s or "withdraw" in s:
+        return True, "withdrawn", "Demand Withdrawn"
+    if "dispos" in s:
+        return True, "disposed", "Proceedings Disposed"
+    if "dismiss" in s:
+        return True, "dismissed", "Dismissed"
+    return False, "", ""
+
+
 def build_statutory_case_journey(
     account_id: str,
     notice_id: str,
@@ -1711,6 +1773,9 @@ def build_statutory_case_journey(
     order_date_fallback: str = "",
     pre_deposit_info: dict[str, str] | None = None,
 ) -> dict[str, Any]:
+    case_status_val = (banner_info.get("Status") or (notice_row["case_status"] if notice_row else "") or "").strip()
+    is_closed, closure_type, closure_title = is_case_closed_status(case_status_val)
+
     # 1. Tab data tables extraction
     notices_rows = next((t["rows"] for t in tab_data_tables if t.get("table_name") == "NOTICES"), [])
     replies_rows = next((t["rows"] for t in tab_data_tables if t.get("table_name") == "REPLIES"), [])
@@ -1811,7 +1876,25 @@ def build_statutory_case_journey(
     # Notice Countdown Status
     today = datetime.now().date()
     notice_days_left = None
-    if has_reply:
+    if is_closed:
+        notice_days_left = None
+        if has_reply:
+            notice_status = "Replied"
+            notice_badge_class = "success"
+            notice_badge_text = f"Replied on {reply_date}" if reply_date else "Reply Filed on Portal"
+        elif closure_type == "dropped":
+            notice_status = "Proceedings Dropped"
+            notice_badge_class = "success"
+            notice_badge_text = "Proceedings Dropped"
+        elif closure_type == "rejected":
+            notice_status = "Application Rejected"
+            notice_badge_class = "neutral"
+            notice_badge_text = "Application Rejected"
+        else:
+            notice_status = closure_title
+            notice_badge_class = "neutral"
+            notice_badge_text = closure_title
+    elif has_reply:
         notice_status = "Replied"
         notice_badge_class = "success"
         notice_badge_text = f"Replied on {reply_date}" if reply_date else "Reply Filed on Portal"
@@ -1861,7 +1944,7 @@ def build_statutory_case_journey(
         primary_order.get("Type")
         or ("ASSESSMENT ORDER AND GST DRC-07" if "DRC-07" in banner_info.get("Status", "") else (banner_info.get("Status") or "Order Passed"))
     )
-    has_order = bool(order_date or order_number or "ORDER" in resolved_case_type.upper() or "order" in (banner_info.get("Status") or "").lower())
+    has_order = bool(order_date or order_number or "ORDER" in resolved_case_type.upper() or "order" in (banner_info.get("Status") or "").lower() or is_closed)
     order_raw_attach = primary_order.get("Attachments") or ""
     order_docs = [
         d for d in docs_payload
@@ -1877,7 +1960,23 @@ def build_statutory_case_journey(
         if any(k in d["filename"].upper() or k in d["document_type"].upper() for k in ("APL-01", "APL_01", "APL-02", "APL_02", "ADMIT", "MEMORANDUM"))
     ]
 
-    if d_ord:
+    if is_closed:
+        diff_app = None
+        limitation_str = ""
+        condonation_str = ""
+        if closure_type == "dropped":
+            appeal_status = "Proceedings Dropped"
+            appeal_badge_class = "success"
+            appeal_badge_text = "Proceedings Dropped — No Appeal Required"
+        elif closure_type == "rejected":
+            appeal_status = "Application Rejected"
+            appeal_badge_class = "neutral"
+            appeal_badge_text = "Application Rejected (Concluded)"
+        else:
+            appeal_status = f"{closure_title} (Concluded)"
+            appeal_badge_class = "neutral"
+            appeal_badge_text = closure_title
+    elif d_ord:
         limit_dt = d_ord + timedelta(days=90)
         cond_dt = d_ord + timedelta(days=120)
         diff_app = (limit_dt - today).days
@@ -1920,7 +2019,10 @@ def build_statutory_case_journey(
         "gstin": banner_info.get("Additional_Banner_GSTIN_UIN") or banner_info.get("GSTIN") or "",
         "legal_name": banner_info.get("Additional_Banner_Legal_Name_Trade_Name", ""),
         "tax_periods": banner_info.get("Tax_Periods") or banner_info.get("Additional_Banner_Tax_Periods_s", ""),
-        "case_status": banner_info.get("Status") or (notice_row["case_status"] if notice_row else ""),
+        "case_status": case_status_val,
+        "is_closed": is_closed,
+        "closure_type": closure_type,
+        "closure_title": closure_title,
         "notice": {
             "reference_number": ref_no,
             "type": notice_type,
@@ -1940,8 +2042,8 @@ def build_statutory_case_journey(
             "reply_reference_number": reply_ref_no,
             "reply_filed_against": reply_against,
             "personal_hearing_opted": ph_opted,
-            "status": "Replied on Portal" if has_reply else "Pending Reply",
-            "badge_class": "success" if has_reply else "warning",
+            "status": "Replied on Portal" if has_reply else ("Not Required" if is_closed else "Pending Reply"),
+            "badge_class": "success" if has_reply else ("neutral" if is_closed else "warning"),
             "documents": reply_docs,
         },
         "order": {
@@ -1949,8 +2051,8 @@ def build_statutory_case_journey(
             "order_number": order_number,
             "order_type": order_type,
             "order_date": order_date,
-            "status": "Order Passed" if has_order else "Pending Adjudication",
-            "badge_class": "danger" if any(k in order_type.upper() for k in ("DEMAND", "DRC-07", "DRC07")) else ("success" if "DROP" in order_type.upper() else "info"),
+            "status": closure_title if is_closed else ("Order Passed" if has_order else "Pending Adjudication"),
+            "badge_class": ("success" if closure_type in ("dropped", "withdrawn") else "neutral") if is_closed else ("danger" if any(k in order_type.upper() for k in ("DEMAND", "DRC-07", "DRC07")) else ("success" if "DROP" in order_type.upper() else "info")),
             "documents": order_docs,
         },
         "appeal": {
@@ -2205,7 +2307,9 @@ def get_case_timeline_data(
 
     # Calculate statutory appeal limitation deadline (90 days from Order Date)
     deadline_info = None
-    if order_date:
+    case_status_raw = banner_info.get("Status") or (notice_row["case_status"] if notice_row else "")
+    closed_case, _, _ = is_case_closed_status(case_status_raw)
+    if not closed_case and order_date:
         for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y"):
             try:
                 dt = datetime.strptime(order_date.strip(), fmt)
@@ -2341,6 +2445,7 @@ def get_compliance_journey_data(
     today = date.today()
 
     case_map: dict[tuple[str, str], dict[str, str]] = {}
+    case_status_by_id: dict[tuple[str, str], str] = {}
     db_rows: list[tuple[str, ...]] = []
     if database_path.is_file():
         try:
@@ -2358,8 +2463,26 @@ def get_compliance_journey_data(
                         "description": desc,
                     }
                     db_rows.append(row)
+                    cstat = (cstatus or "").strip()
+                    if cstat:
+                        case_status_by_id[(acc, nid)] = cstat
+                        if cid:
+                            existing = case_status_by_id.get((acc, cid), "")
+                            if is_case_closed_status(cstat)[0] or not existing:
+                                case_status_by_id[(acc, cid)] = cstat
         except Exception:
             pass
+
+    def resolve_effective_status(acc: str, ref_id: str, case_id_val: str, fallback_stat: str = "") -> tuple[bool, str, str]:
+        stat = case_status_by_id.get((acc, ref_id)) or ""
+        closed, ctype, ctitle = is_case_closed_status(stat)
+        if closed:
+            return True, ctype, ctitle
+        stat = case_status_by_id.get((acc, case_id_val)) or ""
+        closed, ctype, ctitle = is_case_closed_status(stat)
+        if closed:
+            return True, ctype, ctitle
+        return is_case_closed_status(fallback_stat)
 
     journey_intimations: list[dict[str, Any]] = []
     journey_notices: list[dict[str, Any]] = []
@@ -2423,6 +2546,19 @@ def get_compliance_journey_data(
                 folder_ctype = folder_name.split("__")[1] if "__" in folder_name else parent_folder.parent.name
                 cid = case_map.get((acc_id, folder_nid), {}).get("case_id", folder_nid)
 
+                if (parent_folder / "banner.json").is_file():
+                    try:
+                        with (parent_folder / "banner.json").open("r", encoding="utf-8") as bf:
+                            bstat = (json.load(bf).get("Status") or "").strip()
+                            if bstat:
+                                case_status_by_id[(acc_id, folder_nid)] = bstat
+                                if cid:
+                                    existing = case_status_by_id.get((acc_id, cid), "")
+                                    if is_case_closed_status(bstat)[0] or not existing:
+                                        case_status_by_id[(acc_id, cid)] = bstat
+                    except Exception:
+                        pass
+
                 # Scan REPLIES.csv
                 replies_lookup: dict[str, dict[str, str]] = {}
                 replies_csv = tab_dir / "REPLIES.csv"
@@ -2476,15 +2612,32 @@ def get_compliance_journey_data(
                                 rep_info = replies_lookup.get(ref, {})
                                 rep_d = clean_single_date(rep_info.get("reply_date", ""))
 
+                                intimation_cid = (
+                                    case_map.get((acc_id, ref), {}).get("case_id")
+                                    or case_map.get((acc_id, folder_nid), {}).get("case_id")
+                                    or folder_nid
+                                )
+
                                 c_info = case_map.get((acc_id, ref), {}) or case_map.get((acc_id, folder_nid), {})
                                 c_status = c_info.get("case_status", "")
+
+                                int_closed, int_ctype, int_ctitle = resolve_effective_status(acc_id, ref, intimation_cid, c_status)
+                                if not int_closed:
+                                    int_closed, int_ctype, int_ctitle = is_case_closed_status(itype)
 
                                 days_left = None
                                 badge_class = "info"
                                 badge_text = "Intimation Issued"
                                 status_str = "Active"
 
-                                if "DROP" in c_status.upper():
+                                if int_closed:
+                                    badge_class = "success" if int_ctype in ("dropped", "withdrawn") else "neutral"
+                                    badge_text = int_ctitle
+                                    status_str = "Dropped" if int_ctype == "dropped" else int_ctitle
+                                elif "DROP" in c_status.upper():
+                                    int_closed = True
+                                    int_ctype = "dropped"
+                                    int_ctitle = "Proceedings Dropped"
                                     badge_class = "success"
                                     badge_text = "Proceedings Dropped"
                                     status_str = "Dropped"
@@ -2524,12 +2677,6 @@ def get_compliance_journey_data(
                                 if not pdf_url:
                                     pdf_url, pdf_name = find_pdf_url(acc_dir, folder_nid, folder_ctype, "NOTICES")
 
-                                intimation_cid = (
-                                    case_map.get((acc_id, ref), {}).get("case_id")
-                                    or case_map.get((acc_id, folder_nid), {}).get("case_id")
-                                    or folder_nid
-                                )
-
                                 journey_intimations.append({
                                     "account_id": acc_id,
                                     "case_id": intimation_cid,
@@ -2544,6 +2691,9 @@ def get_compliance_journey_data(
                                     "status": status_str,
                                     "badge_class": badge_class,
                                     "badge_text": badge_text,
+                                    "is_closed": int_closed,
+                                    "closure_type": int_ctype,
+                                    "closure_title": int_ctitle,
                                     "pdf_url": pdf_url,
                                     "pdf_name": pdf_name,
                                 })
@@ -2560,7 +2710,7 @@ def get_compliance_journey_data(
                                     r.get("Reference Number")
                                     or r.get("Notice Reference Number")
                                     or folder_nid
-                                ).strip()
+                                )
                                 if not ref or (acc_id, ref) in seen_notices:
                                     continue
                                 seen_notices.add((acc_id, ref))
@@ -2579,10 +2729,25 @@ def get_compliance_journey_data(
                                 rep_d = clean_single_date(rep_info.get("reply_date", ""))
                                 rep_ref = rep_info.get("reply_ref", "")
 
+                                notice_cid = (
+                                    case_map.get((acc_id, ref), {}).get("case_id")
+                                    or case_map.get((acc_id, folder_nid), {}).get("case_id")
+                                    or folder_nid
+                                )
+
+                                not_closed, not_ctype, not_ctitle = resolve_effective_status(acc_id, ref, notice_cid, ntype)
+                                if not not_closed:
+                                    not_closed, not_ctype, not_ctitle = is_case_closed_status(ntype)
+
                                 days_left = None
                                 badge_class = "info"
                                 badge_text = "Pending Reply"
-                                if rep_d:
+
+                                if not_closed:
+                                    badge_class = "success" if not_ctype in ("dropped", "withdrawn") else "neutral"
+                                    badge_text = not_ctitle
+                                    status_str = "Dropped" if not_ctype == "dropped" else not_ctitle
+                                elif rep_d:
                                     badge_class = "success"
                                     badge_text = f"Replied on {rep_d}"
                                     status_str = "Replied"
@@ -2610,11 +2775,6 @@ def get_compliance_journey_data(
                                                 status_str = "Active"
 
                                 pdf_url, pdf_name = find_pdf_url(acc_dir, folder_nid, folder_ctype, "NOTICES")
-                                notice_cid = (
-                                    case_map.get((acc_id, ref), {}).get("case_id")
-                                    or case_map.get((acc_id, folder_nid), {}).get("case_id")
-                                    or folder_nid
-                                )
 
                                 journey_notices.append({
                                     "account_id": acc_id,
@@ -2631,6 +2791,9 @@ def get_compliance_journey_data(
                                     "status": status_str,
                                     "badge_class": badge_class,
                                     "badge_text": badge_text,
+                                    "is_closed": not_closed,
+                                    "closure_type": not_ctype,
+                                    "closure_title": not_ctitle,
                                     "pdf_url": pdf_url,
                                     "pdf_name": pdf_name,
                                 })
@@ -2657,6 +2820,16 @@ def get_compliance_journey_data(
                                     continue
                                 seen_orders.add((acc_id, ord_no))
 
+                                order_cid = (
+                                    case_map.get((acc_id, ord_no), {}).get("case_id")
+                                    or case_map.get((acc_id, folder_nid), {}).get("case_id")
+                                    or folder_nid
+                                )
+
+                                ord_closed, ord_ctype, ord_ctitle = resolve_effective_status(acc_id, ord_no, order_cid, ord_type)
+                                if not ord_closed:
+                                    ord_closed, ord_ctype, ord_ctitle = is_case_closed_status(ord_type)
+
                                 dt = parse_date_str(ord_date)
                                 appeal_limit_str = "-"
                                 condonation_str = "-"
@@ -2665,7 +2838,14 @@ def get_compliance_journey_data(
                                 badge_text = "Order Passed"
                                 status_str = "Active"
 
-                                if "DROP" in ord_type.upper():
+                                if ord_closed:
+                                    badge_class = "success" if ord_ctype in ("dropped", "withdrawn") else "neutral"
+                                    badge_text = ord_ctitle
+                                    status_str = "Dropped" if ord_ctype == "dropped" else ord_ctitle
+                                elif "DROP" in ord_type.upper():
+                                    ord_closed = True
+                                    ord_ctype = "dropped"
+                                    ord_ctitle = "Proceedings Dropped"
                                     badge_class = "success"
                                     badge_text = "Proceedings Dropped"
                                     status_str = "Dropped"
@@ -2703,11 +2883,6 @@ def get_compliance_journey_data(
                                         status_str = "Limitation Period"
 
                                 pdf_url, pdf_name = find_pdf_url(acc_dir, folder_nid, folder_ctype, "ORDERS")
-                                order_cid = (
-                                    case_map.get((acc_id, ord_no), {}).get("case_id")
-                                    or case_map.get((acc_id, folder_nid), {}).get("case_id")
-                                    or folder_nid
-                                )
 
                                 journey_orders.append({
                                     "account_id": acc_id,
@@ -2722,6 +2897,9 @@ def get_compliance_journey_data(
                                     "status": status_str,
                                     "badge_class": badge_class,
                                     "badge_text": badge_text,
+                                    "is_closed": ord_closed,
+                                    "closure_type": ord_ctype,
+                                    "closure_title": ord_ctitle,
                                     "pdf_url": pdf_url,
                                     "pdf_name": pdf_name,
                                 })
@@ -2757,8 +2935,12 @@ def get_compliance_journey_data(
             and not is_intimation
         )
 
+        fb_closed, fb_ctype, fb_ctitle = resolve_effective_status(acc, nid, cid or nid, cstatus)
+        if not fb_closed:
+            fb_closed, fb_ctype, fb_ctitle = is_case_closed_status(desc)
+
         if is_intimation:
-            if (acc, nid) not in seen_intimations:
+            if (acc, nid) not in seen_intimations and (acc, nid) not in seen_notices and (acc, nid) not in seen_orders:
                 seen_intimations.add((acc, nid))
                 iss_d = clean_single_date(
                     d_row.get("REPORT_Report_Issue_Date")
@@ -2781,7 +2963,14 @@ def get_compliance_journey_data(
                 badge_text = cstatus or "Intimation Issued"
                 status_str = "Active"
 
-                if "DROP" in cstatus.upper():
+                if fb_closed:
+                    badge_class = "success" if fb_ctype in ("dropped", "withdrawn") else "neutral"
+                    badge_text = fb_ctitle
+                    status_str = "Dropped" if fb_ctype == "dropped" else fb_ctitle
+                elif "DROP" in cstatus.upper():
+                    fb_closed = True
+                    fb_ctype = "dropped"
+                    fb_ctitle = "Proceedings Dropped"
                     badge_class = "success"
                     badge_text = "Proceedings Dropped"
                     status_str = "Dropped"
@@ -2834,11 +3023,14 @@ def get_compliance_journey_data(
                     "status": status_str,
                     "badge_class": badge_class,
                     "badge_text": badge_text,
+                    "is_closed": fb_closed,
+                    "closure_type": fb_ctype,
+                    "closure_title": fb_ctitle,
                     "pdf_url": pdf_url,
                     "pdf_name": pdf_name,
                 })
         elif is_order:
-            if (acc, nid) not in seen_orders:
+            if (acc, nid) not in seen_orders and (acc, nid) not in seen_notices and (acc, nid) not in seen_intimations:
                 seen_orders.add((acc, nid))
                 ord_date = clean_single_date(
                     d_row.get("ORDERS_Order_Date")
@@ -2854,7 +3046,14 @@ def get_compliance_journey_data(
                 badge_text = cstatus or "Order Passed"
                 status_str = "Active"
 
-                if "DROP" in (cstatus or desc).upper():
+                if fb_closed:
+                    badge_class = "success" if fb_ctype in ("dropped", "withdrawn") else "neutral"
+                    badge_text = fb_ctitle
+                    status_str = "Dropped" if fb_ctype == "dropped" else fb_ctitle
+                elif "DROP" in (cstatus or desc).upper():
+                    fb_closed = True
+                    fb_ctype = "dropped"
+                    fb_ctitle = "Proceedings Dropped"
                     badge_class = "success"
                     badge_text = "Proceedings Dropped"
                     status_str = "Dropped"
@@ -2904,11 +3103,14 @@ def get_compliance_journey_data(
                     "status": status_str,
                     "badge_class": badge_class,
                     "badge_text": badge_text,
+                    "is_closed": fb_closed,
+                    "closure_type": fb_ctype,
+                    "closure_title": fb_ctitle,
                     "pdf_url": pdf_url,
                     "pdf_name": pdf_name,
                 })
         else:
-            if (acc, nid) not in seen_notices:
+            if (acc, nid) not in seen_notices and (acc, nid) not in seen_orders and (acc, nid) not in seen_intimations:
                 seen_notices.add((acc, nid))
                 iss_d = clean_single_date(
                     d_row.get("REPORT_Report_Issue_Date")
@@ -2934,7 +3136,11 @@ def get_compliance_journey_data(
                 days_left = None
                 badge_class = "info"
                 badge_text = "Pending Reply"
-                if rep_d:
+                if fb_closed:
+                    badge_class = "success" if fb_ctype in ("dropped", "withdrawn") else "neutral"
+                    badge_text = fb_ctitle
+                    status_str = "Dropped" if fb_ctype == "dropped" else fb_ctitle
+                elif rep_d:
                     badge_class = "success"
                     badge_text = f"Replied on {rep_d}"
                     status_str = "Replied"
@@ -2977,6 +3183,9 @@ def get_compliance_journey_data(
                     "status": status_str,
                     "badge_class": badge_class,
                     "badge_text": badge_text,
+                    "is_closed": fb_closed,
+                    "closure_type": fb_ctype,
+                    "closure_title": fb_ctitle,
                     "pdf_url": pdf_url,
                     "pdf_name": pdf_name,
                 })
@@ -3016,19 +3225,30 @@ def get_compliance_journey_data(
         "total_intimations": len(journey_intimations),
         "settled_intimations": sum(
             1 for i in journey_intimations
-            if i["status"] in ("Settled", "Replied", "Dropped")
+            if i["status"] in ("Settled", "Replied", "Dropped", "Proceedings Dropped") or i.get("is_closed")
         ),
         "pending_intimations": sum(
             1 for i in journey_intimations
-            if i["status"] in ("Active", "Urgent", "Upcoming", "Overdue")
+            if not i.get("is_closed") and i["status"] in ("Active", "Urgent", "Upcoming", "Overdue")
         ),
         "total_notices": len(journey_notices),
         "replied_notices": sum(1 for n in journey_notices if n["reply_date"] != "-"),
-        "pending_notices": sum(1 for n in journey_notices if n["reply_date"] == "-"),
+        "pending_notices": sum(1 for n in journey_notices if n["reply_date"] == "-" and not n.get("is_closed")),
         "total_orders": len(journey_orders),
         "active_appeals": sum(
             1 for o in journey_orders
-            if o.get("days_left") is not None and 0 <= o["days_left"] <= 90
+            if not o.get("is_closed") and o.get("days_left") is not None and 0 <= o["days_left"] <= 90
+        ),
+        "active_notices": sum(1 for n in journey_notices if not n.get("is_closed")),
+        "closed_notices": sum(1 for n in journey_notices if n.get("is_closed")),
+        "active_orders": sum(1 for o in journey_orders if not o.get("is_closed")),
+        "closed_orders": sum(1 for o in journey_orders if o.get("is_closed")),
+        "active_intimations": sum(1 for i in journey_intimations if not i.get("is_closed")),
+        "closed_intimations": sum(1 for i in journey_intimations if i.get("is_closed")),
+        "total_closed_items": (
+            sum(1 for n in journey_notices if n.get("is_closed"))
+            + sum(1 for o in journey_orders if o.get("is_closed"))
+            + sum(1 for i in journey_intimations if i.get("is_closed"))
         ),
     }
 

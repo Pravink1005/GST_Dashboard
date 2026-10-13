@@ -888,13 +888,50 @@ def notice_identity_text(row):
     return f"{notice_id} | {notice_type}" if notice_type else notice_id
 
 
+def is_case_closed_status(status_str: str) -> tuple[bool, str, str]:
+    """
+    Determines if a GST case status indicates a terminal/closed matter where further
+    statutory action (reply, appeal, pre-deposit) is concluded or not required.
+    Returns: (is_closed: bool, closure_type: str, closure_title: str)
+      closure_type: 'dropped' | 'rejected' | 'withdrawn' | 'disposed' | 'dismissed' | ''
+      closure_title: Human-readable display title (e.g. 'Proceedings Dropped')
+    """
+    s = (status_str or "").strip().lower()
+    if not s:
+        return False, "", ""
+    if "drop" in s:
+        return True, "dropped", "Proceedings Dropped"
+    if "reject" in s:
+        return True, "rejected", "Application Rejected"
+    if "withdrawn" in s or "withdraw" in s:
+        return True, "withdrawn", "Demand Withdrawn"
+    if "dispos" in s:
+        return True, "disposed", "Proceedings Disposed"
+    if "dismiss" in s:
+        return True, "dismissed", "Dismissed"
+    return False, "", ""
+
+
 def select_unseen_notice_rows(
     rows,
     known_notice_ids,
     known_notice_identities=None,
     missing_notice_identities=(),
+    sync_mode="smart",
+    known_status_by_identity=None,
+    closed_identities=(),
 ):
-    """Keep new IDs and known case rows whose output folder is missing."""
+    """
+    Filter portal rows based on sync mode and case lifecycle:
+    - New cases (unknown ID/type) are always kept.
+    - Cases with missing local folders/files are always kept for re-extraction.
+    - Terminal / closed cases (e.g. proceedings dropped, rejected, withdrawn)
+      are PERMANENTLY SKIPPED in both smart and deep_sync modes.
+    - In 'smart' mode: active cases with matching local status are skipped to save time;
+      active cases whose status changed on the portal list are kept for update.
+    - In 'deep_sync' mode: all active (non-terminal) cases are kept so new tabs
+      (REPLIES, ORDERS) and PDFs are audited and downloaded.
+    """
     known_ids = {str(notice_id).strip() for notice_id in known_notice_ids}
     known_identities = (
         {
@@ -908,19 +945,65 @@ def select_unseen_notice_rows(
         (str(notice_id).strip(), str(notice_type).strip())
         for notice_id, notice_type in missing_notice_identities
     }
-    return [
-        row
-        for row in rows
-        if row.get("Notice_Demand_Order_Id", "").strip()
-        and (
-            row.get("Notice_Demand_Order_Id", "").strip() not in known_ids
-            or (
-                known_identities is not None
-                and notice_identity(row) not in known_identities
-            )
-            or notice_identity(row) in missing_identities
+    closed_set = {
+        (str(notice_id).strip(), str(notice_type).strip())
+        for notice_id, notice_type in (closed_identities or ())
+    }
+    status_map = {
+        (str(k[0]).strip(), str(k[1]).strip()): str(v or "").strip()
+        for k, v in (known_status_by_identity or {}).items()
+    }
+
+    selected = []
+    for row in rows:
+        notice_id = row.get("Notice_Demand_Order_Id", "").strip()
+        if not notice_id:
+            continue
+        identity = notice_identity(row)
+
+        is_new_id = notice_id not in known_ids
+        is_new_identity = (
+            known_identities is not None and identity not in known_identities
         )
-    ]
+        is_missing_folder = identity in missing_identities
+
+        # Always re-extract cases whose local artifact directory is missing on disk
+        if is_missing_folder:
+            selected.append(row)
+            continue
+
+        # Check if case is terminal/closed
+        local_status = status_map.get(identity, "")
+        portal_status = str(row.get("Status", "")).strip()
+        is_closed = (
+            identity in closed_set
+            or is_case_closed_status(local_status)[0]
+            or is_case_closed_status(portal_status)[0]
+        )
+
+        # Terminal cases are permanently skipped in both smart and deep sync
+        if is_closed:
+            continue
+
+        # New cases are always extracted
+        if is_new_id or is_new_identity:
+            selected.append(row)
+            continue
+
+        # At this stage, the case is an existing, active (open) case:
+        if sync_mode == "deep_sync":
+            # Deep sync checks all active non-terminal cases for new tabs & PDFs
+            selected.append(row)
+        else:
+            # Smart mode: keep only if portal list displays a status that changed
+            if (
+                portal_status
+                and local_status
+                and portal_status.casefold() != local_status.casefold()
+            ):
+                selected.append(row)
+
+    return selected
 
 
 def select_target_notice_rows(rows, target_identity):
@@ -1023,6 +1106,8 @@ def scrape_current_page_rows(page, page_number):
             if "Date of Issuance" in index_map else "",
             "Due_Date": cells.nth(index_map["Due Date"]).inner_text().strip()
             if "Due Date" in index_map else "",
+            "Status": cells.nth(index_map["Status"]).inner_text().strip()
+            if "Status" in index_map else "",
             "page_number": page_number,
             "row_index": i,
         }
@@ -2983,6 +3068,9 @@ def run_single_account(
     known_notice_identities=None,
     missing_notice_identities=(),
     target_identity=None,
+    sync_mode="smart",
+    known_status_by_identity=None,
+    closed_identities=(),
 ):
     enriched_rows = []
     unresolved_notice_ids = []
@@ -3040,6 +3128,9 @@ def run_single_account(
                 known_notice_ids,
                 known_notice_identities=known_notice_identities,
                 missing_notice_identities=missing_notice_identities,
+                sync_mode=sync_mode,
+                known_status_by_identity=known_status_by_identity,
+                closed_identities=closed_identities,
             )
             new_notice_ids = portal_notice_ids - {
                 str(notice_id).strip() for notice_id in known_notice_ids
@@ -3066,20 +3157,26 @@ def run_single_account(
                 else (
                     f"Portal list complete: {len(portal_notice_ids)} IDs found; "
                     f"{len(new_notice_ids)} are new; "
-                    f"{len(retry_identities)} known folders are missing."
+                    f"{len(retry_identities)} known folders are missing; "
+                    f"{len(main_rows)} case(s) queued for {sync_mode.replace('_', ' ')}."
                 )
             ),
         )
 
         if known_notice_ids is not None and not main_rows:
-            print("No new Notice/Demand Order IDs found for this account.")
+            no_cases_msg = (
+                "Deep Sync complete: All active cases up to date (closed cases skipped)."
+                if sync_mode == "deep_sync"
+                else "No new Notice/Demand Order IDs or case changes found."
+            )
+            print(no_cases_msg)
             browser.close()
             emit_progress(
                 progress_callback,
                 phase="complete",
                 processed=0,
                 failed=0,
-                message="No new Notice/Demand Order IDs found.",
+                message=no_cases_msg,
             )
             return {
                 "total_ids": len(portal_notice_ids),
