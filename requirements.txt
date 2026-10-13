@@ -2,3 +2,5 @@ playwright
 python-dotenv
 pandas
 pytest
+ddddocr
+opencv-python

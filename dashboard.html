@@ -7,299 +7,933 @@
   <style>
     :root {
       color-scheme: light;
-      --paper: #f3f6f2;
+      --bg: #f8fafc;
       --surface: #ffffff;
-      --ink: #17312e;
-      --muted: #61736f;
-      --line: #d8e2dc;
-      --navy: #174b42;
-      --navy-strong: #103a34;
-      --blue: #356eb5;
-      --blue-soft: #edf3f8;
-      --green: #34885f;
-      --green-soft: #eef7f1;
-      --red: #d95c5c;
-      --red-soft: #fff1f1;
-      --gold: #e3b461;
-      --shadow: 0 8px 22px rgba(23, 49, 46, 0.06);
-      font-family: "Bahnschrift", "Segoe UI", sans-serif;
+      --surface-subtle: #f1f5f9;
+      --text: #0f172a;
+      --text-muted: #64748b;
+      --text-subtle: #94a3b8;
+      --line: #e2e8f0;
+      --line-strong: #cbd5e1;
+      --primary: #0f172a;
+      --primary-hover: #1e293b;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --accent-soft: #eff6ff;
+      --accent-border: #bfdbfe;
+      --green: #059669;
+      --green-soft: #ecfdf5;
+      --green-border: #a7f3d0;
+      --red: #dc2626;
+      --red-soft: #fef2f2;
+      --red-border: #fecaca;
+      --amber: #d97706;
+      --amber-soft: #fffbeb;
+      --shadow-xs: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+      --shadow-card: 0 1px 3px 0 rgba(15, 23, 42, 0.06), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 4px 6px -1px rgba(15, 23, 42, 0.07), 0 2px 4px -2px rgba(15, 23, 42, 0.04);
+      --shadow-lg: 0 10px 15px -3px rgba(15, 23, 42, 0.08), 0 4px 6px -4px rgba(15, 23, 42, 0.04);
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", "Helvetica Neue", Arial, sans-serif;
     }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
-    body { margin: 0; background: var(--paper); color: var(--ink); }
-    button, input, select { font: inherit; }
-    .topline { height: 4px; background: linear-gradient(90deg, var(--navy) 0 58%, var(--blue) 58% 84%, var(--gold) 84%); }
-    .shell { max-width: 1400px; margin: 0 auto; padding: 0 30px 52px; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+      line-height: 1.5;
+    }
+    button, input, select, textarea { font: inherit; }
+    .topline { height: 3px; background: linear-gradient(90deg, #2563eb 0%, #3b82f6 50%, #10b981 100%); }
+    .shell { max-width: 1400px; margin: 0 auto; padding: 0 32px 64px; }
+    
+    /* Header */
     header {
-      height: 70px; display: flex; align-items: center; justify-content: space-between; gap: 18px;
-      background: #ffffff; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 12px 12px; padding: 0 20px;
-      box-shadow: 0 4px 14px rgba(23, 49, 46, 0.035);
+      height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 20px;
+      background: #ffffff; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 12px 12px;
+      padding: 0 24px; box-shadow: var(--shadow-sm);
     }
-    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; }
     .brand-mark {
-      width: 34px; height: 34px; display: grid; place-items: center; border-radius: 8px;
-      color: white; background: var(--navy); font-size: 14px; font-weight: 800;
+      width: 36px; height: 36px; display: grid; place-items: center; border-radius: 9px;
+      color: white; background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
+      font-size: 15px; font-weight: 900; box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
     }
-    .brand-stack { display: flex; flex-direction: column; line-height: 1; }
-    .brand-word { font-size: 28px; font-weight: 900; letter-spacing: .04em; color: var(--navy); }
-    .brand-sub { font-size: 10px; letter-spacing: .18em; color: var(--blue); font-weight: 800; margin-left: 2px; }
-    .top-nav { display: flex; align-items: center; gap: 10px; margin-left: 10px; }
+    .brand-stack { display: flex; flex-direction: column; line-height: 1.1; }
+    .brand-word { font-size: 18px; font-weight: 800; letter-spacing: -0.02em; color: var(--text); }
+    .brand-sub { font-size: 10px; letter-spacing: 0.14em; color: var(--accent); font-weight: 700; text-transform: uppercase; }
+    
+    .top-nav { display: flex; align-items: center; gap: 4px; margin-left: 20px; }
     .nav-tab {
-      display: inline-flex; align-items: center; gap: 8px; padding: 11px 14px; border-radius: 8px; border: 1px solid transparent;
-      color: var(--muted); background: transparent; font-weight: 700; text-decoration: none; font-size: 14px;
-      cursor: pointer; white-space: nowrap;
+      display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 8px;
+      color: var(--text-muted); background: transparent; border: none; font-weight: 600; font-size: 13px;
+      cursor: pointer; white-space: nowrap; transition: all .15s ease;
     }
+    .nav-tab:hover { color: var(--text); background: var(--surface-subtle); }
     .nav-tab.active {
-      background: var(--navy); border-color: var(--navy); color: white;
-      box-shadow: 0 4px 10px rgba(23, 75, 66, 0.15);
+      background: var(--primary); color: #ffffff;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.15);
     }
-    .nav-tab:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid rgba(47, 110, 207, .28); outline-offset: 2px; }
-    .header-user {
-      display: inline-flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line);
-      background: #f9fbfd; color: var(--ink); font-weight: 700; font-size: 14px;
+    .nav-tab:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+      outline: 2px solid var(--accent); outline-offset: 2px;
     }
-    .user-avatar {
-      width: 30px; height: 30px; border-radius: 50%; background: linear-gradient(135deg, #eee, #dfeafb); border: 1px solid var(--line);
-      display: grid; place-items: center; font-size: 12px; color: var(--navy);
+    
+    /* Intro Hero */
+    .intro {
+      display: flex; align-items: center; justify-content: space-between; gap: 32px;
+      padding: 28px 0 20px; border-bottom: 1px solid var(--line); margin-bottom: 18px;
     }
-    .intro { display: flex; align-items: center; justify-content: space-between; gap: 28px; padding: 25px 0 16px; border-bottom: 1px solid var(--line); margin-bottom: 13px; }
-    .actions { display: grid; gap: 7px; width: min(100%, 470px); }
-    .portal-command { display: grid; grid-template-columns: minmax(150px, 1fr) auto; gap: 8px; }
-    .single-case-form { display: grid; grid-template-columns: auto minmax(180px, 1fr) minmax(130px, auto) auto; align-items: center; gap: 9px; padding: 10px 0; border-bottom: 1px solid var(--line); }
-    .single-case-label { color: var(--navy); font-size: 12px; font-weight: 800; }
-    .single-case-form input { width: 100%; }
-    .single-case-result { grid-column: 2 / -1; min-height: 16px; color: var(--muted); font-size: 12px; }
-    .single-case-result[data-state="available"] { color: var(--green); font-weight: 700; }
-    .single-case-result[data-state="error"] { color: #a73636; }
-    .utility-actions { display: flex; justify-content: flex-end; gap: 7px; }
-    .eyebrow { color: var(--green); text-transform: uppercase; font-size: 10px; font-weight: 800; letter-spacing: .12em; }
-    h1 { margin: 6px 0 4px; font: 700 36px/1.08 Georgia, "Times New Roman", serif; color: var(--ink); }
-    .intro p { margin: 0; color: var(--muted); font-size: 14px; }
-    .primary { border: 0; border-radius: 7px; padding: 10px 15px; background: var(--navy); color: #fff; font-weight: 700; cursor: pointer; min-height: 40px; box-shadow: 0 4px 12px rgba(23, 75, 66, .16); transition: transform .16s ease, background .16s ease, box-shadow .16s ease; }
-    .primary:hover { background: var(--navy-strong); transform: translateY(-1px); box-shadow: 0 6px 14px rgba(23, 75, 66, .2); }
+    .eyebrow { color: var(--accent); text-transform: uppercase; font-size: 11px; font-weight: 700; letter-spacing: .08em; margin-bottom: 4px; }
+    h1 { margin: 0 0 6px; font-size: 28px; font-weight: 800; letter-spacing: -0.025em; color: var(--text); }
+    .intro p { margin: 0; color: var(--text-muted); font-size: 14px; }
+    
+    .actions { display: grid; gap: 8px; width: min(100%, 480px); }
+    .portal-command { display: grid; grid-template-columns: minmax(160px, 1fr) auto; gap: 8px; }
+    .utility-actions { display: flex; justify-content: flex-end; gap: 8px; }
+    
+    /* Buttons */
+    .primary {
+      border: 0; border-radius: 8px; padding: 9px 16px; background: var(--accent); color: #ffffff;
+      font-weight: 600; font-size: 13px; cursor: pointer; min-height: 38px;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, .25); transition: all .15s ease; display: inline-flex; align-items: center; justify-content: center;
+    }
+    .primary:hover { background: var(--accent-hover); transform: translateY(-1px); box-shadow: 0 4px 10px rgba(37, 99, 235, .3); }
     .primary:disabled { cursor: wait; opacity: .65; transform: none; }
-    .secondary { border: 1px solid var(--line); border-radius: 7px; padding: 9px 12px; background: white; color: var(--navy); font-weight: 700; cursor: pointer; min-height: 38px; transition: border-color .16s ease, background .16s ease; }
-    .secondary:hover { background: #f7faf8; border-color: #b9cdc2; }
+    .secondary {
+      border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; background: var(--surface);
+      color: #334155; font-weight: 600; font-size: 13px; cursor: pointer; min-height: 38px;
+      transition: all .15s ease; display: inline-flex; align-items: center; justify-content: center;
+    }
+    .secondary:hover { background: var(--surface-subtle); border-color: var(--line-strong); }
     .secondary:disabled { cursor: wait; opacity: .6; }
-    .danger {
-      border-color: #e8b7b7; background: #fff7f7; color: #a73636;
+    .danger { border-color: var(--red-border); background: var(--surface); color: var(--red); }
+    .danger:hover { background: var(--red-soft); border-color: #fca5a5; }
+    
+    /* Single Case Search Form */
+    .single-case-form {
+      display: grid; grid-template-columns: auto minmax(180px, 1fr) minmax(140px, auto) auto;
+      align-items: center; gap: 10px; padding: 14px 18px; margin-bottom: 18px;
+      background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md);
+      box-shadow: var(--shadow-xs);
     }
-    .danger:hover { background: #fff1f1; }
-    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 0 14px; overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 4px 14px rgba(23, 49, 46, .035); }
-    .metric {
-      appearance: none; min-width: 0; min-height: 88px; background: transparent; border: 0; border-right: 1px solid var(--line); border-radius: 0; padding: 15px 18px 13px;
-      color: inherit; text-align: left; display: flex; flex-direction: column; justify-content: center; position: relative; overflow: hidden; cursor: pointer;
-      transition: background .16s ease;
+    .single-case-label { color: var(--text); font-size: 13px; font-weight: 700; white-space: nowrap; }
+    .single-case-form input { width: 100%; }
+    .single-case-result { grid-column: 1 / -1; min-height: 16px; color: var(--text-muted); font-size: 12px; margin-top: 2px; }
+    .single-case-result[data-state="available"] { color: var(--green); font-weight: 600; }
+    .single-case-result[data-state="error"] { color: var(--red); font-weight: 600; }
+    
+    /* Portal Progress */
+    .portal-progress {
+      margin: 0 0 18px; padding: 14px 18px; border: 1px solid var(--line); border-left: 4px solid var(--accent);
+      border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-xs);
     }
-    .metric::before {
-      content: ""; position: absolute; inset: 0 auto auto 18px; width: 24px; height: 3px; background: var(--green);
-    }
-    .metric:nth-child(2)::before { background: var(--blue); }
-    .metric:nth-child(3)::before { background: var(--green); }
-    .metric:nth-child(4)::before { background: var(--gold); }
-    .metric:last-child { border-right: 0; }
-    .metric:hover { background: #f7faf8; }
-    .metric:focus-visible { position: relative; z-index: 1; outline-offset: -3px; }
-    .metric-label { color: var(--muted); font-size: 11px; font-weight: 700; }
-    .metric-value { margin-top: 7px; font-size: 26px; font-weight: 800; line-height: 1; color: var(--ink); }
-    .notice { display: flex; gap: 12px; align-items: flex-start; padding: 11px 14px; margin-bottom: 20px; background: #fff8ed; border: 1px solid #f0e2c8; border-left: 3px solid var(--gold); color: #6d5722; font-size: 12px; line-height: 1.5; border-radius: 8px; }
-    .notice strong { color: #4d3a12; }
-    .portal-progress { margin: 0 0 13px; padding: 12px 15px; border: 1px solid var(--line); border-left: 3px solid var(--blue); border-radius: 9px; background: var(--surface); box-shadow: 0 3px 12px rgba(23, 49, 46, .035); }
     .progress-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-    .progress-label { min-width: 0; display: flex; align-items: center; gap: 9px; }
-    .progress-head strong { font-size: 13px; }
-    .portal-indicator { width: 26px; height: 26px; flex: 0 0 26px; display: grid; place-items: center; border-radius: 50%; background: var(--blue-soft); color: var(--blue); font-size: 16px; font-weight: 800; }
-    #portalCounts { max-width: 65%; padding: 5px 9px; border-radius: 999px; background: #f3f6f4; color: var(--muted); font-size: 11px; text-align: right; }
-    .portal-message, .portal-failures { color: var(--muted); font-size: 12px; }
-    .progress-track { height: 4px; margin-top: 9px; overflow: hidden; background: #edf2ef; border-radius: 999px; }
-    .progress-fill { width: 0; height: 100%; background: var(--blue); transition: width .35s ease, background .2s ease; }
-    .portal-progress[data-status="failed"], .portal-progress[data-status="completed_with_errors"] { border-color: #f0c9c9; }
-    .portal-progress[data-status="failed"] .progress-fill, .portal-progress[data-status="completed_with_errors"] .progress-fill { background: linear-gradient(90deg, var(--red) 0%, #cc4c4c 100%); }
-    .portal-progress[data-status="resolved"] { border: 1px solid #b8d8c3; border-left: 3px solid var(--green); background: #f4faf6; animation: portal-resolved .45s ease-out; }
+    .progress-label { min-width: 0; display: flex; align-items: center; gap: 10px; }
+    .progress-head strong { font-size: 13px; font-weight: 700; color: var(--text); }
+    .portal-indicator {
+      width: 26px; height: 26px; flex: 0 0 26px; display: grid; place-items: center; border-radius: 50%;
+      background: var(--accent-soft); color: var(--accent); font-size: 15px; font-weight: 800;
+    }
+    #portalCounts {
+      padding: 4px 10px; border-radius: 999px; background: var(--surface-subtle); color: var(--text-muted);
+      font-size: 11px; font-weight: 600; text-align: right; border: 1px solid var(--line);
+    }
+    .progress-track { height: 5px; margin-top: 10px; overflow: hidden; background: #e2e8f0; border-radius: 999px; }
+    .progress-fill { width: 0; height: 100%; background: linear-gradient(90deg, #2563eb, #3b82f6); border-radius: 999px; transition: width .35s ease; }
+    .portal-progress[data-status="failed"], .portal-progress[data-status="completed_with_errors"] { border-left-color: var(--red); }
+    .portal-progress[data-status="failed"] .progress-fill, .portal-progress[data-status="completed_with_errors"] .progress-fill { background: var(--red); }
+    .portal-progress[data-status="resolved"] { border-left-color: var(--green); }
     .portal-progress[data-status="resolved"] .progress-fill { background: var(--green); }
-    .portal-progress[data-status="resolved"] .progress-head strong { color: var(--green); }
-    .portal-progress[data-status="resolved"] .portal-indicator { background: var(--green); color: white; }
-    .portal-progress[data-status="resolved"] #portalCounts { background: #e4f2e8; color: #276d49; }
-    @keyframes portal-resolved { from { box-shadow: 0 0 0 0 rgba(46, 139, 87, .24); } to { box-shadow: var(--shadow); } }
     .portal-indicator.is-running { animation: portal-spin 1.2s linear infinite; }
     @keyframes portal-spin { to { transform: rotate(360deg); } }
-    .portal-message { margin: 5px 0 0 35px; line-height: 1.45; }
-    .portal-failures { margin: 4px 0 0 35px; color: var(--red); }
-    .portal-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0 0 35px; }
+    .portal-message { margin: 6px 0 0 36px; font-size: 13px; color: var(--text-muted); line-height: 1.4; }
+    .portal-failures { margin: 4px 0 0 36px; color: var(--red); font-size: 12px; font-weight: 600; }
+    .portal-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 0 36px; }
+    
+    /* Metrics Grid */
+    .metrics {
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-bottom: 22px;
+    }
+    @media (max-width: 1100px) {
+      .metrics { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+    }
+    .metric {
+      appearance: none; min-width: 0; min-height: 90px; background: var(--surface);
+      border: 1px solid var(--line); border-radius: var(--radius-md); padding: 18px 20px;
+      color: inherit; text-align: left; display: flex; flex-direction: column; justify-content: center;
+      position: relative; overflow: hidden; cursor: pointer; box-shadow: var(--shadow-card);
+      transition: all .16s ease;
+    }
+    .metric::before {
+      content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--accent);
+    }
+    .metric:nth-child(2)::before { background: var(--green); }
+    .metric:nth-child(3)::before { background: var(--amber); }
+    .metric:nth-child(4)::before { background: #06b6d4; }
+    .metric:nth-child(5)::before { background: #8b5cf6; }
+    .metric:hover {
+      transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--line-strong);
+    }
+    .metric-label { color: var(--text-muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
+    .metric-value { margin-top: 6px; font-size: 28px; font-weight: 800; line-height: 1.1; color: var(--text); letter-spacing: -0.02em; }
+    
+    /* Section Headers */
     .section-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 12px; }
-    h2 { margin: 0; font-size: 17px; }
-    .run-summary { color: var(--muted); font-size: 12px; text-align: right; }
+    h2 { margin: 0; font-size: 18px; font-weight: 800; color: var(--text); letter-spacing: -0.01em; }
+    .run-summary { color: var(--text-muted); font-size: 12px; }
+    
+    /* Filters & Tables */
     .filters {
-      display: flex; gap: 9px; padding: 12px; border: 1px solid var(--line); border-bottom: 0; background: #f7f9fb;
-      border-radius: 8px 8px 0 0; align-items: center;
+      display: flex; gap: 10px; padding: 14px 18px; border: 1px solid var(--line); border-bottom: 1px solid var(--surface-subtle);
+      background: var(--surface); border-radius: var(--radius-md) var(--radius-md) 0 0; align-items: center; flex-wrap: wrap;
     }
-    input, select {
-      color: var(--ink); background: white; border: 1px solid var(--line); border-radius: 7px; padding: 9px 11px; min-height: 38px;
-      box-shadow: inset 0 1px 2px rgba(18, 31, 42, 0.02);
+    input, select, textarea {
+      color: var(--text); background: #ffffff; border: 1px solid var(--line); border-radius: 8px;
+      padding: 8px 12px; min-height: 38px; font-size: 13px; transition: border-color .15s ease, box-shadow .15s ease;
     }
-    input { width: min(360px, 100%); }
-    select { min-width: 190px; }
-    .table-wrap { overflow-x: auto; border: 1px solid var(--line); background: white; border-radius: 0 0 8px 8px; }
-    table { width: 100%; border-collapse: collapse; min-width: 820px; }
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+    input { width: min(340px, 100%); }
+    select { min-width: 180px; }
+    
+    .table-wrap {
+      overflow-x: auto; border: 1px solid var(--line); border-top: 0; background: var(--surface);
+      border-radius: 0 0 var(--radius-md) var(--radius-md); box-shadow: var(--shadow-card);
+    }
+    table { width: 100%; border-collapse: collapse; min-width: 840px; }
     th {
-      padding: 12px 14px; color: var(--muted); text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .08em;
-      background: #f7f9fb; border-bottom: 1px solid var(--line);
+      padding: 12px 18px; color: var(--text-muted); text-align: left; font-size: 11px;
+      text-transform: uppercase; letter-spacing: .06em; font-weight: 700; background: #f8fafc;
+      border-bottom: 1px solid var(--line);
     }
-    td { padding: 13px 14px; border-bottom: 1px solid #edf2f7; vertical-align: top; font-size: 13px; }
+    td { padding: 14px 18px; border-bottom: 1px solid var(--surface-subtle); vertical-align: top; font-size: 13px; color: #334155; }
     tbody tr:last-child td { border-bottom: 0; }
-    tbody tr:hover { background: #f9fbff; }
-    .id { color: var(--blue); font-weight: 800; white-space: nowrap; }
-    .sub { display: block; color: var(--muted); font-size: 11px; margin-top: 4px; max-width: 300px; }
+    tbody tr { transition: background .12s ease; }
+    tbody tr:hover { background: #f8fafc; }
+    
+    .id {
+      color: var(--accent); font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 13px; white-space: nowrap;
+    }
+    .sub { display: block; color: var(--text-muted); font-size: 12px; margin-top: 3px; max-width: 320px; line-height: 1.4; }
     .tag {
-      display: inline-block; border-radius: 999px; padding: 5px 9px; background: var(--blue-soft); color: var(--blue);
-      font-size: 11px; font-weight: 700; border: 1px solid rgba(47, 110, 207, 0.18);
-      max-width: 100%;
+      display: inline-flex; align-items: center; border-radius: 999px; padding: 3px 9px;
+      background: var(--surface-subtle); color: #334155; font-size: 11px; font-weight: 600;
+      border: 1px solid var(--line); white-space: nowrap;
     }
-    .files { display: flex; flex-direction: column; gap: 5px; min-width: 135px; }
-    .download-button { display: inline-block; width: fit-content; max-width: 220px; padding: 8px 10px; color: var(--blue); background: #fff; border: 1px solid #bfd1f5; border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: 700; transition: all .15s ease; }
-    .download-button:hover { color: white; background: var(--blue); border-color: var(--blue); }
-    .download-button.disabled { color: var(--muted); background: #f5f7fa; border-color: var(--line); cursor: default; }
-    .empty { padding: 40px 16px; color: var(--muted); text-align: center; }
-    .foot { margin-top: 13px; color: var(--muted); font-size: 11px; }
-    .view-intro { padding: 25px 0 18px; }
-    .view-intro p { margin: 5px 0 0; color: var(--muted); font-size: 14px; }
-    .submission-grid { display: grid; grid-template-columns: minmax(260px, 350px) minmax(0, 1fr); gap: 18px; align-items: start; }
-    .submission-form { padding: 18px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow); }
-    .submission-form h2 { margin-bottom: 15px; }
-    .form-field { display: grid; gap: 6px; margin-bottom: 12px; }
-    .form-field label { color: var(--muted); font-size: 11px; font-weight: 800; }
-    .form-field input, .form-field select, .form-field textarea { width: 100%; }
-    .form-field textarea { min-height: 76px; resize: vertical; color: var(--ink); background: white; border: 1px solid var(--line); border-radius: 7px; padding: 9px 11px; font: inherit; }
-    .form-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
-    .submission-list { min-width: 0; }
-    .submission-list .table-wrap { border-radius: 8px; }
-    .status-tag { display: inline-block; padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: 800; white-space: nowrap; color: var(--navy); background: #edf2f7; }
-    .status-tag.submitted { color: #825b12; background: #fff3d8; }
-    .status-tag.acknowledged { color: #21663e; background: var(--green-soft); }
-    .status-tag.rejected { color: #a73636; background: var(--red-soft); }
-    .table-action { border: 0; padding: 5px 7px; color: var(--blue); background: transparent; font-weight: 800; cursor: pointer; }
-    .account-name { font-weight: 800; color: var(--navy); }
-    .account-sub { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }
-    .account-grid {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px;
-      margin-top: 16px;
+    .files { display: flex; flex-direction: column; gap: 6px; min-width: 150px; }
+    
+    .download-button {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px; width: fit-content; max-width: 220px;
+      padding: 7px 12px; color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent-border);
+      border-radius: 7px; text-decoration: none; font-size: 12px; font-weight: 600; transition: all .15s ease;
     }
-    .account-card {
-      background: linear-gradient(180deg, #ffffff 0%, #f9fbff 100%);
-      border: 1px solid var(--line);
-      border-radius: 14px;
-      box-shadow: var(--shadow);
-      padding: 18px 18px 16px;
-      display: flex; flex-direction: column; gap: 14px;
+    .download-button:hover {
+      color: #ffffff; background: var(--accent); border-color: var(--accent);
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
     }
-    .account-card-header {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      padding-bottom: 10px; border-bottom: 1px solid var(--line);
+    .download-button.disabled { color: var(--text-subtle); background: var(--surface-subtle); border-color: var(--line); cursor: default; }
+    
+    .table-action {
+      border: 0; padding: 4px 6px; color: var(--accent); background: transparent;
+      font-weight: 600; font-size: 12px; cursor: pointer; border-radius: 4px; transition: background .12s ease; text-align: left;
     }
-    .account-card-notes {
-      display: flex; flex-direction: column; gap: 5px;
-    }
-    .account-card-stats {
-      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
-    }
-    .stat-box {
-      background: #f6f9fc; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
-    }
-    .stat-label { display: block; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
-    .stat-value { display: block; font-size: 24px; font-weight: 800; color: var(--ink); margin-top: 5px; }
-    .account-pills {
-      display: flex; flex-wrap: wrap; gap: 7px;
-      min-height: 42px;
-    }
-    .archive-browser { margin: 26px 0 8px; }
-    .account-entry { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; gap: 12px; align-items: end; padding: 16px 0; border-bottom: 1px solid var(--line); }
-    .account-entry-field { display: grid; gap: 6px; color: var(--muted); font-size: 11px; font-weight: 800; }
-    .account-entry-field input { width: 100%; }
-    .account-entry-actions { display: flex; gap: 8px; }
-    .archive-level[hidden] { display: none; }
-    .archive-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; }
+    .table-action:hover { background: var(--accent-soft); }
+    
+    .empty { padding: 48px 16px; color: var(--text-muted); text-align: center; font-size: 14px; }
+    .foot { margin-top: 14px; color: var(--text-muted); font-size: 12px; }
+    
+    /* Accounts Archive */
+    .archive-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
     .archive-account, .category-card, .notice-card {
-      border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow);
+      border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface);
+      box-shadow: var(--shadow-card); transition: all .15s ease;
     }
-    .archive-account { padding: 18px; }
-    .archive-account-top, .archive-account-stats, .notice-card-top, .notice-card-meta, .notice-card-actions {
-      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    .archive-account:hover, .category-card:hover, .notice-card:hover {
+      box-shadow: var(--shadow-md); border-color: var(--line-strong);
     }
-    .archive-account .primary { margin-top: 16px; width: 100%; }
-    .archive-heading { margin: 0 0 14px; }
-    .archive-back { margin-bottom: 14px; }
-    .category-card {
-      padding: 15px; display: grid; gap: 12px; min-width: 0;
-      border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow);
+    .archive-account { padding: 20px; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; }
+    .account-name { font-weight: 800; font-size: 15px; color: var(--text); }
+    .account-sub { display: block; margin-top: 3px; color: var(--text-muted); font-size: 12px; font-family: ui-monospace, monospace; }
+    .archive-account .primary { width: 100%; margin-top: 6px; }
+    
+    .category-card { padding: 18px; display: grid; gap: 12px; min-width: 0; }
+    .category-open { border: 0; padding: 0; background: transparent; text-align: left; cursor: pointer; }
+    .category-name { display: block; font-size: 15px; font-weight: 800; color: var(--text); transition: color .15s ease; }
+    .category-open:hover .category-name { color: var(--accent); }
+    .category-count { display: block; margin-top: 6px; color: var(--text-muted); font-size: 12px; font-weight: 500; }
+    
+    .notice-card { padding: 18px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+    .notice-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .notice-card-id {
+      font-size: 15px; font-weight: 700; color: var(--accent);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; overflow-wrap: anywhere;
     }
-    .category-open { border: 0; padding: 2px; background: transparent; text-align: left; cursor: pointer; }
-    .category-open:hover .category-name { color: var(--blue); }
-    .category-name { display: block; font-size: 15px; font-weight: 800; color: var(--navy); }
-    .category-count { display: block; margin-top: 8px; color: var(--muted); font-size: 12px; }
-    .notice-card { padding: 16px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
-    .notice-card-top { align-items: flex-start; }
-    .notice-card-id { font-size: 15px; font-weight: 800; color: var(--blue); overflow-wrap: anywhere; }
-    .notice-card-meta { justify-content: flex-start; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
     .pdf-count-badge {
       width: 28px; height: 28px; flex: 0 0 28px; display: grid; place-items: center;
-      border: 1px solid #bfd1f5; border-radius: 50%; background: var(--blue-soft); color: var(--blue);
-      font-size: 11px; font-weight: 800;
+      border: 1px solid var(--accent-border); border-radius: 50%; background: var(--accent-soft);
+      color: var(--accent); font-size: 11px; font-weight: 800;
     }
-    .notice-card-actions { justify-content: flex-start; flex-wrap: wrap; margin-top: auto; }
-    .archive-empty { grid-column: 1 / -1; padding: 28px 16px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); text-align: center; }
-    .account-pill {
-      appearance: none; border: 1px solid rgba(47, 110, 207, 0.18); border-radius: 999px;
-      background: var(--blue-soft); color: var(--blue); padding: 6px 10px; font-size: 11px; font-weight: 800;
-      cursor: pointer;
+    .notice-card-meta { display: flex; justify-content: flex-start; gap: 12px; flex-wrap: wrap; color: var(--text-muted); font-size: 12px; }
+    .notice-card-actions { display: flex; align-items: center; justify-content: flex-start; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--surface-subtle); }
+    .archive-empty { grid-column: 1 / -1; padding: 36px 16px; border: 1px dashed var(--line); border-radius: var(--radius-md); color: var(--text-muted); text-align: center; }
+    
+    /* Submission Form */
+    .view-intro { padding: 24px 0 16px; }
+    .view-intro p { margin: 4px 0 0; color: var(--text-muted); font-size: 14px; }
+    .submission-grid { display: grid; grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); gap: 20px; align-items: start; }
+    .submission-form { padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-card); }
+    .submission-form h2 { margin-bottom: 14px; font-size: 16px; }
+    .form-field { display: grid; gap: 6px; margin-bottom: 12px; }
+    .form-field label { color: var(--text-muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+    .form-field input, .form-field select, .form-field textarea { width: 100%; }
+    .form-field textarea { min-height: 80px; resize: vertical; }
+    .form-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+    .submission-list { min-width: 0; }
+    .submission-list .table-wrap { border-radius: var(--radius-md); border-top: 1px solid var(--line); }
+    .status-tag { display: inline-block; padding: 3px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; white-space: nowrap; color: var(--text); background: var(--surface-subtle); border: 1px solid var(--line); }
+    .status-tag.submitted { color: var(--amber); background: var(--amber-soft); border-color: #fde68a; }
+    .status-tag.acknowledged { color: var(--green); background: var(--green-soft); border-color: var(--green-border); }
+    .status-tag.rejected { color: var(--red); background: var(--red-soft); border-color: var(--red-border); }
+
+    /* Case ID Timeline View */
+    .case-cards-container { display: grid; gap: 20px; }
+    .case-card {
+      border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface);
+      box-shadow: var(--shadow-card); overflow: hidden; transition: all .15s ease;
     }
-    .account-pill.empty {
-      background: #f5f7fa; color: var(--muted); border-color: var(--line);
-      cursor: default;
+    .case-card:hover { border-color: var(--line-strong); box-shadow: var(--shadow-md); }
+    .case-card-header {
+      padding: 16px 20px; background: var(--surface-subtle); border-bottom: 1px solid var(--line);
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+      cursor: pointer; user-select: none;
     }
-    .account-card-actions {
-      display: flex; justify-content: flex-end; margin-top: auto;
+    .case-id-badge {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 16px; font-weight: 800; color: var(--accent); letter-spacing: -0.01em;
     }
-    .toast { position: fixed; right: 24px; bottom: 22px; max-width: min(460px, calc(100vw - 32px)); padding: 13px 16px; background: var(--ink); color: white; border-radius: 5px; box-shadow: var(--shadow); font-size: 13px; line-height: 1.4; opacity: 0; transform: translateY(8px); transition: .18s ease; pointer-events: none; }
+    .case-card-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .case-step-pill {
+      width: 28px; height: 28px; border-radius: 50%; display: inline-grid; place-items: center;
+      font-size: 11px; font-weight: 800; background: var(--surface-subtle); color: var(--text-muted);
+      border: 1px solid var(--line);
+    }
+    .case-step-pill.first { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+    .case-step-pill.latest { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
+    .status-badge {
+      display: inline-block; padding: 3px 8px; border-radius: 4px; font-size: 11px; font-weight: 700;
+      white-space: nowrap; border: 1px solid var(--line);
+    }
+    .status-badge.info { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+    .status-badge.warning { background: var(--amber-soft); color: var(--amber); border-color: #fde68a; }
+    .status-badge.success { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
+    .status-badge.danger { background: var(--red-soft); color: var(--red); border-color: var(--red-border); }
+    .status-badge.neutral { background: var(--surface-subtle); color: var(--text-muted); border-color: var(--line); }
+
+    .notice { display: flex; gap: 12px; align-items: flex-start; padding: 12px 16px; margin-bottom: 20px; background: var(--amber-soft); border: 1px solid #fde68a; border-left: 4px solid var(--amber); color: #92400e; font-size: 13px; line-height: 1.5; border-radius: var(--radius-md); }
+    
+    /* Toast */
+    .toast {
+      position: fixed; right: 24px; bottom: 24px; max-width: min(440px, calc(100vw - 32px));
+      padding: 12px 18px; background: #0f172a; color: #ffffff; border-radius: 10px;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.25); font-size: 13px; font-weight: 500;
+      line-height: 1.4; opacity: 0; transform: translateY(8px); transition: .18s ease; pointer-events: none; z-index: 9999;
+    }
     .toast.visible { opacity: 1; transform: translateY(0); }
-    @media (max-width: 700px) {
-      .shell { padding: 0 16px 32px; }
-      header { height: auto; min-height: 62px; padding: 10px 14px; flex-wrap: wrap; }
-      header > div:first-child { flex-wrap: wrap; gap: 10px !important; }
-      .top-nav { margin-left: 0; gap: 2px; flex-wrap: wrap; }
-      .nav-tab { padding: 8px 9px; font-size: 12px; }
-      .local-state { font-size: 11px; }
-      .intro { align-items: flex-start; flex-direction: column; padding: 25px 0 18px; }
+    
+    @media (max-width: 768px) {
+      .shell { padding: 0 16px 40px; }
+      header { height: auto; min-height: 60px; padding: 12px 16px; flex-wrap: wrap; }
+      .intro { align-items: flex-start; flex-direction: column; padding: 20px 0 16px; }
       .actions { width: 100%; }
-      .portal-command { grid-template-columns: minmax(0, 1fr) auto; }
-      .single-case-form { grid-template-columns: minmax(0, 1fr) auto; }
-      .single-case-label { grid-column: 1 / -1; }
-      .single-case-form input, .single-case-form select { min-width: 0; }
-      .single-case-result { grid-column: 1 / -1; }
-      .utility-actions > button { flex: 1; }
-      h1 { font-size: 31px; }
       .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .metric { padding: 13px 14px; min-height: 78px; }
-      .metric:nth-child(2) { border-right: 0; }
-      .metric:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
-      .metric-label { font-size: 10px; }
-      .metric-value { font-size: 22px; }
-      .progress-head { align-items: flex-start; flex-wrap: wrap; }
-      #portalCounts { max-width: 100%; margin-left: 35px; text-align: left; }
-      .section-head { align-items: flex-start; flex-direction: column; }
-      .run-summary { text-align: left; }
+      .single-case-form { grid-template-columns: 1fr; }
       .filters { flex-direction: column; }
       input, select { width: 100%; }
-      .submission-grid { grid-template-columns: minmax(0, 1fr); }
-      .account-entry { grid-template-columns: minmax(0, 1fr); }
-      .table-wrap { overflow-x: auto; border: 1px solid var(--line); background: white; }
-      table { display: table; min-width: 760px; }
-      thead { display: table-header-group; }
-      tbody { display: table-row-group; }
-      tbody tr { display: table-row; background: white; border: 0; border-radius: 0; }
-      tbody td { min-width: 0; padding: 10px 11px; overflow-wrap: anywhere; }
-      .files { min-width: 0; }
+      .submission-grid { grid-template-columns: 1fr; }
     }
-    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01ms !important; } }
+
+    /* Account Management Modal (Desktop & Mobile) */
+    .modal-backdrop {
+      position: fixed !important;
+      inset: 0 !important;
+      top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;
+      width: 100vw !important; height: 100vh !important;
+      background: rgba(15, 23, 42, 0.72) !important;
+      backdrop-filter: blur(5px) !important;
+      -webkit-backdrop-filter: blur(5px) !important;
+      z-index: 99999 !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      padding: 20px !important;
+      box-sizing: border-box !important;
+      animation: modalFadeIn 0.15s ease-out;
+    }
+    .modal-backdrop[hidden] {
+      display: none !important;
+    }
+    .modal-box {
+      background: var(--surface) !important;
+      border-radius: var(--radius-lg);
+      width: 100%; max-width: 620px;
+      max-height: 88vh;
+      overflow-y: auto;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(0, 0, 0, 0.1);
+      border: 1px solid var(--line);
+      display: flex; flex-direction: column;
+      animation: modalPop 0.18s ease-out;
+      position: relative;
+      z-index: 100000;
+    }
+    @keyframes modalFadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes modalPop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
+
+    .modal-header {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+      padding: 20px 24px 16px; border-bottom: 1px solid var(--line);
+    }
+    .modal-title-stack { display: flex; flex-direction: column; gap: 3px; }
+    .modal-title { font-size: 18px; font-weight: 800; color: var(--text); margin: 0; letter-spacing: -0.01em; }
+    .modal-subtitle { font-size: 12.5px; color: var(--text-muted); margin: 0; }
+    .modal-close {
+      width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px;
+      background: transparent; border: 1px solid transparent; color: var(--text-muted);
+      font-size: 20px; line-height: 1; cursor: pointer; transition: all 0.15s ease;
+    }
+    .modal-close:hover { background: var(--surface-subtle); color: var(--text); border-color: var(--line); }
+
+    .modal-body { padding: 22px 24px; display: flex; flex-direction: column; gap: 20px; }
+    .modal-section { display: flex; flex-direction: column; gap: 10px; }
+    .modal-section-title {
+      font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em;
+      color: var(--text-muted); display: flex; align-items: center; justify-content: space-between;
+    }
+    .modal-account-list {
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .modal-account-row {
+      display: flex; flex-direction: column; gap: 10px;
+      padding: 12px 16px; background: var(--surface-subtle);
+      border: 1px solid var(--line); border-radius: var(--radius-md);
+      transition: border-color 0.15s ease;
+    }
+    .modal-account-row:hover { border-color: var(--line-strong); }
+    .modal-account-main {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .modal-account-info { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .modal-account-avatar {
+      width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center;
+      background: var(--accent-soft); color: var(--accent); font-weight: 800; font-size: 13px; flex-shrink: 0;
+    }
+    .modal-account-name { font-size: 13.5px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .modal-badge-saved {
+      display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px;
+      border-radius: 4px; font-size: 11px; font-weight: 700;
+      background: var(--green-soft); color: var(--green); border: 1px solid var(--green-border);
+    }
+    .modal-account-actions { display: flex; align-items: center; gap: 6px; }
+    .btn-xs {
+      padding: 5px 10px; font-size: 11.5px; font-weight: 600; border-radius: 6px;
+      border: 1px solid var(--line); background: var(--surface); color: var(--text);
+      cursor: pointer; transition: all 0.15s ease;
+    }
+    .btn-xs:hover { background: var(--surface-subtle); border-color: var(--line-strong); }
+    .btn-xs-danger { color: var(--red); border-color: var(--red-border); }
+    .btn-xs-danger:hover { background: var(--red-soft); }
+
+    .modal-inline-edit {
+      display: flex; gap: 8px; align-items: center; padding: 10px 12px;
+      background: #ffffff; border: 1px solid var(--accent-border); border-radius: 8px;
+    }
+    .modal-inline-edit input { flex: 1; min-width: 0; height: 34px; font-size: 12.5px; border: 1px solid var(--line); border-radius: 6px; padding: 0 10px; }
+    .modal-inline-edit input:focus { outline: 2px solid var(--accent); }
+
+    .modal-add-form {
+      display: flex; flex-direction: column; gap: 12px;
+      padding: 16px; background: #ffffff; border: 1px dashed var(--line-strong);
+      border-radius: var(--radius-md);
+    }
+    .modal-form-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+    }
+    .modal-form-field {
+      display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: var(--text);
+    }
+    .modal-form-field input {
+      height: 38px; border: 1px solid var(--line); border-radius: 8px; padding: 0 12px;
+      font-size: 13px; font-weight: 500;
+    }
+    .modal-form-field input:focus { outline: 2px solid var(--accent); }
+    .modal-pw-wrap {
+      position: relative; display: flex; align-items: center;
+    }
+    .modal-pw-wrap input { width: 100%; padding-right: 36px; }
+    .modal-pw-toggle {
+      position: absolute; right: 8px; background: transparent; border: none;
+      cursor: pointer; color: var(--text-muted); font-size: 14px; padding: 4px;
+    }
+    .modal-security-note {
+      font-size: 11.5px; color: var(--text-muted); display: flex; align-items: center; gap: 6px;
+      line-height: 1.4;
+    }
+
+    /* Case Compliance Journey Styles */
+    .modal-box-large {
+      max-width: 980px;
+      width: 95vw;
+      max-height: 88vh;
+      overflow-y: auto;
+    }
+    .journey-meta-bar {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      padding: 14px 18px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+    }
+    .journey-meta-item { display: flex; flex-direction: column; gap: 3px; }
+    .journey-meta-lbl { font-size: 11px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); letter-spacing: 0.04em; }
+    .journey-meta-val { font-size: 13.5px; font-weight: 700; color: var(--text); }
+
+    .journey-stepper {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: relative;
+      padding: 16px 20px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      gap: 8px;
+    }
+    .journey-step-node {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 4px;
+      flex: 1;
+      position: relative;
+      z-index: 2;
+    }
+    .step-circle {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--surface-subtle);
+      border: 2px solid var(--line-strong);
+      color: var(--text-muted);
+      font-weight: 800;
+      font-size: 13px;
+      display: grid;
+      place-items: center;
+      transition: all 0.2s ease;
+    }
+    .journey-step-node.active .step-circle {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      box-shadow: 0 0 10px var(--accent-soft);
+    }
+    .journey-step-node.completed .step-circle {
+      background: var(--green);
+      border-color: var(--green);
+      color: #fff;
+    }
+    .journey-step-node.critical .step-circle {
+      background: var(--red);
+      border-color: var(--red);
+      color: #fff;
+    }
+    .step-label { font-size: 12px; font-weight: 700; color: var(--text); }
+    .step-sub { font-size: 11px; color: var(--text-muted); }
+    .journey-step-line {
+      flex: 1;
+      height: 3px;
+      background: var(--line);
+      margin: 0 -4px;
+      margin-bottom: 24px;
+      position: relative;
+      z-index: 1;
+    }
+    .journey-step-line.completed { background: var(--green); }
+
+    .journey-cards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+      gap: 16px;
+    }
+    .journey-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .journey-card-header {
+      padding: 12px 16px;
+      background: var(--surface-subtle);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .journey-card-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--text);
+    }
+    .journey-num-pill {
+      font-size: 10.5px;
+      font-weight: 800;
+      padding: 2px 6px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-radius: 4px;
+    }
+    .journey-card-body {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .journey-detail-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px 12px;
+      font-size: 12.5px;
+    }
+    .journey-detail-grid .lbl {
+      color: var(--text-muted);
+      font-weight: 600;
+      display: block;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .journey-alert-box {
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .journey-alert-box.danger {
+      background: var(--red-soft);
+      color: var(--red);
+      border: 1px solid var(--red-border);
+    }
+    .journey-alert-box.warning {
+      background: var(--amber-soft);
+      color: var(--amber);
+      border: 1px solid var(--line);
+    }
+    .journey-alert-box.success {
+      background: var(--green-soft);
+      color: var(--green);
+      border: 1px solid var(--green-border);
+    }
+    .journey-alert-box.info {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid var(--accent-border);
+    }
+    .journey-docs-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .journey-doc-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 10px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      font-size: 12px;
+    }
+    .journey-doc-name {
+      font-weight: 600;
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Dedicated Journey Tab Styles */
+    .journey-controls-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 20px;
+      flex-wrap: wrap;
+    }
+    .journey-table-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-card);
+      overflow: hidden;
+      margin-bottom: 28px;
+    }
+    .journey-table-header {
+      padding: 16px 20px;
+      background: var(--surface-subtle);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .journey-stage-badge {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      padding: 3px 8px;
+      border-radius: 4px;
+      display: inline-block;
+      margin-bottom: 4px;
+    }
+    .journey-stage-badge.stage0 {
+      background: #ede9fe;
+      color: #6d28d9;
+      border: 1px solid #ddd6fe;
+    }
+    .journey-stage-badge.stage1 {
+      background: #e0f2fe;
+      color: #0369a1;
+      border: 1px solid #bae6fd;
+    }
+    .journey-stage-badge.stage2 {
+      background: #fef3c7;
+      color: #b45309;
+      border: 1px solid #fde68a;
+    }
+    .journey-action-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 9px;
+      font-size: 11.5px;
+      font-weight: 700;
+      background: var(--surface-subtle);
+      border: 1px solid var(--line-strong);
+      border-radius: 6px;
+      color: var(--text);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+    .journey-action-btn:hover {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .journey-case-link {
+      color: var(--primary);
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .journey-case-link:hover {
+      text-decoration: underline;
+      color: var(--accent);
+    }
+
+    /* 3 Big Clickable Category Cards */
+    .journey-category-cards {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+    @media (max-width: 1024px) {
+      .journey-category-cards {
+        grid-template-columns: 1fr;
+      }
+    }
+    .journey-category-card {
+      background: var(--surface);
+      border: 2px solid var(--line);
+      border-radius: var(--radius-md);
+      padding: 18px 20px;
+      text-align: left;
+      cursor: pointer;
+      box-shadow: var(--shadow-card);
+      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      position: relative;
+      font-family: inherit;
+      color: inherit;
+    }
+    .journey-category-card:hover {
+      border-color: var(--line-strong);
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-md);
+    }
+    .journey-category-card.active {
+      border-color: var(--accent);
+      background: linear-gradient(180deg, var(--surface) 0%, var(--surface-subtle) 100%);
+      box-shadow: 0 4px 16px rgba(37, 99, 235, 0.12);
+    }
+    .category-card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .category-icon-title {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .category-stage-eyebrow {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      color: var(--accent);
+      text-transform: uppercase;
+    }
+    .category-title {
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--text);
+      line-height: 1.25;
+      margin-top: 2px;
+    }
+    .category-pill {
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--line);
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+    .journey-category-card.active .category-pill {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
+    .category-desc {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+    .category-stats-row {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      padding: 10px 14px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+    }
+    .category-stat {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .category-stat .stat-lbl {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      letter-spacing: 0.04em;
+    }
+    .category-stat .stat-val {
+      font-size: 15px;
+      font-weight: 800;
+      color: var(--text);
+    }
+    .category-card-foot {
+      margin-top: auto;
+      padding-top: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+    }
+    .view-indicator-text {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+    .journey-category-card.active .view-indicator-text {
+      color: var(--accent);
+    }
+
+    /* PDF Preview Modal Styles */
+    .modal-box-pdf {
+      max-width: 1100px;
+      width: 95vw;
+      height: 90vh;
+      max-height: 92vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      padding: 0;
+    }
+    .journey-pdf-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #0284c7;
+      background: rgba(2, 132, 199, 0.08);
+      border: 1px solid rgba(2, 132, 199, 0.28);
+      border-radius: 4px;
+      cursor: pointer;
+      text-decoration: none;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+    .journey-pdf-btn:hover {
+      background: #0284c7;
+      color: #fff;
+      border-color: #0284c7;
+    }
+    .download-icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3px 6px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-muted);
+      background: var(--surface-subtle);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      text-decoration: none;
+      transition: all 0.15s ease;
+    }
+    .download-icon-btn:hover {
+      color: var(--text);
+      border-color: var(--text-muted);
+    }
   </style>
 </head>
 <body>
@@ -317,9 +951,12 @@
         <nav class="top-nav" aria-label="Main navigation">
           <button class="nav-tab active" type="button" data-view-target="dashboardView" aria-pressed="true">Dashboard</button>
           <button class="nav-tab" type="button" data-view-target="archiveView" aria-pressed="false">Accounts</button>
+          <button class="nav-tab" type="button" data-view-target="caseIdView" aria-pressed="false">Case ID</button>
           <button class="nav-tab" type="button" data-view-target="noticeView" aria-pressed="false">Notice</button>
+          <button class="nav-tab" type="button" data-view-target="journeyView" aria-pressed="false">⚡ Journey</button>
           <!--<button class="nav-tab" type="button" data-view-target="submissionView" aria-pressed="false">Submission</button>-->
         </nav>
+        <button class="secondary" id="manageAccountsNavBtn" type="button" style="margin-left:auto;font-size:12.5px;padding:6px 14px;min-height:34px;display:inline-flex;align-items:center;gap:6px;">⚙️ Manage Accounts</button>
       </div>
     </header>
 
@@ -334,22 +971,34 @@
           <div class="actions">
             <div class="portal-command">
               <select id="portalAccount" aria-label="GST account for portal check"><option value="">Choose account</option></select>
-              <button class="primary" id="portalCheckButton" type="button">Check portal</button>
+              <button class="primary" id="portalCheckButton" type="button" title="Fast scan: Extracts new cases and updates status from list without re-checking unchanged cases">⚡ Check portal</button>
+              <button class="secondary" id="portalDeepSyncButton" type="button" title="Deep Audit: Re-checks all active, open cases for newly added tabs (REPLIES, ORDERS) and PDFs, skipping terminal/closed cases">🔄 Deep Sync</button>
             </div>
             <div class="utility-actions">
+              <button class="secondary" id="manageAccountsQuickBtn" type="button">⚙️ Accounts</button>
               <button class="secondary" id="syncButton" type="button">Sync local files</button>
               <button class="secondary danger" id="resetButton" type="button">Delete all data</button>
             </div>
           </div>
         </section>
 
-        <form class="single-case-form" id="singleCaseForm">
-          <label class="single-case-label" for="singleCaseNoticeId">Single case</label>
-          <input id="singleCaseNoticeId" name="notice_id" type="search" maxlength="180" placeholder="Enter Notice / Order ID" autocomplete="off" required>
-          <select id="singleCaseType" name="case_type" aria-label="Case category" hidden><option value="">Choose category</option></select>
-          <button class="secondary" id="singleCaseSubmit" type="submit">Find or extract</button>
-          <span class="single-case-result" id="singleCaseResult" role="status" aria-live="polite">Saved data is checked first; missing data is extracted for this case only.</span>
-        </form>
+        <section class="metrics" aria-label="Archive totals">
+          <button class="metric" type="button" data-open-view="archiveView" aria-label="Open GST accounts">
+            <span class="metric-label">GST accounts</span><span class="metric-value" id="accountTotal">0</span>
+          </button>
+          <button class="metric" type="button" data-open-view="caseIdView" aria-label="Open Case ID proceedings">
+            <span class="metric-label">Case ID proceedings</span><span class="metric-value" id="caseTotal">0</span>
+          </button>
+          <button class="metric" type="button" data-open-view="noticeView" aria-label="Open notice register">
+            <span class="metric-label">Notice / order IDs</span><span class="metric-value" id="noticeTotal">0</span>
+          </button>
+          <button class="metric" type="button" data-open-view="archiveView" aria-label="Open PDF archive">
+            <span class="metric-label">Total PDF files</span><span class="metric-value" id="pdfTotal">0</span>
+          </button>
+          <button class="metric" type="button" data-open-view="noticeView" aria-label="Open notice register">
+            <span class="metric-label">New notice / order IDs (24h)</span><span class="metric-value" id="newIdsLastDay">0</span>
+          </button>
+        </section>
 
         <section class="portal-progress" id="portalProgress" data-status="idle" aria-live="polite">
           <div class="progress-head">
@@ -365,20 +1014,13 @@
           </div>
         </section>
 
-        <section class="metrics" aria-label="Archive totals">
-          <button class="metric" type="button" data-open-view="archiveView" aria-label="Open GST accounts">
-            <span class="metric-label">GST accounts</span><span class="metric-value" id="accountTotal">0</span>
-          </button>
-          <button class="metric" type="button" data-open-view="noticeView" aria-label="Open notice register">
-            <span class="metric-label">Notice / order IDs</span><span class="metric-value" id="noticeTotal">0</span>
-          </button>
-          <button class="metric" type="button" data-open-view="archiveView" aria-label="Open PDF archive">
-            <span class="metric-label">PDF files</span><span class="metric-value" id="pdfTotal">0</span>
-          </button>
-          <button class="metric" type="button" data-open-view="noticeView" aria-label="Open notice register">
-            <span class="metric-label">New notice / order IDs (24h)</span><span class="metric-value" id="newIdsLastDay">0</span>
-          </button>
-        </section>
+        <form class="single-case-form" id="singleCaseForm">
+          <label class="single-case-label" for="singleCaseNoticeId">Single case</label>
+          <input id="singleCaseNoticeId" name="notice_id" type="search" maxlength="180" placeholder="Enter Notice / Order ID" autocomplete="off" required>
+          <select id="singleCaseType" name="case_type" aria-label="Case category" hidden><option value="">Choose category</option></select>
+          <button class="secondary" id="singleCaseSubmit" type="submit">Find or extract</button>
+          <span class="single-case-result" id="singleCaseResult" role="status" aria-live="polite">Saved data is checked first; missing data is extracted for this case only.</span>
+        </form>
 
         <aside class="notice">
           <span aria-hidden="true">!</span>
@@ -394,7 +1036,7 @@
         </section>
         <div class="section-head archive-heading">
           <h2>Choose an account</h2>
-          <button class="secondary" id="addAccountButton" type="button" aria-expanded="false">Add GST account</button>
+          <button class="secondary" id="addAccountButton" type="button" aria-expanded="false">⚙️ Manage GST Accounts</button>
         </div>
         <form class="account-entry" id="gstAccountForm" hidden>
           <label class="account-entry-field" for="gstUsername">GST username
@@ -425,6 +1067,39 @@
         </section>
       </section>
 
+      <section class="app-view" id="caseIdView" data-view hidden>
+        <section class="view-intro">
+          <div class="eyebrow">Legal Proceedings &amp; Timeline</div>
+          <h1>Case ID Master Register</h1>
+          <p>Notices and orders grouped by Case ID, ordered chronologically by Date of Issuance.</p>
+        </section>
+
+        <section class="archive-level" id="caseAccountsLevel">
+          <div class="section-head archive-heading">
+            <h2>Choose an account</h2>
+          </div>
+          <div class="archive-grid" id="caseAccountGrid"></div>
+        </section>
+
+        <section class="archive-level" id="caseDetailLevel" hidden>
+          <button class="secondary archive-back" type="button" data-case-back="accounts" style="margin-bottom:14px;">← All accounts</button>
+          
+          <div class="section-head archive-heading" style="margin-bottom:14px;">
+            <h2 id="caseAccountTitle">Account · Case IDs</h2>
+            <span id="caseCountBadge" class="run-summary"></span>
+          </div>
+
+          <div class="filters" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:20px;">
+            <select id="caseCategoryFilter" style="min-width:180px;"><option value="">All categories</option></select>
+            <input id="caseSearchInput" type="search" placeholder="Search Case ID, Notice ID, Description, Status..." style="flex:1;min-width:220px;">
+          </div>
+
+          <div id="caseCardsContainer" class="case-cards-container">
+            <div class="archive-empty">Loading cases...</div>
+          </div>
+        </section>
+      </section>
+
       <section class="app-view" id="noticeView" data-view hidden>
         <section class="view-intro">
           <div class="eyebrow">Archive</div>
@@ -449,6 +1124,238 @@
           </div>
           <div class="foot" id="resultCount">Showing up to 500 notice records</div>
         </section>
+      </section>
+
+      <section class="app-view" id="journeyView" data-view hidden>
+        <section class="view-intro">
+          <div class="eyebrow">Statutory Case Lifecycle &amp; Deadlines</div>
+          <h1>Compliance Journey Tracker</h1>
+          <p>Two separate tables for complete clarity: Pre-Order Notice Reply Deadlines &amp; Post-Order 90-Day Appeal Deadlines (Section 107).</p>
+        </section>
+
+        <div class="journey-controls-bar">
+          <div class="filters">
+            <select id="journeyAccountFilter" aria-label="Filter journey by account">
+              <option value="">All accounts</option>
+            </select>
+            <input id="journeySearchInput" type="search" placeholder="Search Case ID, Notice ID, Order ID, Type..." aria-label="Search Journey">
+          </div>
+          <label class="journey-closed-toggle" style="display:inline-flex;align-items:center;gap:7px;font-size:13px;cursor:pointer;user-select:none;color:var(--text-muted);font-weight:500;padding:6px 12px;background:var(--bg-card);border:1px solid var(--border);border-radius:8px;">
+            <input type="checkbox" id="journeyIncludeClosedToggle" style="cursor:pointer;accent-color:var(--primary);width:15px;height:15px;">
+            <span>Show Concluded / Dropped (<b id="journeyClosedCountLabel">0</b>)</span>
+          </label>
+          <button class="secondary" id="refreshJourneyBtn" type="button" style="min-height:36px;display:inline-flex;align-items:center;gap:6px;">
+            <span style="font-size:14px;">↻</span> Refresh Journey
+          </button>
+        </div>
+
+        <!-- 3 Big Clickable Category Cards (Intimation vs Notice vs Order) -->
+        <div class="journey-category-cards">
+          <!-- CARD 0: INTIMATIONS (PRE-NOTICE STAGE) -->
+          <button type="button" class="journey-category-card" id="journeyCardIntimation" data-journey-tab="intimation">
+            <div class="category-card-top">
+              <div class="category-icon-title">
+                <span class="category-icon" style="font-size:22px;">📋</span>
+                <div>
+                  <div class="category-stage-eyebrow" style="color:#6d28d9;">STAGE 0 &bull; PRE-NOTICE</div>
+                  <div class="category-title">Intimations &amp; Pre-SCN</div>
+                </div>
+              </div>
+              <span class="category-pill" id="cardIntimationPill">0 Intimations</span>
+            </div>
+            <div class="category-desc">
+              DRC-01A liability intimations, ASMT-10 scrutiny, and DRC-04 voluntary payment acknowledgements before formal SCN.
+            </div>
+            <div class="category-stats-row">
+              <div class="category-stat">
+                <span class="stat-lbl">Intimations Tracked</span>
+                <strong class="stat-val" id="cardIntimationTotal">0</strong>
+              </div>
+              <div class="category-stat">
+                <span class="stat-lbl">Settled / Replied</span>
+                <strong class="stat-val" style="color:var(--green);" id="cardIntimationSettled">0</strong>
+              </div>
+              <div class="category-stat">
+                <span class="stat-lbl">Pending Action</span>
+                <strong class="stat-val" style="color:var(--amber);" id="cardIntimationPending">0</strong>
+              </div>
+            </div>
+            <div class="category-card-foot">
+              <span class="view-indicator-text" id="indicatorIntimationText">Click to View Intimations &amp; Pre-SCN &rarr;</span>
+            </div>
+          </button>
+
+          <!-- CARD 1: NOTICES (PRE-ORDER STAGE) -->
+          <button type="button" class="journey-category-card active" id="journeyCardNotice" data-journey-tab="notice">
+            <div class="category-card-top">
+              <div class="category-icon-title">
+                <span class="category-icon" style="font-size:22px;">📑</span>
+                <div>
+                  <div class="category-stage-eyebrow">STAGE 1 &bull; PRE-ORDER</div>
+                  <div class="category-title">Notice Reply Deadlines</div>
+                </div>
+              </div>
+              <span class="category-pill" id="cardNoticePill">0 Notices</span>
+            </div>
+            <div class="category-desc">
+              SCN, DRC-01 &amp; discrepancy notices. Track statutory reply due dates, personal hearing dates, and taxpayer reply filing dates.
+            </div>
+            <div class="category-stats-row">
+              <div class="category-stat">
+                <span class="stat-lbl">Notices Tracked</span>
+                <strong class="stat-val" id="cardNoticeTotal">0</strong>
+              </div>
+              <div class="category-stat">
+                <span class="stat-lbl">Replies Filed</span>
+                <strong class="stat-val" style="color:var(--green);" id="cardNoticeReplied">0</strong>
+              </div>
+              <div class="category-stat">
+                <span class="stat-lbl">Pending / Due</span>
+                <strong class="stat-val" style="color:var(--amber);" id="cardNoticePending">0</strong>
+              </div>
+            </div>
+            <div class="category-card-foot">
+              <span class="view-indicator-text" id="indicatorNoticeText">● Currently Viewing Notice Deadlines</span>
+            </div>
+          </button>
+
+          <!-- CARD 2: ORDERS (POST-ORDER STAGE) -->
+          <button type="button" class="journey-category-card" id="journeyCardOrder" data-journey-tab="order">
+            <div class="category-card-top">
+              <div class="category-icon-title">
+                <span class="category-icon" style="font-size:22px;">⚖️</span>
+                <div>
+                  <div class="category-stage-eyebrow" style="color:#b45309;">STAGE 2 &bull; POST-ORDER</div>
+                  <div class="category-title">Order Appeal Deadlines (Order Date + 90 Days)</div>
+                </div>
+              </div>
+              <span class="category-pill" id="cardOrderPill">0 Orders</span>
+            </div>
+            <div class="category-desc">
+              Final adjudication orders (DRC-07, Assessment Orders). Mandatory 90-day appeal deadline under Section 107(1) CGST Act.
+            </div>
+            <div class="category-stats-row">
+              <div class="category-stat">
+                <span class="stat-lbl">Orders Passed</span>
+                <strong class="stat-val" id="cardOrderTotal">0</strong>
+              </div>
+              <div class="category-stat">
+                <span class="stat-lbl">Active 90d Appeals</span>
+                <strong class="stat-val" style="color:var(--accent);" id="cardOrderActiveAppeals">0</strong>
+              </div>
+              <div class="category-stat">
+                <span class="stat-lbl">Limitation Window</span>
+                <strong class="stat-val" style="color:#0284c7;">Sec 107 (+90 Days)</strong>
+              </div>
+            </div>
+            <div class="category-card-foot">
+              <span class="view-indicator-text" id="indicatorOrderText">Click to View Order Appeal Deadlines &rarr;</span>
+            </div>
+          </button>
+        </div>
+
+        <!-- CONTAINER 0: TABLE 0 (INTIMATIONS & PRE-SCN TRACKER) -->
+        <div id="journeyIntimationContainer" hidden>
+          <div class="journey-table-card">
+            <div class="journey-table-header">
+              <div>
+                <span class="journey-stage-badge stage0">Stage 0 &bull; Pre-Notice Intimations &amp; DRC-01A Compliance</span>
+                <h2 style="font-size: 16px; font-weight: 800; color: var(--text); margin: 0;">Table 0: Pre-Notice Intimations &amp; Voluntary Payments</h2>
+                <p style="font-size: 12.5px; color: var(--text-muted); margin: 3px 0 0;">
+                  Tracks Form GST DRC-01A liability intimations, ASMT-10 scrutiny, and DRC-04 voluntary payment acknowledgements.
+                </p>
+              </div>
+              <span class="badge" id="journeyIntimationCountBadge" style="font-size:12px;padding:4px 10px;">0 Intimations</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="journeyIntimationsTable">
+                <thead>
+                  <tr>
+                    <th style="min-width:140px;">Case ID</th>
+                    <th style="min-width:160px;">Intimation ID (Ref No)</th>
+                    <th style="min-width:170px;">Intimation Type / Section</th>
+                    <th style="min-width:100px;">Issue Date</th>
+                    <th style="min-width:130px;">Due Date to Reply</th>
+                    <th style="min-width:140px;">Status / Days Left</th>
+                    <th style="min-width:110px;">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="journeyIntimationRows">
+                  <tr><td colspan="7" class="empty">Loading intimation compliance records...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- CONTAINER 1: TABLE 1 (NOTICE REPLY DEADLINES - PRE-ORDER) -->
+        <div id="journeyNoticeContainer">
+          <div class="journey-table-card">
+            <div class="journey-table-header">
+              <div>
+                <span class="journey-stage-badge stage1">Stage 1 &bull; Pre-Order SCN &amp; Notice Compliance</span>
+                <h2 style="font-size: 16px; font-weight: 800; color: var(--text); margin: 0;">Table 1: Notice Reply Deadlines</h2>
+                <p style="font-size: 12.5px; color: var(--text-muted); margin: 3px 0 0;">
+                  Tracks SCN reference numbers, issue dates, due dates to reply/PH, and actual taxpayer reply filing dates.
+                </p>
+              </div>
+              <span class="badge" id="journeyNoticeCountBadge" style="font-size:12px;padding:4px 10px;">0 Notices</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="journeyNoticesTable">
+                <thead>
+                  <tr>
+                    <th style="min-width:140px;">Case ID</th>
+                    <th style="min-width:160px;">Notice ID (Ref No)</th>
+                    <th style="min-width:170px;">Notice Type / Section</th>
+                    <th style="min-width:100px;">Issue Date</th>
+                    <th style="min-width:130px;">Due Date to Reply/PH</th>
+                    <th style="min-width:130px;">Taxpayer Reply Date</th>
+                    <th style="min-width:140px;">Status / Days Left</th>
+                    <th style="min-width:110px;">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="journeyNoticeRows">
+                  <tr><td colspan="8" class="empty">Loading notice compliance records...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- CONTAINER 2: TABLE 2 (ORDER APPEAL DEADLINES - POST-ORDER) -->
+        <div id="journeyOrderContainer" hidden>
+          <div class="journey-table-card">
+            <div class="journey-table-header">
+              <div>
+                <span class="journey-stage-badge stage2">Stage 2 &bull; Post-Order Adjudication &amp; Section 107 Appeal</span>
+                <h2 style="font-size: 16px; font-weight: 800; color: var(--text); margin: 0;">Table 2: Order Appeal Deadlines (Order Date + 90 Days)</h2>
+                <p style="font-size: 12.5px; color: var(--text-muted); margin: 3px 0 0;">
+                  Final adjudication orders (DRC-07, Assessment Orders). Mandatory 90-day appeal deadline under Section 107(1) CGST Act.
+                </p>
+              </div>
+              <span class="badge" id="journeyOrderCountBadge" style="font-size:12px;padding:4px 10px;">0 Orders</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="journeyOrdersTable">
+                <thead>
+                  <tr>
+                    <th style="min-width:140px;">Case ID</th>
+                    <th style="min-width:160px;">Order ID (Order No)</th>
+                    <th style="min-width:180px;">Order Type</th>
+                    <th style="min-width:100px;">Order Date</th>
+                    <th style="min-width:140px;">90-Day Appeal Due Date</th>
+                    <th style="min-width:160px;">Appeal Window / Days Left</th>
+                    <th style="min-width:110px;">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="journeyOrderRows">
+                  <tr><td colspan="7" class="empty">Loading order appeal records...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section class="app-view" id="submissionView" data-view hidden>
@@ -514,9 +1421,279 @@
           </section>
         </div>
       </section>
-
     </main>
   </div>
+
+  <!-- MANAGE ACCOUNTS MODAL -->
+  <div class="modal-backdrop" id="accountModalBackdrop" hidden>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="accountModalTitle">
+      <div class="modal-header">
+        <div class="modal-title-stack">
+          <h3 class="modal-title" id="accountModalTitle">⚙️ Manage GST Accounts</h3>
+          <p class="modal-subtitle">Configure portal credentials for automated discovery and single-case lookup.</p>
+        </div>
+        <button class="modal-close" id="closeAccountModalBtn" type="button" aria-label="Close modal">×</button>
+      </div>
+      <div class="modal-body">
+        <!-- Active Accounts Section -->
+        <div class="modal-section">
+          <div class="modal-section-title">
+            <span>Configured Accounts</span>
+            <span id="modalAccountCount" style="color:var(--accent);font-weight:700;">0 saved</span>
+          </div>
+          <div class="modal-account-list" id="modalAccountList">
+            <div style="font-size:12.5px;color:var(--text-muted);padding:8px 0;">Loading accounts...</div>
+          </div>
+        </div>
+
+        <!-- Add Account Section -->
+        <div class="modal-section">
+          <div class="modal-section-title">
+            <span>Add New GST Account</span>
+          </div>
+          <form class="modal-add-form" id="modalAddAccountForm">
+            <div class="modal-form-grid">
+              <label class="modal-form-field">
+                GST Username / GSTIN
+                <input id="modalAddUsername" name="username" type="text" placeholder="e.g. SRS_Imp17" maxlength="120" required autocomplete="username">
+              </label>
+              <label class="modal-form-field">
+                GST Password
+                <div class="modal-pw-wrap">
+                  <input id="modalAddPassword" name="password" type="password" placeholder="Enter password" maxlength="512" required autocomplete="new-password">
+                  <button class="modal-pw-toggle" id="toggleAddPwBtn" type="button" title="Show/hide password">👁️</button>
+                </div>
+              </label>
+            </div>
+            <div class="modal-security-note">
+              <span>🔒</span>
+              <span>Credentials are saved locally in <code>config/accounts.json</code> and never transmitted to external cloud servers.</span>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+              <button class="primary" id="modalAddSubmitBtn" type="submit" style="min-height:34px;padding:6px 16px;font-size:12.5px;">+ Add Account</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CASE COMPLIANCE JOURNEY MODAL -->
+  <div class="modal-backdrop" id="caseJourneyModalBackdrop" hidden>
+    <div class="modal-box modal-box-large" role="dialog" aria-modal="true" aria-labelledby="journeyModalTitle">
+      <div class="modal-header">
+        <div class="modal-title-stack">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <h3 class="modal-title" id="journeyModalTitle">⚡ Case Compliance Journey</h3>
+            <span class="tag" id="journeyCaseTypeTag" style="font-weight:700;">—</span>
+            <span class="status-badge" id="journeyStatusBadge">Loading...</span>
+          </div>
+          <p class="modal-subtitle" id="journeyModalSubtitle">Statutory dispute lifecycle: Notice SCN → Taxpayer Reply → DRC-07 Order → Sec 107 Appeal</p>
+        </div>
+        <button class="modal-close" id="closeCaseJourneyModalBtn" type="button" aria-label="Close modal">×</button>
+      </div>
+
+      <div class="modal-body" style="gap:20px;">
+        <!-- Banner Metadata Strip -->
+        <div class="journey-meta-bar" id="journeyMetaBar">
+          <div class="journey-meta-item">
+            <span class="journey-meta-lbl">Case ID</span>
+            <span class="journey-meta-val id" id="journeyCaseIdVal">—</span>
+          </div>
+          <div class="journey-meta-item">
+            <span class="journey-meta-lbl">GSTIN / UIN</span>
+            <span class="journey-meta-val id" id="journeyGstinVal">—</span>
+          </div>
+          <div class="journey-meta-item">
+            <span class="journey-meta-lbl">Legal / Trade Name</span>
+            <span class="journey-meta-val" id="journeyLegalNameVal">—</span>
+          </div>
+          <div class="journey-meta-item">
+            <span class="journey-meta-lbl">Tax Period(s)</span>
+            <span class="journey-meta-val" id="journeyTaxPeriodsVal">—</span>
+          </div>
+        </div>
+
+        <!-- Concluded / Dropped Case Notification Banner -->
+        <div class="journey-concluded-banner" id="journeyConcludedBanner" hidden style="padding:14px 18px;border-radius:10px;background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.3);color:var(--text);display:flex;align-items:center;gap:14px;">
+          <span style="font-size:26px;" id="journeyConcludedBannerIcon">✅</span>
+          <div style="flex:1;">
+            <div style="font-weight:700;font-size:14px;color:#059669;" id="journeyConcludedBannerTitle">Case Concluded &bull; Proceedings Dropped</div>
+            <div style="font-size:12.5px;color:var(--text-muted);margin-top:2px;" id="journeyConcludedBannerDesc">This matter has reached a final terminal status on the GST portal. No pending taxpayer reply, tax liability, or statutory appeal is required.</div>
+          </div>
+        </div>
+
+        <!-- 4-Stage Visual Stepper -->
+        <div class="journey-stepper" id="journeyStepper">
+          <div class="journey-step-node" id="stepNodeNotice">
+            <div class="step-circle">1</div>
+            <div class="step-label">Notice SCN</div>
+            <div class="step-sub" id="stepSubNotice">Issued</div>
+          </div>
+          <div class="journey-step-line" id="stepLine1"></div>
+          <div class="journey-step-node" id="stepNodeReply">
+            <div class="step-circle">2</div>
+            <div class="step-label">Taxpayer Reply</div>
+            <div class="step-sub" id="stepSubReply">Pending</div>
+          </div>
+          <div class="journey-step-line" id="stepLine2"></div>
+          <div class="journey-step-node" id="stepNodeOrder">
+            <div class="step-circle">3</div>
+            <div class="step-label">DRC-07 Order</div>
+            <div class="step-sub" id="stepSubOrder">Pending</div>
+          </div>
+          <div class="journey-step-line" id="stepLine3"></div>
+          <div class="journey-step-node" id="stepNodeAppeal">
+            <div class="step-circle">4</div>
+            <div class="step-label">Sec 107 Appeal</div>
+            <div class="step-sub" id="stepSubAppeal">90-Day Clock</div>
+          </div>
+        </div>
+
+        <!-- Stage Cards Grid -->
+        <div class="journey-cards-grid">
+          <!-- Card 1: Notice SCN -->
+          <div class="journey-card" id="journeyNoticeCard">
+            <div class="journey-card-header">
+              <div class="journey-card-title">
+                <span class="journey-num-pill">Stage 1</span>
+                <span>Notice / SCN & Reply Deadline</span>
+              </div>
+              <span class="status-badge" id="journeyNoticeBadge">—</span>
+            </div>
+            <div class="journey-card-body">
+              <div class="journey-detail-grid">
+                <div><span class="lbl">Reference Number</span> <b class="id" id="journeyNoticeRefVal">—</b></div>
+                <div><span class="lbl">Notice Type</span> <span id="journeyNoticeTypeVal">—</span></div>
+                <div><span class="lbl">Issue Date</span> <b id="journeyNoticeIssueDateVal">—</b></div>
+                <div><span class="lbl">Due Date to Reply/PH</span> <b id="journeyNoticeDueDateVal" style="color:var(--accent);">—</b></div>
+                <div><span class="lbl">Personal Hearing</span> <span id="journeyNoticePhVal">—</span></div>
+                <div><span class="lbl">Section</span> <span id="journeyNoticeSectionVal">—</span></div>
+              </div>
+              <div class="journey-alert-box" id="journeyNoticeAlertBox"></div>
+              <div class="journey-docs-section">
+                <div class="lbl" style="margin-bottom:6px;">Notice Attachments:</div>
+                <div class="journey-docs-list" id="journeyNoticeDocsList"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 2: Reply Filed -->
+          <div class="journey-card" id="journeyReplyCard">
+            <div class="journey-card-header">
+              <div class="journey-card-title">
+                <span class="journey-num-pill">Stage 2</span>
+                <span>Taxpayer Reply (DRC-06 / Submissions)</span>
+              </div>
+              <span class="status-badge" id="journeyReplyBadge">—</span>
+            </div>
+            <div class="journey-card-body">
+              <div class="journey-detail-grid">
+                <div><span class="lbl">Reply Status</span> <b id="journeyReplyStatusVal">—</b></div>
+                <div><span class="lbl">Reply Date</span> <b id="journeyReplyDateVal">—</b></div>
+                <div><span class="lbl">Reply Against Ref</span> <span class="id" id="journeyReplyAgainstVal">—</span></div>
+                <div><span class="lbl">Personal Hearing Opted</span> <span id="journeyReplyPhVal">—</span></div>
+              </div>
+              <div class="journey-docs-section">
+                <div class="lbl" style="margin-bottom:6px;">Reply Attachments:</div>
+                <div class="journey-docs-list" id="journeyReplyDocsList"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 3: Assessment Order (DRC-07) -->
+          <div class="journey-card" id="journeyOrderCard">
+            <div class="journey-card-header">
+              <div class="journey-card-title">
+                <span class="journey-num-pill">Stage 3</span>
+                <span>Adjudication Order (Demand DRC-07)</span>
+              </div>
+              <span class="status-badge" id="journeyOrderBadge">—</span>
+            </div>
+            <div class="journey-card-body">
+              <div class="journey-detail-grid">
+                <div><span class="lbl">Order Number</span> <b class="id" id="journeyOrderNumVal">—</b></div>
+                <div><span class="lbl">Order Date</span> <b id="journeyOrderDateVal">—</b></div>
+                <div><span class="lbl">Order Type</span> <span id="journeyOrderTypeVal">—</span></div>
+                <div><span class="lbl">Adjudication Status</span> <span id="journeyOrderAdjudicationVal">—</span></div>
+              </div>
+              <div class="journey-docs-section">
+                <div class="lbl" style="margin-bottom:6px;">Order Attachments:</div>
+                <div class="journey-docs-list" id="journeyOrderDocsList"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 4: Appeal Statutory Limitation (Section 107) -->
+          <div class="journey-card" id="journeyAppealCard">
+            <div class="journey-card-header">
+              <div class="journey-card-title">
+                <span class="journey-num-pill">Stage 4</span>
+                <span>Section 107 Appeal Limitation (90 Days)</span>
+              </div>
+              <span class="status-badge" id="journeyAppealBadge">—</span>
+            </div>
+            <div class="journey-card-body">
+              <div class="journey-detail-grid">
+                <div><span class="lbl">Order Date</span> <b id="journeyAppealOrderDateVal">—</b></div>
+                <div><span class="lbl">90-Day Limitation Deadline</span> <b id="journeyAppealLimitDateVal" style="color:var(--accent);">—</b></div>
+                <div><span class="lbl">30-Day Condonation Limit (Sec 107(4))</span> <span id="journeyAppealCondDateVal">—</span></div>
+                <div><span class="lbl">Pre-deposit (Sec 107(6))</span> <span id="journeyAppealPreDepositVal">10% Statutory Requirement</span></div>
+              </div>
+              <div class="journey-alert-box" id="journeyAppealAlertBox"></div>
+              <div class="journey-docs-section">
+                <div class="lbl" style="margin-bottom:6px;">Appeal Documents:</div>
+                <div class="journey-docs-list" id="journeyAppealDocsList"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Footer Actions -->
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding-top:12px;border-top:1px solid var(--line);">
+          <div style="display:flex;gap:10px;">
+            <a class="primary" id="journeyDownloadDossierBtn" role="button" href="#" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;">📥 Download Complete Case Dossier (.zip)</a>
+          </div>
+          <button class="secondary" id="closeCaseJourneyModalFooterBtn" type="button">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- IN-DASHBOARD PDF PREVIEW MODAL -->
+  <div class="modal-backdrop" id="pdfPreviewModalBackdrop" hidden>
+    <div class="modal-box modal-box-pdf" role="dialog" aria-modal="true" aria-labelledby="pdfPreviewTitle">
+      <div class="modal-header" style="padding:12px 18px;border-bottom:1px solid var(--line);background:var(--surface);">
+        <div class="modal-title-stack" style="overflow:hidden;flex:1;">
+          <div style="display:flex;align-items:center;gap:8px;max-width:100%;">
+            <span style="font-size:18px;">📄</span>
+            <h3 class="modal-title" id="pdfPreviewTitle" style="font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Document Preview</h3>
+          </div>
+          <p class="modal-subtitle" id="pdfPreviewSubtitle" style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">Statutory Legal Notice / Order Artifact</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;margin-left:auto;flex-shrink:0;">
+          <a id="pdfPreviewNewTabBtn" href="#" target="_blank" class="secondary" style="text-decoration:none;font-size:12px;padding:5px 12px;min-height:30px;display:inline-flex;align-items:center;gap:5px;">
+            <span>↗</span> New Tab
+          </a>
+          <a id="pdfPreviewDownloadBtn" href="#" download class="primary" style="text-decoration:none;font-size:12px;padding:5px 14px;min-height:30px;display:inline-flex;align-items:center;gap:5px;">
+            <span>⬇</span> Download
+          </a>
+          <button class="modal-close" id="closePdfPreviewModalBtn" type="button" aria-label="Close modal">×</button>
+        </div>
+      </div>
+      <div class="modal-body pdf-preview-body" style="padding:0;overflow:hidden;background:#525659;position:relative;flex:1;display:flex;flex-direction:column;min-height:72vh;">
+        <div id="pdfLoadingSpinner" style="position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#fff;font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px;z-index:2;background:rgba(0,0,0,0.65);padding:10px 18px;border-radius:6px;">
+          <span>↻ Loading PDF preview...</span>
+        </div>
+        <iframe id="pdfPreviewIframe" src="" style="width:100%;height:100%;flex:1;border:none;display:block;position:relative;z-index:3;background:#525659;" title="GST PDF Preview"></iframe>
+      </div>
+      <div class="modal-footer" style="padding:8px 18px;border-top:1px solid var(--line);background:var(--surface);display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--text-muted);">
+        <span>💡 Use browser controls inside the viewer to zoom, search text, or print.</span>
+        <button class="secondary" id="closePdfPreviewFooterBtn" type="button" style="font-size:12px;padding:4px 14px;min-height:28px;">Close</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script>
@@ -528,6 +1705,7 @@
     const resetButton = document.getElementById('resetButton');
     const portalAccount = document.getElementById('portalAccount');
     const portalCheckButton = document.getElementById('portalCheckButton');
+    const portalDeepSyncButton = document.getElementById('portalDeepSyncButton');
     const singleCaseForm = document.getElementById('singleCaseForm');
     const submissionForm = document.getElementById('submissionForm');
     const gstAccountForm = document.getElementById('gstAccountForm');
@@ -537,6 +1715,17 @@
     let activePortalJobId = '';
     let archiveAccountId = '';
     let archiveCaseType = null;
+    let currentCaseAccountId = '';
+    const caseAccountsLevel = document.getElementById('caseAccountsLevel');
+    const caseDetailLevel = document.getElementById('caseDetailLevel');
+    const caseAccountGrid = document.getElementById('caseAccountGrid');
+    const caseAccountTitle = document.getElementById('caseAccountTitle');
+    const caseCategoryFilter = document.getElementById('caseCategoryFilter');
+    const caseSearchInput = document.getElementById('caseSearchInput');
+    const caseCardsContainer = document.getElementById('caseCardsContainer');
+    const caseCountBadge = document.getElementById('caseCountBadge');
+    let allCasesData = [];
+    let allAccountsData = [];
     const terminalJobStatuses = new Set(['completed', 'completed_with_errors', 'no_new_ids', 'failed', 'interrupted']);
 
     function escapeHtml(value) {
@@ -558,22 +1747,33 @@
       }
       target.innerHTML = notices.map(notice => {
         const pdfCount = Number(notice.pdf_count || 0);
-        const download = pdfCount
-          ? (() => {
-              const params = new URLSearchParams({account: notice.account_id, notice: notice.notice_id, case_type: notice.case_type});
-              return `<a class="download-button" role="button" href="/api/download-pdf-folder?${params}">Download all PDFs (.zip)</a>`;
-            })()
-          : '<span class="download-button disabled" aria-disabled="true">No PDFs</span>';
         const account = escapeHtml(notice.account_id);
         const noticeId = escapeHtml(notice.notice_id);
         const caseType = escapeHtml(notice.case_type || '');
+        const params = new URLSearchParams({account: notice.account_id, notice: notice.notice_id, case_type: notice.case_type || ''});
+        const download = pdfCount
+          ? `<a class="download-button" role="button" href="/api/download-pdf-folder?${params}">Download all PDFs (.zip)</a>`
+          : '<span class="download-button disabled" aria-disabled="true">No PDFs</span>';
         return `<tr>
-          <td><span class="id">${escapeHtml(notice.notice_id)}</span>${notice.description ? `<span class="sub">${escapeHtml(notice.description)}</span>` : ''}</td>
-          <td>${escapeHtml(notice.account_id)}</td>
+          <td>
+            <span class="id">${noticeId}</span>
+            ${notice.description ? `<span class="sub">${escapeHtml(notice.description)}</span>` : ''}
+          </td>
+          <td>${account}</td>
           <td><span class="tag">${escapeHtml(notice.case_type || 'Uncategorized')}</span></td>
           <td>${escapeHtml(notice.case_status || 'Not recorded')}</td>
-          <td>${escapeHtml(notice.issue_date || '—')}</td>
-          <td><div class="files">${download}<button class="table-action" type="button" data-track-notice data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">Track filing</button></div></td>
+          <td>
+            ${escapeHtml(notice.issue_date || '—')}
+            ${notice.reply_badge ? `<div style="margin-top:3px;"><span class="status-badge ${notice.reply_badge.class}">${escapeHtml(notice.reply_badge.text)}</span></div>` : ''}
+            ${notice.appeal_badge ? `<div style="margin-top:3px;"><span class="status-badge ${notice.appeal_badge.class}">${escapeHtml(notice.appeal_badge.text)}</span></div>` : ''}
+          </td>
+          <td>
+            <div class="files">
+              ${download}
+              <button class="table-action" type="button" data-view-journey data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">⚡ Journey</button>
+              <button class="table-action" type="button" data-track-notice data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">Track filing</button>
+            </div>
+          </td>
         </tr>`;
       }).join('');
     }
@@ -618,17 +1818,29 @@
       document.getElementById('archiveFileCount').textContent = `${notices.length} notice record${notices.length === 1 ? '' : 's'}`;
       document.getElementById('archiveNoticeGrid').innerHTML = notices.length
         ? notices.map(notice => {
-            const params = new URLSearchParams({account: notice.account_id, notice: notice.notice_id, case_type: notice.case_type});
+            const account = escapeHtml(notice.account_id);
+            const noticeId = escapeHtml(notice.notice_id);
+            const caseType = escapeHtml(notice.case_type || '');
+            const params = new URLSearchParams({account: notice.account_id, notice: notice.notice_id, case_type: notice.case_type || ''});
             const pdfCount = Number(notice.pdf_count || 0);
             const download = pdfCount
               ? `<a class="download-button" role="button" href="/api/download-pdf-folder?${params}">Download all PDFs (.zip)</a>`
               : '<span class="download-button disabled" aria-disabled="true">No PDFs indexed</span>';
             return `<article class="notice-card">
-              <div class="notice-card-top"><span class="notice-card-id">${escapeHtml(notice.notice_id)}</span><span class="pdf-count-badge" title="${pdfCount} PDF files" aria-label="${pdfCount} PDF files">${pdfCount}</span></div>
+              <div class="notice-card-top">
+                <span class="notice-card-id">${noticeId}</span>
+                <span class="pdf-count-badge" title="${pdfCount} PDF files" aria-label="${pdfCount} PDF files">${pdfCount}</span>
+              </div>
               <span class="tag">${escapeHtml(notice.case_type || 'Uncategorized')}</span>
               ${notice.description ? `<div class="sub">${escapeHtml(notice.description)}</div>` : ''}
               <div class="notice-card-meta"><span>${escapeHtml(notice.case_status || 'Status not recorded')}</span><span>Issued ${escapeHtml(notice.issue_date || 'date not recorded')}</span></div>
-              <div class="notice-card-actions">${download}<button class="table-action" type="button" data-track-notice data-account="${escapeHtml(notice.account_id)}" data-notice="${escapeHtml(notice.notice_id)}" data-case-type="${escapeHtml(notice.case_type || '')}">Track filing</button><button class="table-action" type="button" data-rerun-case data-account="${escapeHtml(notice.account_id)}" data-notice="${escapeHtml(notice.notice_id)}" data-case-type="${escapeHtml(notice.case_type || '')}">Re-run extraction</button><button class="table-action" type="button" data-delete-case data-account="${escapeHtml(notice.account_id)}" data-notice="${escapeHtml(notice.notice_id)}" data-case-type="${escapeHtml(notice.case_type || '')}">Delete case</button></div>
+              <div class="notice-card-actions">
+                ${download}
+                <button class="table-action" type="button" data-view-journey data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">⚡ Case Journey</button>
+                <button class="table-action" type="button" data-track-notice data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">Track filing</button>
+                <button class="table-action" type="button" data-rerun-case data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">Re-run extraction</button>
+                <button class="table-action" type="button" data-delete-case data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">Delete case</button>
+              </div>
             </article>`;
           }).join('')
         : '<div class="archive-empty">No notice records found for this category.</div>';
@@ -669,6 +1881,180 @@
       const result = await response.json();
       if (!response.ok) throw new Error(result.detail || 'Could not load filing records.');
       renderSubmissions(result.submissions || []);
+    }
+
+    function getStatusBadgeClass(status) {
+      const s = String(status || '').trim().toLowerCase();
+      if (!s) return 'neutral';
+      if (s.includes('drop') || s.includes('closed') || s.includes('rectif') || s.includes('passed') || s.includes('admit')) return 'success';
+      if (s.includes('pend') || s.includes('seek') || s.includes('await') || s.includes('in progress')) return 'warning';
+      if (s.includes('reject') || s.includes('cancel') || s.includes('demand') || s.includes('confirm') || s.includes('advers')) return 'danger';
+      if (s.includes('issu') || s.includes('initiat') || s.includes('open') || s.includes('communicat')) return 'info';
+      return 'neutral';
+    }
+
+    function renderCaseIdView() {
+      if (!caseCardsContainer) return;
+
+      const hasAccountSelected = Boolean(currentCaseAccountId);
+      if (caseAccountsLevel) caseAccountsLevel.hidden = hasAccountSelected;
+      if (caseDetailLevel) caseDetailLevel.hidden = !hasAccountSelected;
+
+      // 1. Level 1: Render Account Cards
+      if (caseAccountGrid) {
+        const accountStats = {};
+        allCasesData.forEach(c => {
+          const acc = c.account_id || '';
+          if (!accountStats[acc]) {
+            accountStats[acc] = { cases: 0, notices: 0, pdfs: 0 };
+          }
+          accountStats[acc].cases += 1;
+          accountStats[acc].notices += (c.notices || []).length;
+          accountStats[acc].pdfs += (c.total_pdfs || 0);
+        });
+
+        caseAccountGrid.innerHTML = allAccountsData.length
+          ? allAccountsData.map(item => {
+              const stats = accountStats[item.account_id] || { cases: 0, notices: item.notice_count || 0, pdfs: 0 };
+              return `
+              <article class="archive-account">
+                <div>
+                  <div class="account-name">${escapeHtml(item.display_name)}</div>
+                  <span class="account-sub">${escapeHtml(item.account_id)}</span>
+                  <div style="margin-top:12px;font-size:12px;color:var(--text-muted);display:flex;gap:8px;flex-wrap:wrap;">
+                    <span class="tag" style="background:var(--accent-soft);color:var(--accent);font-weight:700;">${stats.cases} Case IDs</span>
+                    <span class="tag">${stats.notices} Notices</span>
+                    <span class="tag">${stats.pdfs} PDFs</span>
+                  </div>
+                </div>
+                <button class="primary" type="button" data-case-account="${escapeHtml(item.account_id)}">Open account</button>
+              </article>`;
+            }).join('')
+          : '<div class="archive-empty">No configured accounts found. Sync local files to begin.</div>';
+      }
+
+      // If no account is selected, Level 1 accounts grid is showing
+      if (!hasAccountSelected) return;
+
+      // 2. Level 2: Inside the selected account -> Case ID cards & remaining thing
+      const currentAccountObj = allAccountsData.find(a => a.account_id === currentCaseAccountId);
+      const accountName = currentAccountObj ? currentAccountObj.display_name : currentCaseAccountId;
+      if (caseAccountTitle) {
+        caseAccountTitle.textContent = `${accountName} · Case IDs`;
+      }
+
+      const selectedCategory = caseCategoryFilter ? caseCategoryFilter.value : '';
+      const query = caseSearchInput ? caseSearchInput.value.trim().toLowerCase() : '';
+
+      const accountCases = allCasesData.filter(c => c.account_id === currentCaseAccountId);
+
+      const filteredCases = accountCases.filter(c => {
+        if (selectedCategory && (c.case_type || '') !== selectedCategory) return false;
+        if (query) {
+          const matchCaseId = (c.case_id || '').toLowerCase().includes(query);
+          const matchType = (c.case_type || '').toLowerCase().includes(query);
+          const matchNotices = (c.notices || []).some(n =>
+            (n.notice_id || '').toLowerCase().includes(query) ||
+            (n.description || '').toLowerCase().includes(query) ||
+            (n.case_status || '').toLowerCase().includes(query) ||
+            (n.issue_date || '').toLowerCase().includes(query) ||
+            (n.due_date || '').toLowerCase().includes(query)
+          );
+          if (!matchCaseId && !matchType && !matchNotices) return false;
+        }
+        return true;
+      });
+
+      if (caseCountBadge) {
+        caseCountBadge.textContent = `${filteredCases.length} case${filteredCases.length === 1 ? '' : 's'}`;
+      }
+
+      if (!filteredCases.length) {
+        caseCardsContainer.innerHTML = '<div class="archive-empty">No matching cases found for this account.</div>';
+        return;
+      }
+
+      caseCardsContainer.innerHTML = filteredCases.map(caseGroup => {
+        const notices = caseGroup.notices || [];
+        const isDirect = caseGroup.is_direct_order;
+        const totalPdfs = caseGroup.total_pdfs || 0;
+
+        const headerTitle = isDirect
+          ? `<div class="case-id-badge" style="color:var(--red);">⚡ Direct / Standalone Orders</div><span class="sub">Orders or notices issued without a parent Case ID</span>`
+          : `<div class="case-id-badge">CASE ID: ${escapeHtml(caseGroup.case_id)}</div>${caseGroup.earliest_date && caseGroup.latest_date ? `<span class="sub">Timeline: ${escapeHtml(caseGroup.earliest_date)} → ${escapeHtml(caseGroup.latest_date)}</span>` : ''}`;
+
+        const rowsHtml = notices.map((n, idx) => {
+          const isFirst = idx === 0;
+          const isLatest = idx === notices.length - 1 && notices.length > 1;
+          const pdfCount = Number(n.pdf_count || 0);
+          const account = escapeHtml(n.account_id || caseGroup.account_id);
+          const noticeId = escapeHtml(n.notice_id);
+          const caseType = escapeHtml(n.case_type || caseGroup.case_type || '');
+          const params = new URLSearchParams({account: n.account_id || caseGroup.account_id, notice: n.notice_id, case_type: n.case_type || caseGroup.case_type || ''});
+          const download = pdfCount
+            ? `<a class="download-button" role="button" href="/api/download-pdf-folder?${params}">Download (${pdfCount})</a>`
+            : '<span class="download-button disabled" aria-disabled="true">0 PDFs</span>';
+
+          return `<tr>
+            <td style="text-align:center;">
+              <span class="case-step-pill ${isFirst ? 'first' : (isLatest ? 'latest' : '')}" title="Stage #${n.step_index || (idx + 1)}">#${String(n.step_index || (idx + 1)).padStart(2, '0')}</span>
+            </td>
+            <td><b>${escapeHtml(n.issue_date || '—')}</b></td>
+            <td>
+              <span class="id">${noticeId}</span>
+            </td>
+            <td>
+              <span style="font-weight:600;color:var(--text);">${escapeHtml(n.description || '—')}</span>
+            </td>
+            <td>
+              <span class="status-badge ${getStatusBadgeClass(n.case_status)}">${escapeHtml(n.case_status || 'Not recorded')}</span>
+            </td>
+            <td>
+              ${escapeHtml(n.due_date || '—')}
+              ${n.reply_badge ? `<div style="margin-top:3px;"><span class="status-badge ${n.reply_badge.class}">${escapeHtml(n.reply_badge.text)}</span></div>` : ''}
+              ${n.appeal_badge ? `<div style="margin-top:3px;"><span class="status-badge ${n.appeal_badge.class}">${escapeHtml(n.appeal_badge.text)}</span></div>` : ''}
+            </td>
+            <td>
+              <div class="files">
+                ${download}
+                <button class="table-action" type="button" data-view-journey data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">⚡ Journey</button>
+                <button class="table-action" type="button" data-track-notice data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">Track</button>
+              </div>
+            </td>
+          </tr>`;
+        }).join('');
+
+        return `<article class="case-card">
+          <div class="case-card-header" ${isDirect ? 'style="background:var(--red-soft);border-bottom-color:var(--red-border);"' : ''} data-toggle-case>
+            <div>${headerTitle}</div>
+            <div class="case-card-meta">
+              <span class="tag">${escapeHtml(caseGroup.case_type || 'General')}</span>
+              <span class="tag" style="font-weight:700;">${notices.length} stage${notices.length > 1 ? 's' : ''}</span>
+              <span class="tag">${totalPdfs} PDF${totalPdfs === 1 ? '' : 's'}</span>
+              <button class="table-action" type="button" data-view-journey data-account="${escapeHtml(notices[0]?.account_id || caseGroup.account_id)}" data-notice="${escapeHtml(notices[0]?.notice_id || '')}" data-case-type="${escapeHtml(notices[0]?.case_type || caseGroup.case_type || '')}">⚡ View Journey</button>
+              <button class="table-action case-toggle-btn" type="button" aria-label="Toggle details">▼</button>
+            </div>
+          </div>
+          <div class="case-card-body table-wrap" style="border:none;border-radius:0;">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:65px;text-align:center;">Stage</th>
+                  <th style="width:110px;">Issued</th>
+                  <th>Notice / Order ID</th>
+                  <th>Description</th>
+                  <th style="width:140px;">Status</th>
+                  <th style="width:110px;">Due date</th>
+                  <th style="width:170px;">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${rowsHtml}
+              </tbody>
+            </table>
+          </div>
+        </article>`;
+      }).join('');
     }
 
     function showView(viewId, updateHash = true) {
@@ -739,6 +2125,7 @@
       document.getElementById('portalProgressFill').style.width = `${percent}%`;
       const jobIsActive = !terminalJobStatuses.has(job.status) && job.status !== 'idle';
       portalCheckButton.disabled = jobIsActive;
+      if (portalDeepSyncButton) portalDeepSyncButton.disabled = jobIsActive;
       syncButton.disabled = jobIsActive;
       document.querySelectorAll('[data-rerun-case], [data-delete-case], [data-delete-category]')
         .forEach(button => { button.disabled = jobIsActive; });
@@ -768,6 +2155,7 @@
       } catch (error) {
         activePortalJobId = '';
         portalCheckButton.disabled = false;
+        if (portalDeepSyncButton) portalDeepSyncButton.disabled = false;
         showToast(error.message || 'Portal job status check failed.');
       }
     }
@@ -821,12 +2209,23 @@
       if (!response.ok) throw new Error('Could not load local archive state.');
       const state = await response.json();
       document.getElementById('accountTotal').textContent = state.totals.accounts;
+      if (document.getElementById('caseTotal')) {
+        document.getElementById('caseTotal').textContent = state.totals.cases || (state.cases ? state.cases.length : 0);
+      }
       document.getElementById('noticeTotal').textContent = state.totals.notices;
-      document.getElementById('pdfTotal').textContent = state.totals.pdfs;
+      if (document.getElementById('pdfTotal')) {
+        document.getElementById('pdfTotal').textContent = state.totals.pdfs;
+      }
       document.getElementById('newIdsLastDay').textContent = state.totals.new_ids_last_24h;
       const currentAccount = accountFilter.value;
       accountFilter.innerHTML = '<option value="">All accounts</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)} (${account.notice_count})</option>`).join('');
       accountFilter.value = state.accounts.some(account => account.account_id === currentAccount) ? currentAccount : '';
+      const journeyAccountFilter = document.getElementById('journeyAccountFilter');
+      if (journeyAccountFilter) {
+        const curJourneyAcc = journeyAccountFilter.value;
+        journeyAccountFilter.innerHTML = '<option value="">All accounts</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)}</option>`).join('');
+        journeyAccountFilter.value = state.accounts.some(account => account.account_id === curJourneyAcc) ? curJourneyAcc : '';
+      }
       const selectedPortalAccount = portalAccount.value;
       portalAccount.innerHTML = '<option value="">Choose account</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)}</option>`).join('');
       portalAccount.value = state.accounts.some(account => account.account_id === selectedPortalAccount)
@@ -839,6 +2238,21 @@
         : (state.accounts.length === 1 ? state.accounts[0].account_id : '');
       refreshCaseTypeFilter(state);
       renderNotices(state.notices);
+
+      allAccountsData = state.accounts || [];
+      allCasesData = state.cases || [];
+
+      if (currentCaseAccountId) {
+        const curCaseCat = caseCategoryFilter ? caseCategoryFilter.value : '';
+        const availableCats = [...new Set(allCasesData.filter(c => c.account_id === currentCaseAccountId).map(c => c.case_type).filter(Boolean))].sort();
+        if (caseCategoryFilter) {
+          caseCategoryFilter.innerHTML = '<option value="">All categories</option>' + availableCats.map(cat => `<option value="${escapeHtml(cat)}">${escapeHtml(cat)}</option>`).join('');
+          caseCategoryFilter.value = availableCats.includes(curCaseCat) ? curCaseCat : '';
+        }
+      }
+
+      renderCaseIdView();
+
       document.getElementById('resultCount').textContent = `Showing ${state.notices.length} case records (${state.totals.case_records} total); ${state.totals.notices} unique notice ID/type records indexed (maximum 500 records).`;
       await loadManualReviewCases();
       if (state.last_run) {
@@ -858,11 +2272,46 @@
     }
 
     document.addEventListener('click', async event => {
+      const caseAccountBtn = event.target.closest('[data-case-account]');
+      if (caseAccountBtn) {
+        currentCaseAccountId = caseAccountBtn.dataset.caseAccount;
+        if (caseCategoryFilter) {
+          const availableCats = [...new Set(allCasesData.filter(c => c.account_id === currentCaseAccountId).map(c => c.case_type).filter(Boolean))].sort();
+          caseCategoryFilter.innerHTML = '<option value="">All categories</option>' + availableCats.map(cat => `<option value="${escapeHtml(cat)}">${escapeHtml(cat)}</option>`).join('');
+          caseCategoryFilter.value = '';
+        }
+        if (caseSearchInput) caseSearchInput.value = '';
+        renderCaseIdView();
+        return;
+      }
+      const caseBackBtn = event.target.closest('[data-case-back]');
+      if (caseBackBtn) {
+        currentCaseAccountId = '';
+        renderCaseIdView();
+        return;
+      }
+      const toggleCaseHeader = event.target.closest('[data-toggle-case]');
+      if (toggleCaseHeader && !event.target.closest('a') && !event.target.closest('button:not(.case-toggle-btn)')) {
+        const card = toggleCaseHeader.closest('.case-card');
+        if (card) {
+          const body = card.querySelector('.case-card-body');
+          const btn = card.querySelector('.case-toggle-btn');
+          if (body) {
+            body.hidden = !body.hidden;
+            if (btn) btn.textContent = body.hidden ? '▶' : '▼';
+          }
+        }
+        return;
+      }
       const navButton = event.target.closest('[data-view-target]');
       if (navButton) {
         showView(navButton.dataset.viewTarget);
         if (navButton.dataset.viewTarget === 'archiveView') {
           loadArchive().catch(error => showToast(error.message));
+        } else if (navButton.dataset.viewTarget === 'caseIdView') {
+          renderCaseIdView();
+        } else if (navButton.dataset.viewTarget === 'journeyView') {
+          loadJourneyData().catch(error => showToast(error.message));
         }
         return;
       }
@@ -871,21 +2320,15 @@
         showView(openViewButton.dataset.openView);
         if (openViewButton.dataset.openView === 'archiveView') {
           loadArchive().catch(error => showToast(error.message));
+        } else if (openViewButton.dataset.openView === 'caseIdView') {
+          renderCaseIdView();
+        } else if (openViewButton.dataset.openView === 'journeyView') {
+          loadJourneyData().catch(error => showToast(error.message));
         }
         return;
       }
-      const addAccountButton = event.target.closest('#addAccountButton');
-      if (addAccountButton) {
-        gstAccountForm.hidden = false;
-        addAccountButton.setAttribute('aria-expanded', 'true');
-        document.getElementById('gstUsername').focus();
-        return;
-      }
-      const cancelGstAccountButton = event.target.closest('#cancelGstAccountButton');
-      if (cancelGstAccountButton) {
-        gstAccountForm.reset();
-        gstAccountForm.hidden = true;
-        document.getElementById('addAccountButton').setAttribute('aria-expanded', 'false');
+      if (event.target.closest('#addAccountButton') || event.target.closest('#manageAccountsNavBtn') || event.target.closest('#manageAccountsQuickBtn')) {
+        openAccountModal();
         return;
       }
       const archiveAccountButton = event.target.closest('[data-archive-account]');
@@ -1043,6 +2486,15 @@
         return;
       }
       const trackButton = event.target.closest('[data-track-notice]');
+      const viewJourneyBtn = event.target.closest('[data-view-journey]');
+      if (viewJourneyBtn) {
+        openCaseJourneyModal(
+          viewJourneyBtn.dataset.account,
+          viewJourneyBtn.dataset.notice,
+          viewJourneyBtn.dataset.caseType
+        );
+        return;
+      }
       if (trackButton) {
         const existing = submissionRecords.find(record => record.account_id === trackButton.dataset.account
           && record.notice_id === trackButton.dataset.notice
@@ -1071,15 +2523,196 @@
       if (document.getElementById(viewId)?.matches('[data-view]')) {
         showView(viewId, false);
         if (viewId === 'archiveView') loadArchive().catch(error => showToast(error.message));
+        else if (viewId === 'caseIdView') renderCaseIdView();
+        else if (viewId === 'journeyView') loadJourneyData().catch(error => showToast(error.message));
       }
     });
 
-    gstAccountForm.addEventListener('submit', async event => {
+    // Account Management Modal Logic
+    const accountModalBackdrop = document.getElementById('accountModalBackdrop');
+    const closeAccountModalBtn = document.getElementById('closeAccountModalBtn');
+    const modalAccountList = document.getElementById('modalAccountList');
+    const modalAccountCount = document.getElementById('modalAccountCount');
+    const modalAddAccountForm = document.getElementById('modalAddAccountForm');
+    const toggleAddPwBtn = document.getElementById('toggleAddPwBtn');
+    const modalAddPassword = document.getElementById('modalAddPassword');
+
+    function openAccountModal() {
+      accountModalBackdrop.hidden = false;
+      loadModalAccounts();
+      setTimeout(() => document.getElementById('modalAddUsername')?.focus(), 50);
+    }
+
+    function closeAccountModal() {
+      accountModalBackdrop.hidden = true;
+      modalAddAccountForm.reset();
+      if (modalAddPassword) modalAddPassword.type = 'password';
+      if (toggleAddPwBtn) toggleAddPwBtn.textContent = '👁️';
+    }
+
+    closeAccountModalBtn.addEventListener('click', closeAccountModal);
+
+    accountModalBackdrop.addEventListener('click', event => {
+      if (event.target === accountModalBackdrop) closeAccountModal();
+    });
+
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        if (pdfPreviewModalBackdrop && !pdfPreviewModalBackdrop.hidden) closePdfPreviewModal();
+        if (caseJourneyModalBackdrop && !caseJourneyModalBackdrop.hidden) closeCaseJourneyModal();
+        if (accountModalBackdrop && !accountModalBackdrop.hidden) closeAccountModal();
+      }
+    });
+
+    if (toggleAddPwBtn && modalAddPassword) {
+      toggleAddPwBtn.addEventListener('click', () => {
+        const isPassword = modalAddPassword.type === 'password';
+        modalAddPassword.type = isPassword ? 'text' : 'password';
+        toggleAddPwBtn.textContent = isPassword ? '🔒' : '👁️';
+      });
+    }
+
+    async function loadModalAccounts() {
+      modalAccountList.innerHTML = '<div style="font-size:12.5px;color:var(--text-muted);padding:8px 0;">Loading accounts...</div>';
+      try {
+        let accounts = [];
+        const response = await fetch('/api/accounts/config');
+        if (response.ok) {
+          const data = await response.json();
+          accounts = data.accounts || [];
+        } else {
+          // Fallback to /api/state if backend process hasn't been restarted with new routes yet
+          const stateRes = await fetch('/api/state');
+          if (stateRes.ok) {
+            const stateData = await stateRes.json();
+            accounts = (stateData.accounts || []).map(a => ({
+              username: a.display_name || a.account_id,
+              account_id: a.account_id,
+              has_password: true
+            }));
+          } else {
+            throw new Error('Please restart the dashboard server to activate new account endpoints.');
+          }
+        }
+        modalAccountCount.textContent = `${accounts.length} saved`;
+        if (!accounts.length) {
+          modalAccountList.innerHTML = '<div style="font-size:12.5px;color:var(--text-muted);padding:8px 0;">No accounts configured yet. Add your first account below.</div>';
+          return;
+        }
+
+        modalAccountList.innerHTML = accounts.map(acc => {
+          const initial = escapeHtml((acc.username || acc.account_id || 'G')[0].toUpperCase());
+          const name = escapeHtml(acc.username || acc.account_id);
+          const accId = escapeHtml(acc.account_id);
+          return `
+            <div class="modal-account-row" data-account-card="${accId}">
+              <div class="modal-account-main">
+                <div class="modal-account-info">
+                  <div class="modal-account-avatar">${initial}</div>
+                  <div>
+                    <div class="modal-account-name">${name}</div>
+                    <span class="modal-badge-saved">● Saved locally</span>
+                  </div>
+                </div>
+                <div class="modal-account-actions">
+                  <button class="btn-xs" type="button" data-modal-edit-pw="${accId}">🔑 Change Password</button>
+                  <button class="btn-xs btn-xs-danger" type="button" data-modal-del-account="${accId}">🗑️ Remove</button>
+                </div>
+              </div>
+              <div class="modal-inline-edit" id="editPwWrap_${accId}" hidden>
+                <input type="password" id="inputNewPw_${accId}" placeholder="Enter new password" autocomplete="new-password">
+                <button class="primary" type="button" style="min-height:34px;padding:4px 12px;font-size:12px;" data-modal-save-pw="${accId}">Save</button>
+                <button class="secondary" type="button" style="min-height:34px;padding:4px 10px;font-size:12px;" data-modal-cancel-pw="${accId}">Cancel</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      } catch (error) {
+        modalAccountList.innerHTML = `<div style="font-size:12.5px;color:var(--red);padding:8px 0;">${escapeHtml(error.message || 'Could not load accounts.')}</div>`;
+      }
+    }
+
+    modalAccountList.addEventListener('click', async event => {
+      const editBtn = event.target.closest('[data-modal-edit-pw]');
+      if (editBtn) {
+        const accId = editBtn.dataset.modalEditPw;
+        const wrap = document.getElementById(`editPwWrap_${accId}`);
+        if (wrap) {
+          wrap.hidden = !wrap.hidden;
+          if (!wrap.hidden) document.getElementById(`inputNewPw_${accId}`)?.focus();
+        }
+        return;
+      }
+
+      const cancelBtn = event.target.closest('[data-modal-cancel-pw]');
+      if (cancelBtn) {
+        const accId = cancelBtn.dataset.modalCancelPw;
+        const wrap = document.getElementById(`editPwWrap_${accId}`);
+        if (wrap) {
+          wrap.hidden = true;
+          const input = document.getElementById(`inputNewPw_${accId}`);
+          if (input) input.value = '';
+        }
+        return;
+      }
+
+      const savePwBtn = event.target.closest('[data-modal-save-pw]');
+      if (savePwBtn) {
+        const accId = savePwBtn.dataset.modalSavePw;
+        const input = document.getElementById(`inputNewPw_${accId}`);
+        const newPassword = input?.value || '';
+        if (!newPassword) {
+          showToast('Password cannot be empty.');
+          input?.focus();
+          return;
+        }
+        savePwBtn.disabled = true;
+        savePwBtn.textContent = 'Saving...';
+        try {
+          const response = await fetch(`/api/accounts/${encodeURIComponent(accId)}`, {
+            method: 'PUT',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({password: newPassword})
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.detail || 'Could not update password.');
+          showToast(`Password updated for ${accId}.`);
+          await loadModalAccounts();
+        } catch (error) {
+          showToast(error.message || 'Could not update password.');
+        } finally {
+          savePwBtn.disabled = false;
+          savePwBtn.textContent = 'Save';
+        }
+        return;
+      }
+
+      const delBtn = event.target.closest('[data-modal-del-account]');
+      if (delBtn) {
+        const accId = delBtn.dataset.modalDelAccount;
+        const confirmed = window.confirm(`Remove credentials for "${accId}"? Saved files and exports will remain intact on your computer.`);
+        if (!confirmed) return;
+        delBtn.disabled = true;
+        try {
+          const response = await fetch(`/api/accounts/${encodeURIComponent(accId)}`, {method: 'DELETE'});
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.detail || 'Could not remove account.');
+          showToast(`Account ${accId} removed from configuration.`);
+          await loadModalAccounts();
+          await loadState();
+        } catch (error) {
+          delBtn.disabled = false;
+          showToast(error.message || 'Could not remove account.');
+        }
+      }
+    });
+
+    modalAddAccountForm.addEventListener('submit', async event => {
       event.preventDefault();
-      const payload = Object.fromEntries(new FormData(gstAccountForm));
-      const saveButton = document.getElementById('saveGstAccountButton');
-      saveButton.disabled = true;
-      saveButton.textContent = 'Saving...';
+      const submitBtn = document.getElementById('modalAddSubmitBtn');
+      const payload = Object.fromEntries(new FormData(modalAddAccountForm));
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Adding...';
       try {
         const response = await fetch('/api/accounts', {
           method: 'POST',
@@ -1087,20 +2720,371 @@
           body: JSON.stringify(payload)
         });
         const result = await response.json();
-        if (!response.ok) throw new Error(result.detail || 'Could not add GST account.');
-        gstAccountForm.reset();
-        gstAccountForm.hidden = true;
-        document.getElementById('addAccountButton').setAttribute('aria-expanded', 'false');
+        if (!response.ok) throw new Error(result.detail || 'Could not add account.');
+        modalAddAccountForm.reset();
+        if (modalAddPassword) modalAddPassword.type = 'password';
+        if (toggleAddPwBtn) toggleAddPwBtn.textContent = '👁️';
+        showToast(`Added ${result.account_id}. Credentials saved locally.`);
+        await loadModalAccounts();
         await loadState();
         portalAccount.value = result.account_id;
-        showToast(`Added ${result.account_id}. Credentials are saved locally.`);
       } catch (error) {
-        showToast(error.message || 'Could not add GST account.');
+        showToast(error.message || 'Could not add account.');
       } finally {
-        saveButton.disabled = false;
-        saveButton.textContent = 'Save account';
+        submitBtn.disabled = false;
+        submitBtn.textContent = '+ Add Account';
       }
     });
+
+    // Backward compatibility for legacy inline form if used
+    if (gstAccountForm) {
+      gstAccountForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        const payload = Object.fromEntries(new FormData(gstAccountForm));
+        try {
+          const response = await fetch('/api/accounts', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(payload)
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.detail || 'Could not add GST account.');
+          gstAccountForm.reset();
+          gstAccountForm.hidden = true;
+          await loadState();
+          portalAccount.value = result.account_id;
+          showToast(`Added ${result.account_id}. Credentials saved locally.`);
+        } catch (error) {
+          showToast(error.message || 'Could not add GST account.');
+        }
+      });
+    }
+
+    // In-Dashboard PDF Preview Modal Logic
+    const pdfPreviewModalBackdrop = document.getElementById('pdfPreviewModalBackdrop');
+    const closePdfPreviewModalBtn = document.getElementById('closePdfPreviewModalBtn');
+    const closePdfPreviewFooterBtn = document.getElementById('closePdfPreviewFooterBtn');
+    const pdfPreviewIframe = document.getElementById('pdfPreviewIframe');
+    const pdfPreviewTitle = document.getElementById('pdfPreviewTitle');
+    const pdfPreviewSubtitle = document.getElementById('pdfPreviewSubtitle');
+    const pdfPreviewNewTabBtn = document.getElementById('pdfPreviewNewTabBtn');
+    const pdfPreviewDownloadBtn = document.getElementById('pdfPreviewDownloadBtn');
+    const pdfLoadingSpinner = document.getElementById('pdfLoadingSpinner');
+
+    function openPdfPreviewModal(url, filename = 'Document.pdf', subtitle = '') {
+      if (!pdfPreviewModalBackdrop || !pdfPreviewIframe) return;
+
+      if (pdfPreviewTitle) pdfPreviewTitle.textContent = filename || 'Document Preview';
+      if (pdfPreviewSubtitle) pdfPreviewSubtitle.textContent = subtitle || 'Statutory Legal Notice / Order Artifact';
+
+      // Build inline URL for iframe
+      let inlineUrl = url || '';
+      if (inlineUrl.includes('/api/download-pdf') && !inlineUrl.includes('inline=true')) {
+        inlineUrl += (inlineUrl.includes('?') ? '&' : '?') + 'inline=true';
+      }
+
+      // Download URL without inline
+      let downloadUrl = (url || '').replace('&inline=true', '').replace('?inline=true', '');
+
+      if (pdfPreviewNewTabBtn) pdfPreviewNewTabBtn.href = inlineUrl || '#';
+      if (pdfPreviewDownloadBtn) {
+        pdfPreviewDownloadBtn.href = downloadUrl || '#';
+        pdfPreviewDownloadBtn.setAttribute('download', filename);
+      }
+
+      if (pdfLoadingSpinner) pdfLoadingSpinner.style.display = 'flex';
+      pdfPreviewIframe.src = inlineUrl;
+      pdfPreviewIframe.onload = () => {
+        if (pdfLoadingSpinner) pdfLoadingSpinner.style.display = 'none';
+      };
+
+      pdfPreviewModalBackdrop.hidden = false;
+    }
+
+    function closePdfPreviewModal() {
+      if (pdfPreviewModalBackdrop) pdfPreviewModalBackdrop.hidden = true;
+      if (pdfPreviewIframe) pdfPreviewIframe.src = 'about:blank';
+    }
+
+    if (closePdfPreviewModalBtn) closePdfPreviewModalBtn.addEventListener('click', closePdfPreviewModal);
+    if (closePdfPreviewFooterBtn) closePdfPreviewFooterBtn.addEventListener('click', closePdfPreviewModal);
+    if (pdfPreviewModalBackdrop) {
+      pdfPreviewModalBackdrop.addEventListener('click', event => {
+        if (event.target === pdfPreviewModalBackdrop) closePdfPreviewModal();
+      });
+    }
+
+    // Case Compliance Journey Modal Logic
+    const caseJourneyModalBackdrop = document.getElementById('caseJourneyModalBackdrop');
+    const closeCaseJourneyModalBtn = document.getElementById('closeCaseJourneyModalBtn');
+    const closeCaseJourneyModalFooterBtn = document.getElementById('closeCaseJourneyModalFooterBtn');
+
+    function closeCaseJourneyModal() {
+      if (caseJourneyModalBackdrop) caseJourneyModalBackdrop.hidden = true;
+    }
+
+    if (closeCaseJourneyModalBtn) closeCaseJourneyModalBtn.addEventListener('click', closeCaseJourneyModal);
+    if (closeCaseJourneyModalFooterBtn) closeCaseJourneyModalFooterBtn.addEventListener('click', closeCaseJourneyModal);
+    if (caseJourneyModalBackdrop) {
+      caseJourneyModalBackdrop.addEventListener('click', event => {
+        if (event.target === caseJourneyModalBackdrop) closeCaseJourneyModal();
+      });
+    }
+
+    async function openCaseJourneyModal(account, notice, caseType) {
+      if (!caseJourneyModalBackdrop) return;
+      caseJourneyModalBackdrop.hidden = false;
+      document.getElementById('journeyModalTitle').textContent = '⚡ Loading Compliance Journey...';
+      document.getElementById('journeyStatusBadge').textContent = 'Loading...';
+      document.getElementById('journeyStatusBadge').className = 'status-badge info';
+
+      try {
+        const params = new URLSearchParams({
+          account: account || '',
+          notice: notice || '',
+          case_type: caseType || ''
+        });
+        const res = await fetch(`/api/case-timeline?${params}`, { cache: 'no-store' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Failed to load case journey.');
+
+        const j = data.journey || {};
+        const n = j.notice || {};
+        const r = j.reply || {};
+        const o = j.order || {};
+        const a = j.appeal || {};
+
+        // Top Header
+        document.getElementById('journeyModalTitle').textContent = `⚡ Case Journey: ${n.reference_number || notice}`;
+        document.getElementById('journeyCaseTypeTag').textContent = data.case_type || 'Case';
+        document.getElementById('journeyStatusBadge').textContent = data.case_status || (o.has_order ? 'Order Passed' : (r.has_reply ? 'Replied' : 'Active'));
+        document.getElementById('journeyStatusBadge').className = `status-badge ${getStatusBadgeClass(data.case_status || (o.has_order ? 'Order Passed' : ''))}`;
+
+        // Concluded / Dropped Case Notification Banner
+        const concludedBanner = document.getElementById('journeyConcludedBanner');
+        const concludedIcon = document.getElementById('journeyConcludedBannerIcon');
+        const concludedTitle = document.getElementById('journeyConcludedBannerTitle');
+        const concludedDesc = document.getElementById('journeyConcludedBannerDesc');
+        if (j.is_closed) {
+          if (concludedBanner) concludedBanner.hidden = false;
+          if (j.closure_type === 'dropped') {
+            if (concludedIcon) concludedIcon.textContent = '✅';
+            if (concludedTitle) {
+              concludedTitle.textContent = 'Case Concluded • Proceedings Dropped';
+              concludedTitle.style.color = '#059669';
+            }
+            if (concludedDesc) concludedDesc.textContent = 'The proper officer has issued an order dropping proceedings. All demand proceedings and notice obligations under this case are fully discharged.';
+            if (concludedBanner) {
+              concludedBanner.style.background = 'rgba(16,185,129,0.12)';
+              concludedBanner.style.borderColor = 'rgba(16,185,129,0.3)';
+            }
+          } else if (j.closure_type === 'rejected') {
+            if (concludedIcon) concludedIcon.textContent = '⛔';
+            if (concludedTitle) {
+              concludedTitle.textContent = 'Case Concluded • Application Rejected';
+              concludedTitle.style.color = '#dc2626';
+            }
+            if (concludedDesc) concludedDesc.textContent = 'The application under this case has been rejected by the tax authority. The statutory matter is formally concluded on the portal.';
+            if (concludedBanner) {
+              concludedBanner.style.background = 'rgba(239,68,68,0.1)';
+              concludedBanner.style.borderColor = 'rgba(239,68,68,0.25)';
+            }
+          } else {
+            if (concludedIcon) concludedIcon.textContent = '📋';
+            if (concludedTitle) {
+              concludedTitle.textContent = `Case Concluded • ${j.closure_title || 'Disposed'}`;
+              concludedTitle.style.color = '#475569';
+            }
+            if (concludedDesc) concludedDesc.textContent = 'This matter has reached a final disposition on the GST portal.';
+            if (concludedBanner) {
+              concludedBanner.style.background = 'rgba(100,116,139,0.1)';
+              concludedBanner.style.borderColor = 'rgba(100,116,139,0.25)';
+            }
+          }
+        } else {
+          if (concludedBanner) concludedBanner.hidden = true;
+        }
+
+        // Metadata Strip
+        document.getElementById('journeyCaseIdVal').textContent = data.case_id || '—';
+        document.getElementById('journeyGstinVal').textContent = data.gstin || '—';
+        document.getElementById('journeyLegalNameVal').textContent = data.legal_name || '—';
+        document.getElementById('journeyTaxPeriodsVal').textContent = data.tax_periods || '—';
+
+        // Stepper State
+        const nodeNotice = document.getElementById('stepNodeNotice');
+        const nodeReply = document.getElementById('stepNodeReply');
+        const nodeOrder = document.getElementById('stepNodeOrder');
+        const nodeAppeal = document.getElementById('stepNodeAppeal');
+        const line1 = document.getElementById('stepLine1');
+        const line2 = document.getElementById('stepLine2');
+        const line3 = document.getElementById('stepLine3');
+
+        // Reset
+        [nodeNotice, nodeReply, nodeOrder, nodeAppeal].forEach(node => {
+          if (node) node.className = 'journey-step-node';
+        });
+        [line1, line2, line3].forEach(line => {
+          if (line) line.className = 'journey-step-line';
+        });
+
+        // Step 1: Notice
+        nodeNotice.classList.add('completed');
+        document.getElementById('stepSubNotice').textContent = n.issue_date || 'Issued';
+
+        // Step 2: Reply
+        if (r.has_reply) {
+          nodeReply.classList.add('completed');
+          document.getElementById('stepSubReply').textContent = r.reply_date || 'Filed';
+          if (line1) line1.classList.add('completed');
+        } else if (j.is_closed) {
+          nodeReply.classList.add('completed');
+          document.getElementById('stepSubReply').textContent = 'Not Required';
+          if (line1) line1.classList.add('completed');
+        } else if (n.days_remaining !== null && n.days_remaining <= 3) {
+          nodeReply.classList.add('critical');
+          document.getElementById('stepSubReply').textContent = `${n.days_remaining}d Left!`;
+        } else {
+          nodeReply.classList.add('active');
+          document.getElementById('stepSubReply').textContent = n.due_date_to_reply ? `Due ${n.due_date_to_reply}` : 'Pending';
+        }
+
+        // Step 3: Order
+        if (j.is_closed) {
+          nodeOrder.classList.add('completed');
+          document.getElementById('stepSubOrder').textContent = j.closure_title || 'Concluded';
+          if (line2) line2.classList.add('completed');
+        } else if (o.has_order) {
+          nodeOrder.classList.add('completed');
+          document.getElementById('stepSubOrder').textContent = o.order_date || 'Passed';
+          if (line2) line2.classList.add('completed');
+        } else {
+          document.getElementById('stepSubOrder').textContent = 'Pending';
+        }
+
+        // Step 4: Appeal
+        if (j.is_closed) {
+          nodeAppeal.classList.add('completed');
+          document.getElementById('stepSubAppeal').textContent = 'Concluded';
+          if (line3) line3.classList.add('completed');
+        } else if (a.is_appeal_case || (a.status || '').includes('Admitted')) {
+          nodeAppeal.classList.add('completed');
+          document.getElementById('stepSubAppeal').textContent = 'Appeal Filed';
+          if (line3) line3.classList.add('completed');
+        } else if (o.has_order && a.days_remaining !== null) {
+          if (a.days_remaining < 0) {
+            nodeAppeal.classList.add('critical');
+            document.getElementById('stepSubAppeal').textContent = 'Limitation Expired';
+          } else if (a.days_remaining <= 30) {
+            nodeAppeal.classList.add('critical');
+            document.getElementById('stepSubAppeal').textContent = `${a.days_remaining}d Left!`;
+          } else {
+            nodeAppeal.classList.add('active');
+            document.getElementById('stepSubAppeal').textContent = `${a.days_remaining}d Left`;
+          }
+          if (line3) line3.classList.add('completed');
+        } else {
+          document.getElementById('stepSubAppeal').textContent = '90-Day Clock';
+        }
+
+        // Card 1: Notice SCN Details
+        document.getElementById('journeyNoticeRefVal').textContent = n.reference_number || '—';
+        document.getElementById('journeyNoticeTypeVal').textContent = n.type || '—';
+        document.getElementById('journeyNoticeIssueDateVal').textContent = n.issue_date || '—';
+        document.getElementById('journeyNoticeDueDateVal').textContent = n.due_date_to_reply || '—';
+        document.getElementById('journeyNoticePhVal').textContent = n.personal_hearing || 'No';
+        document.getElementById('journeyNoticeSectionVal').textContent = n.section || '—';
+        document.getElementById('journeyNoticeBadge').textContent = n.badge_text || n.status || '—';
+        document.getElementById('journeyNoticeBadge').className = `status-badge ${n.badge_class || 'neutral'}`;
+
+        const noticeAlertBox = document.getElementById('journeyNoticeAlertBox');
+        if (!j.is_closed && n.badge_text) {
+          noticeAlertBox.hidden = false;
+          noticeAlertBox.className = `journey-alert-box ${n.badge_class || 'info'}`;
+          noticeAlertBox.innerHTML = `<span>⏳</span> <span><b>Reply Deadline:</b> ${escapeHtml(n.due_date_to_reply || 'As Applicable*')} — ${escapeHtml(n.badge_text)}</span>`;
+        } else {
+          noticeAlertBox.hidden = true;
+        }
+        renderDocPills(document.getElementById('journeyNoticeDocsList'), n.documents || []);
+
+        // Card 2: Reply Details
+        document.getElementById('journeyReplyStatusVal').textContent = r.status || (r.has_reply ? 'Filed' : (j.is_closed ? 'Not Required' : 'Pending'));
+        document.getElementById('journeyReplyDateVal').textContent = r.reply_date || '—';
+        document.getElementById('journeyReplyAgainstVal').textContent = r.reply_filed_against || '—';
+        document.getElementById('journeyReplyPhVal').textContent = r.personal_hearing_opted || 'N';
+        document.getElementById('journeyReplyBadge').textContent = r.has_reply ? (r.reply_date ? `Filed on ${r.reply_date}` : 'Submitted') : (j.is_closed ? 'Not Required' : 'Pending');
+        document.getElementById('journeyReplyBadge').className = `status-badge ${r.badge_class || (j.is_closed ? 'neutral' : 'warning')}`;
+        renderDocPills(document.getElementById('journeyReplyDocsList'), r.documents || []);
+
+        // Card 3: Order Details
+        document.getElementById('journeyOrderNumVal').textContent = o.order_number || '—';
+        document.getElementById('journeyOrderDateVal').textContent = o.order_date || '—';
+        document.getElementById('journeyOrderTypeVal').textContent = o.order_type || '—';
+        document.getElementById('journeyOrderAdjudicationVal').textContent = o.status || (o.has_order ? 'Order Passed' : 'Pending');
+        document.getElementById('journeyOrderBadge').textContent = o.status || (o.has_order ? (o.order_date ? `Passed on ${o.order_date}` : 'Passed') : 'Pending');
+        document.getElementById('journeyOrderBadge').className = `status-badge ${o.badge_class || 'neutral'}`;
+        renderDocPills(document.getElementById('journeyOrderDocsList'), o.documents || []);
+
+        // Card 4: Appeal Details
+        document.getElementById('journeyAppealOrderDateVal').textContent = a.order_date || '—';
+        document.getElementById('journeyAppealLimitDateVal').textContent = a.limitation_date || (j.is_closed ? 'Not Required' : '—');
+        document.getElementById('journeyAppealCondDateVal').textContent = a.condonation_date || (j.is_closed ? 'Not Required' : '—');
+        if (a.pre_deposit) {
+          const pd = a.pre_deposit;
+          const amtStr = pd.total ? `₹${Number(pd.total).toLocaleString('en-IN')}` : '10% Mandatory';
+          document.getElementById('journeyAppealPreDepositVal').textContent = `${pd.percent || '10'}% Statutory Pre-deposit (${amtStr})`;
+        } else {
+          document.getElementById('journeyAppealPreDepositVal').textContent = '10% of disputed tax amount (Section 107(6))';
+        }
+        document.getElementById('journeyAppealBadge').textContent = a.badge_text || a.status || '—';
+        document.getElementById('journeyAppealBadge').className = `status-badge ${a.badge_class || 'neutral'}`;
+
+        const appealAlertBox = document.getElementById('journeyAppealAlertBox');
+        if (!j.is_closed && a.limitation_date) {
+          appealAlertBox.hidden = false;
+          appealAlertBox.className = `journey-alert-box ${a.badge_class || 'info'}`;
+          appealAlertBox.innerHTML = `<span>⚖️</span> <span><b>Section 107 Limitation:</b> ${escapeHtml(a.limitation_date)} (90 Days) — ${escapeHtml(a.badge_text || '')}</span>`;
+        } else {
+          appealAlertBox.hidden = true;
+        }
+        renderDocPills(document.getElementById('journeyAppealDocsList'), a.documents || []);
+
+        // Dossier Download URL
+        const dossierBtn = document.getElementById('journeyDownloadDossierBtn');
+        if (dossierBtn) {
+          dossierBtn.href = data.dossier_zip_url || '#';
+        }
+
+      } catch (err) {
+        document.getElementById('journeyModalTitle').textContent = '⚡ Error Loading Journey';
+        document.getElementById('journeyStatusBadge').textContent = 'Error';
+        document.getElementById('journeyStatusBadge').className = 'status-badge danger';
+        showToast(err.message || 'Could not load compliance journey.');
+      }
+    }
+
+    function renderDocPills(container, docs) {
+      if (!container) return;
+      if (!docs || !docs.length) {
+        container.innerHTML = '<span style="font-size:11.5px;color:var(--text-muted);">No documents attached for this stage.</span>';
+        return;
+      }
+      container.innerHTML = docs.map(d => {
+        const previewUrl = d.download_url ? `${d.download_url}&inline=true` : '';
+        const downloadUrl = d.download_url || '#';
+        const filename = escapeHtml(d.filename || 'Document.pdf');
+        const docType = escapeHtml(d.document_type || 'Document');
+        return `
+        <div class="journey-doc-item">
+          <span class="journey-doc-name" title="${filename}" style="cursor:pointer;" onclick="openPdfPreviewModal('${escapeHtml(previewUrl)}', '${filename}', '${docType}')">📄 ${filename}</span>
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+            <span style="font-size:11px;color:var(--text-muted);">${escapeHtml(d.file_size || '')}</span>
+            <button type="button" class="journey-pdf-btn" onclick="openPdfPreviewModal('${escapeHtml(previewUrl)}', '${filename}', '${docType}')" title="Preview in Dashboard">👁️ Preview</button>
+            <a class="download-icon-btn" href="${escapeHtml(downloadUrl)}" download style="text-decoration:none;" title="Download PDF file">⬇</a>
+          </div>
+        </div>
+      `;}).join('');
+    }
 
     submissionForm.addEventListener('submit', async event => {
       event.preventDefault();
@@ -1127,24 +3111,32 @@
 
     document.getElementById('cancelSubmissionEdit').addEventListener('click', () => setSubmissionForm());
 
-    portalCheckButton.addEventListener('click', async () => {
+    async function triggerPortalCheck(mode = 'smart') {
       if (!portalAccount.value) {
         showToast('Choose a configured account first.');
         return;
       }
       portalCheckButton.disabled = true;
+      if (portalDeepSyncButton) portalDeepSyncButton.disabled = true;
+      const isDeep = mode === 'deep_sync';
       try {
-        const response = await fetch(`/api/portal-check?account=${encodeURIComponent(portalAccount.value)}`, {method: 'POST'});
+        const response = await fetch(`/api/portal-check?account=${encodeURIComponent(portalAccount.value)}&mode=${encodeURIComponent(mode)}`, {method: 'POST'});
         const result = await response.json();
         if (!response.ok) throw new Error(result.detail || 'Could not start portal check.');
         activePortalJobId = result.job_id;
-        showToast('A browser will open. Complete the CAPTCHA and login there.');
+        showToast(isDeep ? 'Deep Sync started. Complete login if prompted.' : 'A browser will open. Complete the CAPTCHA and login there.');
         pollPortalJob(result.job_id);
       } catch (error) {
         portalCheckButton.disabled = false;
+        if (portalDeepSyncButton) portalDeepSyncButton.disabled = false;
         showToast(error.message || 'Could not start portal check.');
       }
-    });
+    }
+
+    portalCheckButton.addEventListener('click', () => triggerPortalCheck('smart'));
+    if (portalDeepSyncButton) {
+      portalDeepSyncButton.addEventListener('click', () => triggerPortalCheck('deep_sync'));
+    }
 
     singleCaseForm.addEventListener('submit', async event => {
       event.preventDefault();
@@ -1249,8 +3241,334 @@
       loadState().catch(error => showToast(error.message));
     });
     caseTypeFilter.addEventListener('change', () => loadState().catch(error => showToast(error.message)));
+    caseSearchInput.addEventListener('input', renderCaseIdView);
+    caseCategoryFilter.addEventListener('change', renderCaseIdView);
+
+    // -------------------------------------------------------------
+    // Statutory Case Journey & Deadlines Logic (3-Card Click Switcher)
+    // -------------------------------------------------------------
+    let rawJourneyIntimationsData = [];
+    let rawJourneyNoticesData = [];
+    let rawJourneyOrdersData = [];
+    let journeyIntimationsData = [];
+    let journeyNoticesData = [];
+    let journeyOrdersData = [];
+    let journeySearchTimer;
+    let currentJourneyTab = 'notice';
+
+    const journeyAccountFilter = document.getElementById('journeyAccountFilter');
+    const journeySearchInput = document.getElementById('journeySearchInput');
+    const refreshJourneyBtn = document.getElementById('refreshJourneyBtn');
+    const journeyCardIntimation = document.getElementById('journeyCardIntimation');
+    const journeyCardNotice = document.getElementById('journeyCardNotice');
+    const journeyCardOrder = document.getElementById('journeyCardOrder');
+
+    function setJourneyTab(tab) {
+      currentJourneyTab = tab;
+      const intimationContainer = document.getElementById('journeyIntimationContainer');
+      const noticeContainer = document.getElementById('journeyNoticeContainer');
+      const orderContainer = document.getElementById('journeyOrderContainer');
+      const indIntimation = document.getElementById('indicatorIntimationText');
+      const indNotice = document.getElementById('indicatorNoticeText');
+      const indOrder = document.getElementById('indicatorOrderText');
+
+      if (tab === 'intimation') {
+        if (journeyCardIntimation) journeyCardIntimation.classList.add('active');
+        if (journeyCardNotice) journeyCardNotice.classList.remove('active');
+        if (journeyCardOrder) journeyCardOrder.classList.remove('active');
+        if (intimationContainer) intimationContainer.hidden = false;
+        if (noticeContainer) noticeContainer.hidden = true;
+        if (orderContainer) orderContainer.hidden = true;
+        if (indIntimation) indIntimation.textContent = '● Currently Viewing Intimations & Pre-SCN';
+        if (indNotice) indNotice.textContent = 'Click to View Notice Deadlines →';
+        if (indOrder) indOrder.textContent = 'Click to View Order Appeal Deadlines →';
+      } else if (tab === 'order') {
+        if (journeyCardIntimation) journeyCardIntimation.classList.remove('active');
+        if (journeyCardNotice) journeyCardNotice.classList.remove('active');
+        if (journeyCardOrder) journeyCardOrder.classList.add('active');
+        if (intimationContainer) intimationContainer.hidden = true;
+        if (noticeContainer) noticeContainer.hidden = true;
+        if (orderContainer) orderContainer.hidden = false;
+        if (indIntimation) indIntimation.textContent = 'Click to View Intimations & Pre-SCN →';
+        if (indNotice) indNotice.textContent = 'Click to View Notice Deadlines →';
+        if (indOrder) indOrder.textContent = '● Currently Viewing Orders & Appeals';
+      } else {
+        if (journeyCardIntimation) journeyCardIntimation.classList.remove('active');
+        if (journeyCardNotice) journeyCardNotice.classList.add('active');
+        if (journeyCardOrder) journeyCardOrder.classList.remove('active');
+        if (intimationContainer) intimationContainer.hidden = true;
+        if (noticeContainer) noticeContainer.hidden = false;
+        if (orderContainer) orderContainer.hidden = true;
+        if (indIntimation) indIntimation.textContent = 'Click to View Intimations & Pre-SCN →';
+        if (indNotice) indNotice.textContent = '● Currently Viewing Notice Deadlines';
+        if (indOrder) indOrder.textContent = 'Click to View Order Appeal Deadlines →';
+      }
+    }
+
+    if (journeyCardIntimation) {
+      journeyCardIntimation.addEventListener('click', () => setJourneyTab('intimation'));
+    }
+    if (journeyCardNotice) {
+      journeyCardNotice.addEventListener('click', () => setJourneyTab('notice'));
+    }
+    if (journeyCardOrder) {
+      journeyCardOrder.addEventListener('click', () => setJourneyTab('order'));
+    }
+
+    async function loadJourneyData() {
+      const account = journeyAccountFilter ? journeyAccountFilter.value : '';
+      const query = journeySearchInput ? journeySearchInput.value.trim() : '';
+
+      const intimationRows = document.getElementById('journeyIntimationRows');
+      const noticeRows = document.getElementById('journeyNoticeRows');
+      const orderRows = document.getElementById('journeyOrderRows');
+      if (intimationRows && !journeyIntimationsData.length) {
+        intimationRows.innerHTML = '<tr><td colspan="7" class="empty">Loading intimation compliance records...</td></tr>';
+      }
+      if (noticeRows && !journeyNoticesData.length) {
+        noticeRows.innerHTML = '<tr><td colspan="8" class="empty">Loading notice compliance records...</td></tr>';
+      }
+      if (orderRows && !journeyOrdersData.length) {
+        orderRows.innerHTML = '<tr><td colspan="7" class="empty">Loading order appeal records...</td></tr>';
+      }
+
+      try {
+        const response = await fetch(`/api/journey?account=${encodeURIComponent(account)}&q=${encodeURIComponent(query)}`);
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || 'Failed to load journey data');
+
+        rawJourneyIntimationsData = data.intimations || [];
+        rawJourneyNoticesData = data.notices || [];
+        rawJourneyOrdersData = data.orders || [];
+        const summary = data.summary || {};
+
+        const totalClosed = summary.total_closed_items ?? (
+          rawJourneyIntimationsData.filter(i => i.is_closed).length +
+          rawJourneyNoticesData.filter(n => n.is_closed).length +
+          rawJourneyOrdersData.filter(o => o.is_closed).length
+        );
+        const closedCountLabel = document.getElementById('journeyClosedCountLabel');
+        if (closedCountLabel) closedCountLabel.textContent = totalClosed;
+
+        function renderJourneyTables() {
+          const includeClosed = Boolean(document.getElementById('journeyIncludeClosedToggle')?.checked);
+          journeyIntimationsData = includeClosed ? rawJourneyIntimationsData : rawJourneyIntimationsData.filter(i => !i.is_closed);
+          journeyNoticesData = includeClosed ? rawJourneyNoticesData : rawJourneyNoticesData.filter(n => !n.is_closed);
+          journeyOrdersData = includeClosed ? rawJourneyOrdersData : rawJourneyOrdersData.filter(o => !o.is_closed);
+
+          // Update Card 0: Intimations stats
+          const cardIntimationPill = document.getElementById('cardIntimationPill');
+          const cardIntimationTotal = document.getElementById('cardIntimationTotal');
+          const cardIntimationSettled = document.getElementById('cardIntimationSettled');
+          const cardIntimationPending = document.getElementById('cardIntimationPending');
+          const intimationBadge = document.getElementById('journeyIntimationCountBadge');
+
+          const totalIntimations = includeClosed ? (summary.total_intimations ?? rawJourneyIntimationsData.length) : (summary.active_intimations ?? journeyIntimationsData.length);
+          const settledIntimations = summary.settled_intimations ?? 0;
+          const pendingIntimations = summary.pending_intimations ?? 0;
+
+          if (cardIntimationPill) cardIntimationPill.textContent = `${totalIntimations} Intimations`;
+          if (cardIntimationTotal) cardIntimationTotal.textContent = totalIntimations;
+          if (cardIntimationSettled) cardIntimationSettled.textContent = settledIntimations;
+          if (cardIntimationPending) cardIntimationPending.textContent = pendingIntimations;
+          if (intimationBadge) intimationBadge.textContent = `${totalIntimations} Intimations`;
+
+          // Update Card 1: Notice stats
+          const cardNoticePill = document.getElementById('cardNoticePill');
+          const cardNoticeTotal = document.getElementById('cardNoticeTotal');
+          const cardNoticeReplied = document.getElementById('cardNoticeReplied');
+          const cardNoticePending = document.getElementById('cardNoticePending');
+          const noticeBadge = document.getElementById('journeyNoticeCountBadge');
+
+          const totalNotices = includeClosed ? (summary.total_notices ?? rawJourneyNoticesData.length) : (summary.active_notices ?? journeyNoticesData.length);
+          const repliedNotices = summary.replied_notices ?? 0;
+          const pendingNotices = summary.pending_notices ?? 0;
+
+          if (cardNoticePill) cardNoticePill.textContent = `${totalNotices} Notices`;
+          if (cardNoticeTotal) cardNoticeTotal.textContent = totalNotices;
+          if (cardNoticeReplied) cardNoticeReplied.textContent = repliedNotices;
+          if (cardNoticePending) cardNoticePending.textContent = pendingNotices;
+          if (noticeBadge) noticeBadge.textContent = `${totalNotices} Notices`;
+
+          // Update Card 2: Order stats
+          const cardOrderPill = document.getElementById('cardOrderPill');
+          const cardOrderTotal = document.getElementById('cardOrderTotal');
+          const cardOrderActiveAppeals = document.getElementById('cardOrderActiveAppeals');
+          const orderBadge = document.getElementById('journeyOrderCountBadge');
+
+          const totalOrders = includeClosed ? (summary.total_orders ?? rawJourneyOrdersData.length) : (summary.active_orders ?? journeyOrdersData.length);
+          const activeAppeals = summary.active_appeals ?? 0;
+
+          if (cardOrderPill) cardOrderPill.textContent = `${totalOrders} Orders`;
+          if (cardOrderTotal) cardOrderTotal.textContent = totalOrders;
+          if (cardOrderActiveAppeals) cardOrderActiveAppeals.textContent = activeAppeals;
+          if (orderBadge) orderBadge.textContent = `${totalOrders} Orders`;
+
+          // Ensure current active container is respected
+          setJourneyTab(currentJourneyTab);
+
+          function cleanDateStr(d) {
+            return String(d || '').split('|')[0].trim();
+          }
+
+          // Render Table 0: Pre-Notice Intimations
+          if (intimationRows) {
+            if (!journeyIntimationsData.length) {
+              intimationRows.innerHTML = '<tr><td colspan="7" class="empty">No intimation records match the selected filter.</td></tr>';
+            } else {
+              intimationRows.innerHTML = journeyIntimationsData.map(item => `
+                <tr${item.is_closed ? ' style="opacity:0.88;background:rgba(16,185,129,0.03);"' : ''}>
+                  <td>
+                    <a class="journey-case-link" href="#caseIdView" onclick="filterCaseById('${escapeHtml(item.case_id)}', '${escapeHtml(item.account_id)}')" title="View Case Timeline">
+                      <strong>${escapeHtml(item.case_id || item.intimation_id)}</strong>
+                    </a>
+                  </td>
+                  <td><strong style="font-family:monospace;font-size:12px;">${escapeHtml(item.intimation_id)}</strong></td>
+                  <td>
+                    <div style="font-weight:600;color:var(--text);">${escapeHtml(item.intimation_type || 'Intimation')}</div>
+                    <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(item.account_id)} &bull; ${escapeHtml(item.case_type)}</div>
+                  </td>
+                  <td>${escapeHtml(cleanDateStr(item.issue_date) || '-')}</td>
+                  <td><strong>${escapeHtml(cleanDateStr(item.due_date) || '-')}</strong></td>
+                  <td><span class="badge ${escapeHtml(item.badge_class || 'info')}">${escapeHtml(cleanDateStr(item.badge_text) || item.status || 'Active')}</span></td>
+                  <td>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                      ${item.pdf_url ? `
+                        <button type="button" class="journey-pdf-btn" onclick="openPdfPreviewModal('${escapeHtml(item.pdf_url)}', '${escapeHtml(item.pdf_name || item.intimation_id + '.pdf')}', '${escapeHtml(item.account_id)} • ${escapeHtml(item.case_type)}')" title="Preview Intimation PDF in Dashboard">
+                          👁️ PDF
+                        </button>
+                        <a href="${escapeHtml(item.pdf_url)}" download class="download-icon-btn" title="Download Intimation PDF file">⬇</a>
+                      ` : ''}
+                      <button type="button" class="journey-action-btn" onclick="openCaseJourneyModal('${escapeHtml(item.account_id)}', '${escapeHtml(item.intimation_id)}', '${escapeHtml(item.case_type)}')" title="View Full Statutory Case Journey">
+                        Journey
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              `).join('');
+            }
+          }
+
+          // Render Table 1: Pre-Order Notices
+          if (noticeRows) {
+            if (!journeyNoticesData.length) {
+              noticeRows.innerHTML = '<tr><td colspan="8" class="empty">No notice records match the selected filter.</td></tr>';
+            } else {
+              noticeRows.innerHTML = journeyNoticesData.map(item => `
+                <tr${item.is_closed ? ' style="opacity:0.88;background:rgba(16,185,129,0.03);"' : ''}>
+                  <td>
+                    <a class="journey-case-link" href="#caseIdView" onclick="filterCaseById('${escapeHtml(item.case_id)}', '${escapeHtml(item.account_id)}')" title="View Case Timeline">
+                      <strong>${escapeHtml(item.case_id || item.notice_id)}</strong>
+                    </a>
+                  </td>
+                  <td><strong style="font-family:monospace;font-size:12px;">${escapeHtml(item.notice_id)}</strong></td>
+                  <td>
+                    <div style="font-weight:600;color:var(--text);">${escapeHtml(item.notice_type || 'Notice')}</div>
+                    <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(item.account_id)} &bull; ${escapeHtml(item.case_type)}</div>
+                  </td>
+                  <td>${escapeHtml(cleanDateStr(item.issue_date) || '-')}</td>
+                  <td><strong>${escapeHtml(cleanDateStr(item.due_date) || '-')}</strong></td>
+                  <td>${item.reply_date && item.reply_date !== '-' ? `<span style="font-weight:700;color:var(--green);">${escapeHtml(cleanDateStr(item.reply_date))}</span>` : (item.is_closed ? '<span style="color:var(--text-muted);font-weight:500;">Not Required</span>' : '<span style="color:var(--text-muted);">&mdash;</span>')}</td>
+                  <td><span class="badge ${escapeHtml(item.badge_class || 'info')}">${escapeHtml(cleanDateStr(item.badge_text) || item.status || 'Active')}</span></td>
+                  <td>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                      ${item.pdf_url ? `
+                        <button type="button" class="journey-pdf-btn" onclick="openPdfPreviewModal('${escapeHtml(item.pdf_url)}', '${escapeHtml(item.pdf_name || item.notice_id + '.pdf')}', '${escapeHtml(item.account_id)} • ${escapeHtml(item.case_type)}')" title="Preview Notice PDF in Dashboard">
+                          👁️ PDF
+                        </button>
+                        <a href="${escapeHtml(item.pdf_url)}" download class="download-icon-btn" title="Download Notice PDF file">⬇</a>
+                      ` : ''}
+                      <button type="button" class="journey-action-btn" onclick="openCaseJourneyModal('${escapeHtml(item.account_id)}', '${escapeHtml(item.notice_id)}', '${escapeHtml(item.case_type)}')" title="View Full Statutory Case Journey">
+                        Journey
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              `).join('');
+            }
+          }
+
+          // Render Table 2: Post-Order Appeals (+90 Days)
+          if (orderRows) {
+            if (!journeyOrdersData.length) {
+              orderRows.innerHTML = '<tr><td colspan="7" class="empty">No order records match the selected filter.</td></tr>';
+            } else {
+              orderRows.innerHTML = journeyOrdersData.map(item => `
+                <tr${item.is_closed ? ' style="opacity:0.88;background:rgba(16,185,129,0.03);"' : ''}>
+                  <td>
+                    <a class="journey-case-link" href="#caseIdView" onclick="filterCaseById('${escapeHtml(item.case_id)}', '${escapeHtml(item.account_id)}')" title="View Case Timeline">
+                      <strong>${escapeHtml(item.case_id || item.order_id)}</strong>
+                    </a>
+                  </td>
+                  <td><strong style="font-family:monospace;font-size:12px;">${escapeHtml(item.order_id)}</strong></td>
+                  <td>
+                    <div style="font-weight:600;color:var(--text);">${escapeHtml(item.order_type || 'Order')}</div>
+                    <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(item.account_id)} &bull; ${escapeHtml(item.case_type)}</div>
+                  </td>
+                  <td>${escapeHtml(cleanDateStr(item.order_date) || '-')}</td>
+                  <td><strong style="color:${item.is_closed ? 'var(--text-muted)' : 'var(--primary)'};">${escapeHtml(cleanDateStr(item.appeal_due_date) || '-')}</strong></td>
+                  <td><span class="badge ${escapeHtml(item.badge_class || 'info')}">${escapeHtml(item.badge_text || item.status || 'Active')}</span></td>
+                  <td>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                      ${item.pdf_url ? `
+                        <button type="button" class="journey-pdf-btn" onclick="openPdfPreviewModal('${escapeHtml(item.pdf_url)}', '${escapeHtml(item.pdf_name || item.order_id + '.pdf')}', '${escapeHtml(item.account_id)} • ${escapeHtml(item.case_type)}')" title="Preview Order PDF in Dashboard">
+                          👁️ PDF
+                        </button>
+                        <a href="${escapeHtml(item.pdf_url)}" download class="download-icon-btn" title="Download Order PDF file">⬇</a>
+                      ` : ''}
+                      <button type="button" class="journey-action-btn" onclick="openCaseJourneyModal('${escapeHtml(item.account_id)}', '${escapeHtml(item.order_id)}', '${escapeHtml(item.case_type)}')" title="View Full Statutory Case Journey">
+                        Journey
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              `).join('');
+            }
+          }
+        }
+
+        renderJourneyTables();
+
+        const closedToggle = document.getElementById('journeyIncludeClosedToggle');
+        if (closedToggle && !closedToggle.dataset.bound) {
+          closedToggle.dataset.bound = 'true';
+          closedToggle.addEventListener('change', renderJourneyTables);
+        }
+      } catch (err) {
+        if (intimationRows) intimationRows.innerHTML = `<tr><td colspan="7" class="empty" style="color:var(--red);">Error loading intimations: ${escapeHtml(err.message)}</td></tr>`;
+        if (noticeRows) noticeRows.innerHTML = `<tr><td colspan="8" class="empty" style="color:var(--red);">Error loading notices: ${escapeHtml(err.message)}</td></tr>`;
+        if (orderRows) orderRows.innerHTML = `<tr><td colspan="7" class="empty" style="color:var(--red);">Error loading orders: ${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    function filterCaseById(caseId, accountId = '') {
+      if (accountId) currentCaseAccountId = accountId;
+      showView('caseIdView');
+      const searchInput = document.getElementById('caseSearchInput');
+      if (searchInput) {
+        searchInput.value = caseId;
+      }
+      renderCaseIdView();
+    }
+
+    if (journeyAccountFilter) {
+      journeyAccountFilter.addEventListener('change', () => loadJourneyData().catch(error => showToast(error.message)));
+    }
+    if (journeySearchInput) {
+      journeySearchInput.addEventListener('input', () => {
+        clearTimeout(journeySearchTimer);
+        journeySearchTimer = setTimeout(() => loadJourneyData().catch(error => showToast(error.message)), 180);
+      });
+    }
+    if (refreshJourneyBtn) {
+      refreshJourneyBtn.addEventListener('click', () => loadJourneyData().catch(error => showToast(error.message)));
+    }
+
     const initialView = location.hash.slice(1);
-    if (document.getElementById(initialView)?.matches('[data-view]')) showView(initialView, false);
+    if (document.getElementById(initialView)?.matches('[data-view]')) {
+      showView(initialView, false);
+      if (initialView === 'journeyView') loadJourneyData().catch(error => showToast(error.message));
+    }
     loadState().catch(error => showToast(error.message));
   </script>
 </body>

@@ -287,9 +287,52 @@ if not USERNAME or not PASSWORD:
     sys.exit("ERROR: GST_USERNAME / GST_PASSWORD not found in .env")
 
 
+def safe_write_csv(path, fieldnames, rows, encoding="utf-8-sig"):
+    """
+    Safely write CSV rows with retry and fallback handling for Windows file locks
+    (e.g., when the target CSV is currently open in Microsoft Excel).
+    """
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    for attempt in range(3):
+        try:
+            with open(path, "w", newline="", encoding=encoding) as output:
+                writer = csv.DictWriter(
+                    output, fieldnames=fieldnames, extrasaction="ignore"
+                )
+                writer.writeheader()
+                for row in rows:
+                    writer.writerow({field: row.get(field, "") for field in fieldnames})
+            return path
+        except (PermissionError, OSError) as exc:
+            if attempt < 2:
+                time.sleep(0.5)
+            else:
+                dir_name = os.path.dirname(path) or "."
+                base, ext = os.path.splitext(os.path.basename(path))
+                fallback_path = os.path.join(dir_name, f"{base}_new{ext}")
+                try:
+                    with open(fallback_path, "w", newline="", encoding=encoding) as output:
+                        writer = csv.DictWriter(
+                            output, fieldnames=fieldnames, extrasaction="ignore"
+                        )
+                        writer.writeheader()
+                        for row in rows:
+                            writer.writerow({field: row.get(field, "") for field in fieldnames})
+                    print(
+                        f"  [!] Notice: '{os.path.basename(path)}' is locked by another program (e.g. Excel). "
+                        f"Saved latest data to '{os.path.basename(fallback_path)}'."
+                    )
+                    return fallback_path
+                except Exception as fallback_exc:
+                    print(
+                        f"  [!] Warning: Could not write '{os.path.basename(path)}' due to lock ({exc}) "
+                        f"and fallback save failed ({fallback_exc})."
+                    )
+                    return path
+
+
 def write_summary_csv(rows, path=OUTPUT_CSV):
     """Write the current summary checkpoint to CSV."""
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     flattened_columns = collect_extra_banner_columns(rows)
     fieldnames = CSV_FIELDS + flattened_columns
     prepared_rows = []
@@ -299,36 +342,279 @@ def write_summary_csv(rows, path=OUTPUT_CSV):
             prepared[key] = value
         prepared_rows.append(prepared)
 
-    with open(path, "w", newline="", encoding="utf-8") as output:
-        writer = csv.DictWriter(
-            output, fieldnames=fieldnames, extrasaction="ignore"
-        )
-        writer.writeheader()
-        for row in prepared_rows:
-            writer.writerow({field: row.get(field, "") for field in fieldnames})
+    return safe_write_csv(path, fieldnames, prepared_rows, encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
 # Login + popups
 # ---------------------------------------------------------------------------
 
-def wait_for_manual_login(page, timeout_seconds=180):
-    """Wait for manual CAPTCHA solving and login."""
-    try:
-        page.fill("#username", USERNAME, timeout=5000)
-        page.fill("#user_pass", PASSWORD, timeout=5000)
-    except PWTimeout:
-        print("(!) Could not auto-fill username/password - "
-              "field selectors may need updating.")
+_ocr_engine = None
 
-    print("\n>>> Browser is open. Please manually enter the CAPTCHA")
-    print(">>> and click LOGIN in the browser window now.")
-    print(f">>> Waiting up to {timeout_seconds}s for login to complete...\n")
+
+def get_ocr_engine():
+    """Lazily initialize the ddddocr engine with digits-only configuration."""
+    global _ocr_engine
+    if _ocr_engine is None:
+        try:
+            import ddddocr
+            _ocr_engine = ddddocr.DdddOcr(show_ad=False)
+            _ocr_engine.set_ranges("0123456789")
+        except Exception as e:
+            print(f"(!) Could not initialize ddddocr offline engine: {e}")
+            return None
+    return _ocr_engine
+
+
+def inpaint_red_wave(image_bytes: bytes) -> bytes:
+    """Remove red distortion wave from CAPTCHA image using OpenCV inpainting."""
+    try:
+        import cv2
+        import numpy as np
+        nparr = np.frombuffer(image_bytes, np.uint8)
+        img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+        if img is None:
+            return image_bytes
+        hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+        mask1 = cv2.inRange(hsv, np.array([0, 70, 50]), np.array([10, 255, 255]))
+        mask2 = cv2.inRange(hsv, np.array([170, 70, 50]), np.array([180, 255, 255]))
+        red_mask = mask1 | mask2
+        inpainted = cv2.inpaint(img, red_mask, 3, cv2.INPAINT_TELEA)
+        return cv2.imencode(".png", inpainted)[1].tobytes()
+    except Exception:
+        return image_bytes
+
+
+def predict_captcha(ocr_engine, image_bytes: bytes) -> tuple[str, str]:
+    """
+    Predict 6-digit CAPTCHA.
+    Computes both raw and inpaint predictions.
+    When both match -> 100% agreement confidence.
+    Prioritizes inpaint when raw is obscured by the red distortion line.
+    """
+    raw = ocr_engine.classification(image_bytes)
+    cleaned_raw = re.sub(r"[^0-9]", "", raw or "")
+
+    inpainted_bytes = inpaint_red_wave(image_bytes)
+    inp = ocr_engine.classification(inpainted_bytes)
+    cleaned_inp = re.sub(r"[^0-9]", "", inp or "")
+
+    if len(cleaned_raw) == 6 and len(cleaned_inp) == 6:
+        if cleaned_raw == cleaned_inp:
+            return cleaned_raw, "match"
+        return cleaned_inp, "inpaint"
+
+    if len(cleaned_inp) == 6:
+        return cleaned_inp, "inpaint"
+
+    if len(cleaned_raw) == 6:
+        return cleaned_raw, "raw"
+
+    best = cleaned_inp if len(cleaned_inp) >= len(cleaned_raw) else cleaned_raw
+    return best, "incomplete"
+
+
+def ensure_login_credentials_filled(page, username, password):
+    """Refill username/password if the portal cleared them on rejection."""
+    try:
+        user_loc = page.locator("#username")
+        if user_loc.is_visible() and not user_loc.input_value():
+            user_loc.click()
+            user_loc.fill(username)
+        pass_loc = page.locator("#user_pass")
+        if pass_loc.is_visible() and not pass_loc.input_value():
+            pass_loc.click()
+            pass_loc.fill(password)
+    except Exception:
+        pass
+
+
+def reload_login_captcha(page) -> bool:
+    """Click captcha reload button or refresh image element."""
+    for sel in [
+        "#reloadCaptcha",
+        "a#reloadCaptcha",
+        "a:has-text('Reload')",
+        "a:has-text('Refresh')",
+        "img[alt='reload']",
+        "img[alt='Refresh']",
+        "#imgCaptcha ~ a",
+    ]:
+        try:
+            loc = page.locator(sel).first
+            if loc.is_visible():
+                loc.click(timeout=2500)
+                return True
+        except Exception:
+            continue
+    try:
+        page.eval_on_selector(
+            "#imgCaptcha",
+            "el => el.src = el.src.split('?')[0] + '?_=' + Date.now()",
+        )
+        return True
+    except Exception:
+        return False
+
+
+def fill_and_submit_login_captcha(page, digits: str):
+    """
+    Type CAPTCHA using press_sequentially so AngularJS keydown triggers setPristine(),
+    clear any Angular error states, and submit the login form.
+    """
+    captcha_loc = page.locator("#captcha")
+    captcha_loc.click()
+    page.keyboard.press("Control+A")
+    page.keyboard.press("Backspace")
+    captcha_loc.press_sequentially(digits, delay=35)
+    page.wait_for_timeout(300)
+
+    # Angular safety reset: ensure form is marked pristine and valid
+    page.evaluate("""() => {
+        const form = document.querySelector('form[name="loginform"]');
+        if (form && window.angular) {
+            const scope = window.angular.element(form).scope();
+            if (scope && scope.loginform) {
+                if (scope.loginform.captcha) {
+                    scope.loginform.captcha.$setValidity('invalid_captcha', true);
+                    scope.loginform.captcha.$setPristine();
+                }
+                scope.loginform.$setPristine();
+                scope.$apply();
+            }
+        }
+    }""")
+
+    page.locator("button:has-text('LOGIN'), input[type='submit']").first.click(timeout=8000)
+
+
+def read_login_error(page) -> str | None:
+    """Check if an error banner is visible."""
+    for sel in [
+        ".alert-danger",
+        ".error-msg",
+        ".error",
+        "text=Enter valid letters shown",
+        "text=Invalid Captcha",
+    ]:
+        try:
+            loc = page.locator(sel).first
+            if loc.is_visible():
+                text = loc.inner_text().strip()
+                return text or sel
+        except Exception:
+            continue
+    return None
+
+
+def wait_for_manual_login(page, timeout_seconds=180, progress_callback=None):
+    """
+    Automated CAPTCHA solver and login sequence using ddddocr with fallback to manual entry.
+    Up to 3 submission attempts (with up to 25 OCR scans/reloads).
+    """
+    target_user = USERNAME or ""
+    target_pass = PASSWORD or ""
 
     try:
-        page.wait_for_selector("text=Dashboard", timeout=timeout_seconds * 1000)
+        page.fill("#username", target_user, timeout=5000)
+        page.fill("#user_pass", target_pass, timeout=5000)
     except PWTimeout:
-        sys.exit("Login was not detected within the timeout. Try again.")
+        print("(!) Could not auto-fill username/password - field selectors may need updating.")
+
+    ocr = get_ocr_engine()
+    login_success = False
+
+    if ocr and target_user and target_pass:
+        print("\n>>> Attempting automated CAPTCHA login with ddddocr...")
+        if progress_callback:
+            emit_progress(
+                progress_callback,
+                phase="waiting_login",
+                message="Solving CAPTCHA automatically...",
+            )
+
+        submission_attempt = 0
+        scan_count = 0
+        max_submit_attempts = 3
+
+        while submission_attempt < max_submit_attempts and scan_count < 25:
+            scan_count += 1
+
+            try:
+                page.wait_for_function(
+                    """() => {
+                        const el = document.querySelector('#imgCaptcha');
+                        return el && el.complete && el.naturalWidth > 20 && el.naturalHeight > 20;
+                    }""",
+                    timeout=8000,
+                )
+            except PWTimeout:
+                reload_login_captcha(page)
+                page.wait_for_timeout(600)
+                continue
+
+            try:
+                captcha_bytes = page.locator("#imgCaptcha").screenshot()
+            except Exception:
+                reload_login_captcha(page)
+                page.wait_for_timeout(600)
+                continue
+
+            digits, method = predict_captcha(ocr, captcha_bytes)
+            is_valid_6digit = len(digits) == 6 and digits.isdigit()
+
+            if not is_valid_6digit:
+                reload_login_captcha(page)
+                page.wait_for_timeout(600)
+                continue
+
+            submission_attempt += 1
+            ensure_login_credentials_filled(page, target_user, target_pass)
+
+            print(f"[CAPTCHA] Attempt {submission_attempt}/{max_submit_attempts}: typing '{digits}' (via {method})...")
+            fill_and_submit_login_captcha(page, digits)
+
+            try:
+                page.wait_for_url(lambda u: "/services/login" not in u.lower(), timeout=12000)
+                page.wait_for_selector("text=Dashboard", timeout=10000)
+                login_success = True
+                print(f"[OK] Automated login successful on attempt {submission_attempt} (scan #{scan_count})!")
+                break
+            except PWTimeout:
+                err_msg = read_login_error(page)
+                if err_msg:
+                    print(f"  [-] Login rejected: {err_msg}")
+                ensure_login_credentials_filled(page, target_user, target_pass)
+
+            if submission_attempt < max_submit_attempts:
+                reload_login_captcha(page)
+                page.wait_for_timeout(1000)
+                ensure_login_credentials_filled(page, target_user, target_pass)
+
+    if not login_success:
+        ensure_login_credentials_filled(page, target_user, target_pass)
+        try:
+            page.locator("#captcha").click()
+            page.keyboard.press("Control+A")
+            page.keyboard.press("Backspace")
+        except Exception:
+            pass
+
+        print("\n>>> MANUAL FALLBACK: Password is entered. Please type ONLY the CAPTCHA")
+        print(">>> and click LOGIN in the browser window now.")
+        print(f">>> Waiting up to {timeout_seconds}s for login to complete...\n")
+        if progress_callback:
+            emit_progress(
+                progress_callback,
+                phase="waiting_login",
+                message="Please complete CAPTCHA in browser window.",
+            )
+
+        try:
+            page.wait_for_selector("text=Dashboard", timeout=timeout_seconds * 1000)
+            login_success = True
+        except PWTimeout:
+            sys.exit("Login was not detected within the timeout. Try again.")
 
     print(">>> Login detected. Continuing automatically...\n")
 
@@ -602,13 +888,50 @@ def notice_identity_text(row):
     return f"{notice_id} | {notice_type}" if notice_type else notice_id
 
 
+def is_case_closed_status(status_str: str) -> tuple[bool, str, str]:
+    """
+    Determines if a GST case status indicates a terminal/closed matter where further
+    statutory action (reply, appeal, pre-deposit) is concluded or not required.
+    Returns: (is_closed: bool, closure_type: str, closure_title: str)
+      closure_type: 'dropped' | 'rejected' | 'withdrawn' | 'disposed' | 'dismissed' | ''
+      closure_title: Human-readable display title (e.g. 'Proceedings Dropped')
+    """
+    s = (status_str or "").strip().lower()
+    if not s:
+        return False, "", ""
+    if "drop" in s:
+        return True, "dropped", "Proceedings Dropped"
+    if "reject" in s:
+        return True, "rejected", "Application Rejected"
+    if "withdrawn" in s or "withdraw" in s:
+        return True, "withdrawn", "Demand Withdrawn"
+    if "dispos" in s:
+        return True, "disposed", "Proceedings Disposed"
+    if "dismiss" in s:
+        return True, "dismissed", "Dismissed"
+    return False, "", ""
+
+
 def select_unseen_notice_rows(
     rows,
     known_notice_ids,
     known_notice_identities=None,
     missing_notice_identities=(),
+    sync_mode="smart",
+    known_status_by_identity=None,
+    closed_identities=(),
 ):
-    """Keep new IDs and known case rows whose output folder is missing."""
+    """
+    Filter portal rows based on sync mode and case lifecycle:
+    - New cases (unknown ID/type) are always kept.
+    - Cases with missing local folders/files are always kept for re-extraction.
+    - Terminal / closed cases (e.g. proceedings dropped, rejected, withdrawn)
+      are PERMANENTLY SKIPPED in both smart and deep_sync modes.
+    - In 'smart' mode: active cases with matching local status are skipped to save time;
+      active cases whose status changed on the portal list are kept for update.
+    - In 'deep_sync' mode: all active (non-terminal) cases are kept so new tabs
+      (REPLIES, ORDERS) and PDFs are audited and downloaded.
+    """
     known_ids = {str(notice_id).strip() for notice_id in known_notice_ids}
     known_identities = (
         {
@@ -622,19 +945,65 @@ def select_unseen_notice_rows(
         (str(notice_id).strip(), str(notice_type).strip())
         for notice_id, notice_type in missing_notice_identities
     }
-    return [
-        row
-        for row in rows
-        if row.get("Notice_Demand_Order_Id", "").strip()
-        and (
-            row.get("Notice_Demand_Order_Id", "").strip() not in known_ids
-            or (
-                known_identities is not None
-                and notice_identity(row) not in known_identities
-            )
-            or notice_identity(row) in missing_identities
+    closed_set = {
+        (str(notice_id).strip(), str(notice_type).strip())
+        for notice_id, notice_type in (closed_identities or ())
+    }
+    status_map = {
+        (str(k[0]).strip(), str(k[1]).strip()): str(v or "").strip()
+        for k, v in (known_status_by_identity or {}).items()
+    }
+
+    selected = []
+    for row in rows:
+        notice_id = row.get("Notice_Demand_Order_Id", "").strip()
+        if not notice_id:
+            continue
+        identity = notice_identity(row)
+
+        is_new_id = notice_id not in known_ids
+        is_new_identity = (
+            known_identities is not None and identity not in known_identities
         )
-    ]
+        is_missing_folder = identity in missing_identities
+
+        # Always re-extract cases whose local artifact directory is missing on disk
+        if is_missing_folder:
+            selected.append(row)
+            continue
+
+        # Check if case is terminal/closed
+        local_status = status_map.get(identity, "")
+        portal_status = str(row.get("Status", "")).strip()
+        is_closed = (
+            identity in closed_set
+            or is_case_closed_status(local_status)[0]
+            or is_case_closed_status(portal_status)[0]
+        )
+
+        # Terminal cases are permanently skipped in both smart and deep sync
+        if is_closed:
+            continue
+
+        # New cases are always extracted
+        if is_new_id or is_new_identity:
+            selected.append(row)
+            continue
+
+        # At this stage, the case is an existing, active (open) case:
+        if sync_mode == "deep_sync":
+            # Deep sync checks all active non-terminal cases for new tabs & PDFs
+            selected.append(row)
+        else:
+            # Smart mode: keep only if portal list displays a status that changed
+            if (
+                portal_status
+                and local_status
+                and portal_status.casefold() != local_status.casefold()
+            ):
+                selected.append(row)
+
+    return selected
 
 
 def select_target_notice_rows(rows, target_identity):
@@ -737,6 +1106,8 @@ def scrape_current_page_rows(page, page_number):
             if "Date of Issuance" in index_map else "",
             "Due_Date": cells.nth(index_map["Due Date"]).inner_text().strip()
             if "Due Date" in index_map else "",
+            "Status": cells.nth(index_map["Status"]).inner_text().strip()
+            if "Status" in index_map else "",
             "page_number": page_number,
             "row_index": i,
         }
@@ -1297,12 +1668,7 @@ def write_date_details_csv(rows, path=DATE_OUTPUT_CSV):
             prepared[header] = " | ".join(values)
         prepared_rows.append(prepared)
 
-    with open(path, "w", newline="", encoding="utf-8-sig") as output:
-        writer = csv.DictWriter(
-            output, fieldnames=fieldnames, extrasaction="ignore"
-        )
-        writer.writeheader()
-        writer.writerows(prepared_rows)
+    return safe_write_csv(path, fieldnames, prepared_rows, encoding="utf-8-sig")
 
 
 def sanitize_csv_header(header, index):
@@ -1364,11 +1730,8 @@ def save_tab_csv(reference_number, tab_name, headers, rows, case_type=""):
     os.makedirs(folder, exist_ok=True)
     filename = re.sub(r"[^A-Za-z0-9_.-]", "_", tab_name).strip("._") or "TAB"
     path = os.path.join(folder, f"{filename}.csv")
-    with open(path, "w", newline="", encoding="utf-8-sig") as output:
-        writer = csv.DictWriter(output, fieldnames=headers, extrasaction="ignore")
-        writer.writeheader()
-        writer.writerows(rows)
-    return os.path.relpath(path)
+    saved_path = safe_write_csv(path, headers, rows, encoding="utf-8-sig")
+    return os.path.relpath(saved_path)
 
 
 def combine_tab_tables(tab_name, table_results):
@@ -2544,31 +2907,39 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
                     pass
             
             # Inspect the selected tab's table before checking any empty-state
-            # message. Other tab panels can leave their own "No Records Found"
-            # text in the DOM and must not hide a real table on this tab.
-            all_tables = find_data_tables(page)
-            if all_tables:
-                table_results = []
-                for index, candidate in enumerate(all_tables, start=1):
-                    table = candidate["table"]
-                    headers, rows_data = extract_table_data(table)
-                    has_values = any(
-                        any(str(value or "").strip() for value in row.values())
-                        for row in rows_data
-                    )
-                    if not rows_data or not has_values:
-                        continue
-                    table_results.append((headers, rows_data))
-                    print(f"    [{tab}] Table {index} rows detected: {len(rows_data)}")
+            # message. Allow up to 3 seconds for slow Angular tables to render.
+            table_results = []
+            for attempt_poll in range(5):
+                all_tables = find_data_tables(page)
+                if all_tables:
+                    current_results = []
+                    for index, candidate in enumerate(all_tables, start=1):
+                        table = candidate["table"]
+                        headers, rows_data = extract_table_data(table)
+                        has_values = any(
+                            any(str(value or "").strip() for value in row.values())
+                            for row in rows_data
+                        )
+                        if not rows_data or not has_values:
+                            continue
+                        current_results.append((headers, rows_data))
+                    if current_results:
+                        table_results = current_results
+                        for index, (headers, rows_data) in enumerate(table_results, start=1):
+                            print(f"    [{tab}] Table {index} rows detected: {len(rows_data)}")
+                        break
+                if has_visible_no_records(page, tab):
+                    break
+                page.wait_for_timeout(600)
 
-                if not table_results:
-                    tabs_data[tab] = []
-                    if has_visible_no_records(page, tab):
-                        print(f"    ⊘ No records in '{tab}' tab")
-                    else:
-                        print(f"    ⊘ No data rows in '{tab}' tab")
-                    completed_tabs.add(tab_key)
-                    continue
+            if not table_results:
+                tabs_data[tab] = []
+                if has_visible_no_records(page, tab):
+                    print(f"    ⊘ No records in '{tab}' tab")
+                else:
+                    print(f"    ⊘ No data rows in '{tab}' tab")
+                completed_tabs.add(tab_key)
+                continue
 
                 merged_headers, merged_rows = combine_tab_tables(tab, table_results)
                 tab_csv_file = save_tab_csv(
@@ -2697,6 +3068,9 @@ def run_single_account(
     known_notice_identities=None,
     missing_notice_identities=(),
     target_identity=None,
+    sync_mode="smart",
+    known_status_by_identity=None,
+    closed_identities=(),
 ):
     enriched_rows = []
     unresolved_notice_ids = []
@@ -2712,7 +3086,7 @@ def run_single_account(
             phase="waiting_login",
             message="Complete CAPTCHA and login in the opened GST browser.",
         )
-        wait_for_manual_login(page)
+        wait_for_manual_login(page, progress_callback=progress_callback)
         page.wait_for_timeout(1500)
         dismiss_popups(page)
         emit_progress(
@@ -2754,6 +3128,9 @@ def run_single_account(
                 known_notice_ids,
                 known_notice_identities=known_notice_identities,
                 missing_notice_identities=missing_notice_identities,
+                sync_mode=sync_mode,
+                known_status_by_identity=known_status_by_identity,
+                closed_identities=closed_identities,
             )
             new_notice_ids = portal_notice_ids - {
                 str(notice_id).strip() for notice_id in known_notice_ids
@@ -2780,20 +3157,26 @@ def run_single_account(
                 else (
                     f"Portal list complete: {len(portal_notice_ids)} IDs found; "
                     f"{len(new_notice_ids)} are new; "
-                    f"{len(retry_identities)} known folders are missing."
+                    f"{len(retry_identities)} known folders are missing; "
+                    f"{len(main_rows)} case(s) queued for {sync_mode.replace('_', ' ')}."
                 )
             ),
         )
 
         if known_notice_ids is not None and not main_rows:
-            print("No new Notice/Demand Order IDs found for this account.")
+            no_cases_msg = (
+                "Deep Sync complete: All active cases up to date (closed cases skipped)."
+                if sync_mode == "deep_sync"
+                else "No new Notice/Demand Order IDs or case changes found."
+            )
+            print(no_cases_msg)
             browser.close()
             emit_progress(
                 progress_callback,
                 phase="complete",
                 processed=0,
                 failed=0,
-                message="No new Notice/Demand Order IDs found.",
+                message=no_cases_msg,
             )
             return {
                 "total_ids": len(portal_notice_ids),

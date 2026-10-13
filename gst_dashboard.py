@@ -91,6 +91,7 @@ CREATE TABLE IF NOT EXISTS notices (
     case_status TEXT NOT NULL DEFAULT '',
     first_seen_at TEXT NOT NULL,
     last_seen_at TEXT NOT NULL,
+    case_id TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (account_id, notice_id, case_type),
     FOREIGN KEY (account_id) REFERENCES accounts(account_id)
 );
@@ -180,6 +181,14 @@ def initialize_database(path: Path = DATABASE_PATH) -> None:
             connection.execute(
                 "ALTER TABLE portal_jobs ADD COLUMN retry_cases INTEGER NOT NULL DEFAULT 0"
             )
+        notice_columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(notices)")
+        }
+        if "case_id" not in notice_columns:
+            connection.execute(
+                "ALTER TABLE notices ADD COLUMN case_id TEXT NOT NULL DEFAULT ''"
+            )
 
 
 class SubmissionPayload(BaseModel):
@@ -195,6 +204,11 @@ class SubmissionPayload(BaseModel):
 class AccountCredentialsPayload(BaseModel):
     username: str = Field(min_length=1, max_length=120)
     password: str = Field(min_length=1, max_length=512)
+
+
+class AccountUpdatePayload(BaseModel):
+    password: str = Field(min_length=1, max_length=512)
+
 
 
 class PortalRetryPayload(BaseModel):
@@ -321,6 +335,55 @@ class ManualReviewPayload(BaseModel):
     case_type: str = Field(default="", max_length=180)
 
 
+def _safe_remove_target(target: Path) -> bool:
+    """Robust removal of files or directory trees on Windows, handling locks gracefully."""
+    import stat
+    import time
+
+    def _on_rm_error(func, path, exc_info):
+        try:
+            os.chmod(path, stat.S_IWRITE)
+            func(path)
+        except Exception:
+            pass
+
+    if target.is_dir():
+        for attempt in range(4):
+            try:
+                shutil.rmtree(target, onerror=_on_rm_error)
+                return True
+            except (PermissionError, OSError):
+                if attempt < 3:
+                    time.sleep(0.15)
+                else:
+                    for item in sorted(target.rglob("*"), key=lambda p: len(p.parts), reverse=True):
+                        try:
+                            if item.is_file() or item.is_symlink():
+                                os.chmod(item, stat.S_IWRITE)
+                                item.unlink(missing_ok=True)
+                            elif item.is_dir():
+                                item.rmdir()
+                        except Exception:
+                            pass
+                    try:
+                        target.rmdir()
+                        return True
+                    except Exception:
+                        return False
+    elif target.exists():
+        for attempt in range(4):
+            try:
+                os.chmod(target, stat.S_IWRITE)
+                target.unlink(missing_ok=True)
+                return True
+            except (PermissionError, OSError):
+                if attempt < 3:
+                    time.sleep(0.15)
+                else:
+                    return False
+    return False
+
+
 def reset_all_generated_data() -> dict[str, Any]:
     """Clear indexed data and generated archives while preserving app source files."""
     deleted_paths: list[str] = []
@@ -351,22 +414,14 @@ def reset_all_generated_data() -> dict[str, Any]:
                 target_paths.append(path)
 
     for target in target_paths:
-        if target is None:
+        if target is None or not target.exists():
             continue
-        if target.is_dir():
-            shutil.rmtree(target)
-            deleted_paths.append(
-                str(target.relative_to(BASE_DIR))
-                if target.is_relative_to(BASE_DIR)
-                else str(target)
-            )
-        elif target.exists():
-            target.unlink()
-            deleted_paths.append(
-                str(target.relative_to(BASE_DIR))
-                if target.is_relative_to(BASE_DIR)
-                else str(target)
-            )
+        _safe_remove_target(target)
+        deleted_paths.append(
+            str(target.relative_to(BASE_DIR))
+            if target.is_relative_to(BASE_DIR)
+            else str(target)
+        )
 
     global DOWNLOADS_DIR
     DOWNLOADS_DIR = resolve_downloads_dir()
@@ -507,7 +562,7 @@ def delete_archive_scope(
         if not target_root.is_relative_to(category_root):
             raise HTTPException(status_code=409, detail="Case path is outside category folder.")
     if target_root.is_dir():
-        shutil.rmtree(target_root)
+        _safe_remove_target(target_root)
 
     export_name = scraper.sanitize_account_name(account_id)
     summary_path = account_root / f"gst_notices_orders_{export_name}.csv"
@@ -547,18 +602,30 @@ def upsert_summary_rows(
         ).fetchone()
         if known is None and not baseline:
             new_count += 1
+        case_id = (row.get("Case_ID") or "").strip()
+        if not case_id:
+            case_type_raw = (row.get("Type") or "").strip()
+            folder_clean = f"{re.sub(r'[^A-Za-z0-9_.-]', '_', notice_id)}__{re.sub(r'[^A-Za-z0-9_.-]', '_', case_type_raw)}"
+            banner_file = BASE_DIR / "downloads" / account_id / re.sub(r'[^A-Za-z0-9_.-]', '_', case_type_raw) / folder_clean / "banner.json"
+            if banner_file.is_file():
+                try:
+                    b_data = json.loads(banner_file.read_text(encoding="utf-8"))
+                    case_id = (b_data.get("Case_ID") or "").strip()
+                except Exception:
+                    pass
         connection.execute(
             """
             INSERT INTO notices (
                 account_id, notice_id, case_type, description, issue_date,
-                due_date, case_status, first_seen_at, last_seen_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                due_date, case_status, first_seen_at, last_seen_at, case_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(account_id, notice_id, case_type) DO UPDATE SET
                 case_type = excluded.case_type,
                 description = excluded.description,
                 issue_date = excluded.issue_date,
                 due_date = excluded.due_date,
                 case_status = excluded.case_status,
+                case_id = CASE WHEN excluded.case_id != '' THEN excluded.case_id ELSE notices.case_id END,
                 last_seen_at = excluded.last_seen_at
             """,
             (
@@ -571,6 +638,7 @@ def upsert_summary_rows(
                 (row.get("Status") or "").strip(),
                 now,
                 now,
+                case_id,
             ),
         )
     return row_count, new_count
@@ -786,6 +854,87 @@ def sync_local_exports(
     }
 
 
+def parse_issue_date_asc(val: str) -> tuple[int, Any]:
+    text = (val or "").strip()
+    if not text:
+        return (1, date.min)
+    for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y"):
+        try:
+            return (0, datetime.strptime(text, fmt).date())
+        except ValueError:
+            pass
+    return (1, date.min)
+
+
+def parse_date_str(val: str) -> date | None:
+    text = (val or "").strip()
+    if not text:
+        return None
+    if "|" in text:
+        text = text.split("|")[0].strip()
+    for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y", "%d/%m/%y", "%d-%m-%y"):
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            pass
+    return None
+
+
+def clean_single_date(val: str) -> str:
+    text = (val or "").strip()
+    if not text:
+        return ""
+    if "|" in text:
+        parts = [p.strip() for p in text.split("|") if p.strip()]
+        for p in parts:
+            if parse_date_str(p):
+                return p
+        return parts[0] if parts else ""
+    return text
+
+
+def build_grouped_cases(notices: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    groups: dict[tuple[str, str], dict[str, Any]] = {}
+    for n in notices:
+        acc = n.get("account_id", "")
+        c_id = (n.get("case_id") or "").strip()
+        c_type = n.get("case_type") or "General"
+        key = (acc, c_id if c_id else f"__DIRECT__{n.get('notice_id', '')}")
+        if key not in groups:
+            groups[key] = {
+                "account_id": acc,
+                "case_id": c_id,
+                "is_direct_order": not bool(c_id),
+                "case_type": c_type,
+                "notices": [],
+                "total_pdfs": 0,
+            }
+        groups[key]["notices"].append(dict(n))
+        groups[key]["total_pdfs"] += int(n.get("pdf_count", 0) or 0)
+
+    cases_list = list(groups.values())
+    for case in cases_list:
+        case["notices"].sort(
+            key=lambda item: (parse_issue_date_asc(item.get("issue_date", "")), item.get("notice_id", ""))
+        )
+        for idx, item in enumerate(case["notices"], start=1):
+            item["step_index"] = idx
+        dates = [item.get("issue_date") for item in case["notices"] if item.get("issue_date")]
+        case["earliest_date"] = dates[0] if dates else ""
+        case["latest_date"] = dates[-1] if dates else ""
+        case["notice_count"] = len(case["notices"])
+
+    cases_list.sort(
+        key=lambda c: (
+            not c["is_direct_order"],
+            parse_issue_date_asc(c.get("latest_date", ""))[1] if not c["is_direct_order"] else date.min,
+            c.get("case_id", ""),
+        ),
+        reverse=True,
+    )
+    return cases_list
+
+
 def read_dashboard_state(
     query: str = "",
     account_id: str = "",
@@ -852,7 +1001,7 @@ def read_dashboard_state(
             parameters.extend((pattern, pattern, pattern))
         where_clause = f"WHERE {' AND '.join(filters)}" if filters else ""
         notices = [dict(row) for row in connection.execute(
-            f"""SELECT n.account_id, n.notice_id, n.case_type, n.description,
+            f"""SELECT n.account_id, n.notice_id, n.case_id, n.case_type, n.description,
                        n.issue_date, n.due_date, n.case_status
                 FROM notices n
                 {where_clause}
@@ -898,6 +1047,8 @@ def read_dashboard_state(
             (entry["notice_id"].strip(), normalize_case_type(entry.get("case_type", "").strip()))
             for entry in manual_review_entries if entry.get("notice_id", "").strip()
         }
+        today = datetime.now().date()
+        dates_cache: dict[str, dict[str, dict[str, str]]] = {}
         for notice in notices:
             case_key = (
                 notice["account_id"],
@@ -912,6 +1063,67 @@ def read_dashboard_state(
                     normalize_case_type(notice["case_type"]),
                 ) in manual_review_identities
             )
+            acc = notice["account_id"]
+            if acc not in dates_cache:
+                d_map: dict[str, dict[str, str]] = {}
+                d_file = DOWNLOADS_DIR / acc / f"gst_notices_orders_dates_{acc}.csv"
+                if d_file.is_file():
+                    try:
+                        with d_file.open("r", newline="", encoding="utf-8-sig") as df:
+                            for r in csv.DictReader(df):
+                                nid = (r.get("Notice_Demand_Order_Id") or "").strip()
+                                if nid:
+                                    d_map[nid] = r
+                    except Exception:
+                        pass
+                dates_cache[acc] = d_map
+
+            d_row = dates_cache[acc].get(notice["notice_id"], {})
+            reply_due = clean_single_date(
+                d_row.get("NOTICES_Due_Date_to_Reply_PH")
+                or d_row.get("NOTICES_Due_Date_to_Reply")
+                or d_row.get("NOTICES_Due_Date_To_Respond")
+                or notice.get("due_date")
+                or ""
+            )
+            if reply_due and reply_due != "As Applicable*":
+                dt_due = parse_date_str(reply_due)
+                if dt_due:
+                    diff_r = (dt_due - today).days
+                    notice["reply_due_date"] = reply_due
+                    notice["reply_days_left"] = diff_r
+                    if diff_r < 0:
+                        notice["reply_badge"] = {"text": f"Overdue ({abs(diff_r)}d)", "class": "danger"}
+                    elif diff_r <= 3:
+                        notice["reply_badge"] = {"text": f"Urgent: {diff_r}d left", "class": "danger"}
+                    elif diff_r <= 7:
+                        notice["reply_badge"] = {"text": f"Due in {diff_r}d", "class": "warning"}
+                    else:
+                        notice["reply_badge"] = {"text": f"{diff_r}d left", "class": "info"}
+
+            order_date = clean_single_date(
+                d_row.get("ORDERS_Order_Date")
+                or d_row.get("ORDERS_Date_of_Order")
+                or ""
+            )
+            if not order_date and ("order" in (notice.get("case_status") or "").lower() or "DRC-07" in (notice.get("description") or "").upper()):
+                order_date = clean_single_date(notice.get("issue_date") or "")
+            if order_date:
+                dt_ord = parse_date_str(order_date)
+                if dt_ord:
+                    limit_dt = dt_ord + timedelta(days=90)
+                    diff_a = (limit_dt - today).days
+                    notice["appeal_limitation_date"] = limit_dt.strftime("%d/%m/%Y")
+                    notice["appeal_days_left"] = diff_a
+                    if diff_a < 0:
+                        notice["appeal_badge"] = {"text": f"Appeal limit expired ({abs(diff_a)}d ago)", "class": "danger"}
+                    elif diff_a <= 30:
+                        notice["appeal_badge"] = {"text": f"Appeal: {diff_a}d left!", "class": "danger"}
+                    elif diff_a <= 60:
+                        notice["appeal_badge"] = {"text": f"Appeal: {diff_a}d left", "class": "warning"}
+                    else:
+                        notice["appeal_badge"] = {"text": f"Appeal: {diff_a}d left", "class": "info"}
+        cases = build_grouped_cases(notices)
         last_run_row = connection.execute(
             "SELECT * FROM runs ORDER BY run_id DESC LIMIT 1"
         ).fetchone()
@@ -932,11 +1144,20 @@ def read_dashboard_state(
                )""",
             ((datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds"),),
         ).fetchone()[0]
+        urgent_replies_count = sum(
+            1 for n in notices
+            if n.get("reply_days_left") is not None and 0 <= n["reply_days_left"] <= 7
+        )
+        active_appeals_count = sum(
+            1 for n in notices
+            if n.get("appeal_days_left") is not None and 0 <= n["appeal_days_left"] <= 90
+        )
         last_run = dict(last_run_row) if last_run_row else None
         return {
             "accounts": accounts,
             "account_case_types": account_case_types,
             "notices": notices,
+            "cases": cases,
             "last_run": last_run,
             "portal_job": dict(portal_job_row) if portal_job_row else None,
             "totals": {
@@ -944,7 +1165,10 @@ def read_dashboard_state(
                 "notices": totals["notices"],
                 "case_records": totals["case_records"],
                 "pdfs": pdfs["documents"],
+                "cases": len(cases),
                 "new_ids_last_24h": new_ids_last_24h,
+                "urgent_replies_count": urgent_replies_count,
+                "active_appeals_count": active_appeals_count,
             },
             "mode": "local_exports_only",
         }
@@ -965,6 +1189,43 @@ def api_state(q: str = "", account: str = "", case_type: str = "") -> dict[str, 
         case_type.strip(),
         sort_by_issue_date=True,
     )
+
+
+def _save_account_config(config_path: Path, config: dict[str, Any]) -> None:
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        dir=config_path.parent,
+        suffix=".tmp",
+        delete=False,
+    ) as temporary:
+        json.dump(config, temporary, indent=2)
+        temporary.write("\n")
+        temporary_path = Path(temporary.name)
+    os.replace(temporary_path, config_path)
+
+
+@app.get("/api/accounts/config")
+def api_list_configured_accounts() -> dict[str, Any]:
+    config_path = ACCOUNT_CONFIG_PATH
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+    except (OSError, json.JSONDecodeError):
+        config = {}
+    accounts_raw = config.get("accounts", []) if isinstance(config, dict) else []
+    result = []
+    for item in accounts_raw:
+        if isinstance(item, dict):
+            uname = str(item.get("username") or "").strip()
+            if uname:
+                acc_id = re.sub(r"[^A-Za-z0-9_.-]", "_", uname).strip("._")
+                result.append({
+                    "username": uname,
+                    "account_id": acc_id,
+                    "has_password": bool(item.get("password")),
+                })
+    return {"accounts": result}
 
 
 @app.post("/api/accounts")
@@ -990,19 +1251,70 @@ def api_add_account(payload: AccountCredentialsPayload) -> dict[str, str]:
             raise HTTPException(status_code=409, detail="That GST username is already configured.")
 
     config["accounts"] = [*accounts, {"username": username, "password": payload.password}]
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        mode="w",
-        encoding="utf-8",
-        dir=config_path.parent,
-        suffix=".tmp",
-        delete=False,
-    ) as temporary:
-        json.dump(config, temporary, indent=2)
-        temporary.write("\n")
-        temporary_path = Path(temporary.name)
-    os.replace(temporary_path, config_path)
+    _save_account_config(config_path, config)
     return {"status": "created", "account_id": account_id}
+
+
+@app.put("/api/accounts/{account_id}")
+def api_update_account(account_id: str, payload: AccountUpdatePayload) -> dict[str, str]:
+    account_id = account_id.strip()
+    if not payload.password:
+        raise HTTPException(status_code=422, detail="Password cannot be empty.")
+    config_path = ACCOUNT_CONFIG_PATH
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+    except (OSError, json.JSONDecodeError) as error:
+        raise HTTPException(status_code=500, detail="Could not read account configuration.") from error
+    if not isinstance(config, dict) or not isinstance(config.get("accounts", []), list):
+        raise HTTPException(status_code=500, detail="Account configuration has an invalid format.")
+
+    accounts = config.get("accounts", [])
+    found = False
+    for configured in accounts:
+        if isinstance(configured, dict):
+            configured_username = str(configured.get("username") or "").strip()
+            configured_id = re.sub(r"[^A-Za-z0-9_.-]", "_", configured_username).strip("._")
+            if configured_id == account_id:
+                configured["password"] = payload.password
+                found = True
+                break
+    if not found:
+        raise HTTPException(status_code=404, detail=f"Account '{account_id}' was not found.")
+
+    _save_account_config(config_path, config)
+    return {"status": "updated", "account_id": account_id}
+
+
+@app.delete("/api/accounts/{account_id}")
+def api_delete_account(account_id: str) -> dict[str, str]:
+    account_id = account_id.strip()
+    config_path = ACCOUNT_CONFIG_PATH
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+    except (OSError, json.JSONDecodeError) as error:
+        raise HTTPException(status_code=500, detail="Could not read account configuration.") from error
+    if not isinstance(config, dict) or not isinstance(config.get("accounts", []), list):
+        raise HTTPException(status_code=500, detail="Account configuration has an invalid format.")
+
+    accounts = config.get("accounts", [])
+    filtered = []
+    found = False
+    for configured in accounts:
+        if isinstance(configured, dict):
+            configured_username = str(configured.get("username") or "").strip()
+            configured_id = re.sub(r"[^A-Za-z0-9_.-]", "_", configured_username).strip("._")
+            if configured_id == account_id:
+                found = True
+                continue
+        filtered.append(configured)
+
+    if not found:
+        raise HTTPException(status_code=404, detail=f"Account '{account_id}' was not found.")
+
+    config["accounts"] = filtered
+    _save_account_config(config_path, config)
+    return {"status": "deleted", "account_id": account_id}
+
 
 
 @app.get("/api/archive")
@@ -1128,10 +1440,10 @@ def api_delete_archive_case(payload: ArchiveDeletePayload) -> dict[str, Any]:
 
 
 @app.post("/api/portal-check")
-def api_start_portal_check(account: str) -> dict[str, str]:
+def api_start_portal_check(account: str, mode: str = "smart") -> dict[str, str]:
     from gst_portal_worker import start_portal_job
 
-    return start_portal_job(account.strip())
+    return start_portal_job(account.strip(), sync_mode=mode.strip().lower())
 
 
 @app.post("/api/portal-retry")
@@ -1307,32 +1619,1681 @@ def api_download_pdf_folder(
 
 @app.get("/api/download-pdf")
 def api_download_pdf(
-    document_id: int,
+    document_id: int | None = None,
+    account: str | None = None,
+    notice: str | None = None,
+    case_type: str | None = None,
+    path: str | None = None,
+    inline: bool = False,
+) -> FileResponse:
+    if path:
+        file_path = (BASE_DIR / path.strip()).resolve()
+        if (
+            not file_path.is_relative_to(DOWNLOADS_DIR.resolve())
+            or not file_path.is_file()
+            or not file_path.name.lower().endswith(".pdf")
+        ):
+            raise HTTPException(status_code=404, detail="Requested PDF file is unavailable.")
+        return FileResponse(
+            file_path,
+            media_type="application/pdf",
+            filename=file_path.name,
+            content_disposition_type="inline" if inline else "attachment",
+        )
+
+    if document_id is not None and account and notice:
+        initialize_database(DATABASE_PATH)
+        with connect_database(DATABASE_PATH) as connection:
+            row = connection.execute(
+                """SELECT file_path, filename FROM documents
+                   WHERE document_id = ? AND account_id = ? AND notice_id = ?
+                     AND case_type = ? AND lower(filename) LIKE '%.pdf'""",
+                (document_id, account, notice, normalize_case_type(case_type or "")),
+            ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Indexed PDF not found.")
+        file_path = (BASE_DIR / row["file_path"]).resolve()
+        if not file_path.is_relative_to(DOWNLOADS_DIR.resolve()) or not file_path.is_file():
+            raise HTTPException(status_code=404, detail="Indexed PDF file is unavailable.")
+        return FileResponse(
+            file_path,
+            media_type="application/pdf",
+            filename=row["filename"],
+            content_disposition_type="inline" if inline else "attachment",
+        )
+    raise HTTPException(status_code=422, detail="Provide either path or (document_id, account, notice, case_type).")
+
+
+@app.get("/api/preview-pdf")
+def api_preview_pdf(
+    document_id: int | None = None,
+    account: str | None = None,
+    notice: str | None = None,
+    case_type: str | None = None,
+    path: str | None = None,
+) -> FileResponse:
+    return api_download_pdf(
+        document_id=document_id,
+        account=account,
+        notice=notice,
+        case_type=case_type,
+        path=path,
+        inline=True,
+    )
+
+
+def generate_dossier_summary_text(
+    timeline_data: dict[str, Any],
+    pdf_files: list[tuple[Path, str]],
+    tab_files: list[tuple[Path, str]],
+) -> str:
+    lines = [
+        "=" * 80,
+        "                      GST CASE DOSSIER SUMMARY",
+        "=" * 80,
+        f"Generated At:    {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        f"Account ID:      {timeline_data.get('account_id', '')}",
+        f"Notice/Order ID: {timeline_data.get('notice_id', '')}",
+        f"Case ID:         {timeline_data.get('case_id') or 'N/A'}",
+        f"GSTIN:           {timeline_data.get('gstin') or 'N/A'}",
+        f"Legal / Trade:   {timeline_data.get('legal_name') or 'N/A'}",
+        f"Case Category:   {timeline_data.get('case_type', '')}",
+        f"Current Status:  {timeline_data.get('case_status') or 'N/A'}",
+        f"Date of Issue:   {timeline_data.get('issue_date') or 'N/A'}",
+        f"Officer:         {timeline_data.get('officer') or 'N/A'}",
+        f"Tax Period(s):   {timeline_data.get('tax_periods') or 'N/A'}",
+        "-" * 80,
+    ]
+    pre_deposit = timeline_data.get("pre_deposit")
+    if pre_deposit:
+        lines.extend([
+            "PRE-DEPOSIT / PAYMENT DETAILS:",
+            f"  Nature:       {pre_deposit.get('nature', 'N/A')}",
+            f"  Declared %:   {pre_deposit.get('percent', 'N/A')}%",
+            f"  Total Amount: Rs. {pre_deposit.get('total', '0')}",
+            f"  CGST:         Rs. {pre_deposit.get('cgst', '0')}",
+            f"  SGST:         Rs. {pre_deposit.get('sgst', '0')}",
+            f"  IGST:         Rs. {pre_deposit.get('igst', '0')}",
+            "-" * 80,
+        ])
+    lines.append(f"INCLUDED DOCUMENTS ({len(pdf_files)} PDFs):")
+    for idx, (p, arcname) in enumerate(pdf_files, 1):
+        sz_kb = round(p.stat().st_size / 1024, 1) if p.is_file() else 0
+        lines.append(f"  {idx}. {arcname} ({sz_kb} KB)")
+    if tab_files:
+        lines.extend([
+            "-" * 80,
+            f"EXTRACTED TAB DATA ({len(tab_files)} CSVs):",
+        ])
+        for idx, (p, arcname) in enumerate(tab_files, 1):
+            lines.append(f"  {idx}. {arcname}")
+    lines.extend([
+        "=" * 80,
+        "GST Extractor & Compliance Archive | Auto-Generated Case Package",
+        "=" * 80,
+    ])
+    return "\n".join(lines)
+
+
+def is_case_closed_status(status_str: str) -> tuple[bool, str, str]:
+    """
+    Determines if a GST case status indicates a terminal/closed matter where further
+    statutory action (reply, appeal, pre-deposit) is concluded or not required.
+    Returns: (is_closed: bool, closure_type: str, closure_title: str)
+      closure_type: 'dropped' | 'rejected' | 'withdrawn' | 'disposed' | 'dismissed' | ''
+      closure_title: Human-readable display title (e.g. 'Proceedings Dropped')
+    """
+    s = (status_str or "").strip().lower()
+    if not s:
+        return False, "", ""
+    if "drop" in s:
+        return True, "dropped", "Proceedings Dropped"
+    if "reject" in s:
+        return True, "rejected", "Application Rejected"
+    if "withdrawn" in s or "withdraw" in s:
+        return True, "withdrawn", "Demand Withdrawn"
+    if "dispos" in s:
+        return True, "disposed", "Proceedings Disposed"
+    if "dismiss" in s:
+        return True, "dismissed", "Dismissed"
+    return False, "", ""
+
+
+def build_statutory_case_journey(
+    account_id: str,
+    notice_id: str,
+    resolved_case_type: str,
+    case_folder: Path | None,
+    banner_info: dict[str, str],
+    notice_row: sqlite3.Row | dict[str, Any] | None,
+    docs_payload: list[dict[str, Any]],
+    tab_data_tables: list[dict[str, Any]],
+    downloads_dir: Path,
+    database_path: Path,
+    order_date_fallback: str = "",
+    pre_deposit_info: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    case_status_val = (banner_info.get("Status") or (notice_row["case_status"] if notice_row else "") or "").strip()
+    is_closed, closure_type, closure_title = is_case_closed_status(case_status_val)
+
+    # 1. Tab data tables extraction
+    notices_rows = next((t["rows"] for t in tab_data_tables if t.get("table_name") == "NOTICES"), [])
+    replies_rows = next((t["rows"] for t in tab_data_tables if t.get("table_name") == "REPLIES"), [])
+    orders_rows = next((t["rows"] for t in tab_data_tables if t.get("table_name") == "ORDERS"), [])
+    apps_rows = next((t["rows"] for t in tab_data_tables if t.get("table_name") == "APPLICATIONS"), [])
+
+    # 2. Check dates CSV summary if exists
+    dates_row: dict[str, str] = {}
+    dates_csv = downloads_dir / account_id / f"gst_notices_orders_dates_{account_id}.csv"
+    if dates_csv.is_file():
+        try:
+            with dates_csv.open("r", newline="", encoding="utf-8-sig") as df:
+                for row in csv.DictReader(df):
+                    if (row.get("Notice_Demand_Order_Id") or "").strip() == notice_id:
+                        dates_row = row
+                        break
+        except Exception:
+            pass
+
+    # 3. Stage 1: Notice / SCN Stage
+    primary_notice = notices_rows[0] if notices_rows else {}
+    ref_no = (
+        primary_notice.get("Reference Number")
+        or banner_info.get("Notice_Demand_Order_Id")
+        or notice_id
+    )
+    notice_type = (
+        primary_notice.get("Type")
+        or banner_info.get("Type")
+        or resolved_case_type
+        or "Notice / SCN"
+    )
+    issue_date = (
+        primary_notice.get("Issue Date")
+        or dates_row.get("NOTICES_Issue_Date")
+        or banner_info.get("Date_of_Issuance")
+        or (notice_row["issue_date"] if notice_row else "")
+    )
+    due_date = (
+        primary_notice.get("Due Date to Reply/PH")
+        or primary_notice.get("Due Date to Reply / PH")
+        or dates_row.get("NOTICES_Due_Date_to_Reply_PH")
+        or dates_row.get("NOTICES_Due_Date_to_Reply")
+        or dates_row.get("NOTICES_Due_Date_To_Respond")
+        or banner_info.get("Due_Date")
+        or (notice_row["due_date"] if notice_row else "")
+    )
+    if (not due_date or due_date == "As Applicable*") and issue_date:
+        d_iss = parse_date_str(issue_date)
+        if d_iss:
+            due_date = (d_iss + timedelta(days=30)).strftime("%d/%m/%Y")
+
+    personal_hearing = primary_notice.get("Personal Hearing") or "No"
+    section = primary_notice.get("Section") or "Section 73"
+
+    notice_raw_attach = primary_notice.get("Attachments") or ""
+    notice_docs = [
+        d for d in docs_payload
+        if (d["filename"] in notice_raw_attach)
+        or any(k in d["filename"].upper() for k in ("SCN", "DRC01", "DRC_01", "ASMT10", "NOTICE", "ADT01"))
+    ]
+
+    # 4. Stage 2: Taxpayer Reply Stage
+    primary_reply = replies_rows[0] if replies_rows else {}
+    sub_row = None
+    try:
+        with connect_database(database_path) as conn:
+            sub_row = conn.execute(
+                "SELECT * FROM submissions WHERE account_id = ? AND notice_id = ? LIMIT 1",
+                (account_id, notice_id),
+            ).fetchone()
+    except Exception:
+        pass
+
+    has_reply = bool(primary_reply or (sub_row and sub_row["status"] in ("Submitted", "Acknowledged")))
+    reply_date = (
+        primary_reply.get("Reply Date")
+        or dates_row.get("REPLIES_Reply_Date")
+        or (sub_row["filed_at"] if sub_row else "")
+    )
+    reply_ref_no = (
+        primary_reply.get("Reply Reference Number")
+        or (sub_row["arn"] if sub_row else "")
+    )
+    reply_against = (
+        primary_reply.get("Reply filed Against")
+        or primary_reply.get("Reply against Notice Reference Number")
+        or ref_no
+    )
+    ph_opted = primary_reply.get("Option for Personal Hearing") or "N"
+    reply_raw_attach = primary_reply.get("Attachments") or ""
+    reply_docs = [
+        d for d in docs_payload
+        if (d["filename"] in reply_raw_attach)
+        or any(k in d["filename"].upper() for k in ("REPLY", "DRC03", "DRC_03", "AMYDT_REPLY"))
+    ]
+
+    # Notice Countdown Status
+    today = datetime.now().date()
+    notice_days_left = None
+    if is_closed:
+        notice_days_left = None
+        if has_reply:
+            notice_status = "Replied"
+            notice_badge_class = "success"
+            notice_badge_text = f"Replied on {reply_date}" if reply_date else "Reply Filed on Portal"
+        elif closure_type == "dropped":
+            notice_status = "Proceedings Dropped"
+            notice_badge_class = "success"
+            notice_badge_text = "Proceedings Dropped"
+        elif closure_type == "rejected":
+            notice_status = "Application Rejected"
+            notice_badge_class = "neutral"
+            notice_badge_text = "Application Rejected"
+        else:
+            notice_status = closure_title
+            notice_badge_class = "neutral"
+            notice_badge_text = closure_title
+    elif has_reply:
+        notice_status = "Replied"
+        notice_badge_class = "success"
+        notice_badge_text = f"Replied on {reply_date}" if reply_date else "Reply Filed on Portal"
+    elif due_date:
+        d_due = parse_date_str(due_date)
+        if d_due:
+            diff = (d_due - today).days
+            notice_days_left = diff
+            if diff < 0:
+                notice_status = "Overdue"
+                notice_badge_class = "danger"
+                notice_badge_text = f"Overdue by {abs(diff)} days"
+            elif diff <= 3:
+                notice_status = "Critical"
+                notice_badge_class = "danger"
+                notice_badge_text = f"Urgent: {diff} day(s) left!"
+            elif diff <= 7:
+                notice_status = "Due Soon"
+                notice_badge_class = "warning"
+                notice_badge_text = f"Due in {diff} days"
+            else:
+                notice_status = "Active"
+                notice_badge_class = "info"
+                notice_badge_text = f"{diff} days left"
+        else:
+            notice_status = "Pending"
+            notice_badge_class = "neutral"
+            notice_badge_text = "Pending"
+    else:
+        notice_status = "Issued"
+        notice_badge_class = "info"
+        notice_badge_text = "Notice Issued"
+
+    # 5. Stage 3: Assessment Order Stage
+    primary_order = orders_rows[0] if orders_rows else {}
+    order_number = (
+        primary_order.get("Order Number")
+        or (notice_id if "DRC-07" in banner_info.get("Status", "") or "ORDER" in resolved_case_type.upper() else "")
+    )
+    order_date = (
+        primary_order.get("Order Date")
+        or dates_row.get("ORDERS_Order_Date")
+        or dates_row.get("ORDERS_Date_of_Order")
+        or order_date_fallback
+    )
+    order_type = (
+        primary_order.get("Type")
+        or ("ASSESSMENT ORDER AND GST DRC-07" if "DRC-07" in banner_info.get("Status", "") else (banner_info.get("Status") or "Order Passed"))
+    )
+    has_order = bool(order_date or order_number or "ORDER" in resolved_case_type.upper() or "order" in (banner_info.get("Status") or "").lower() or is_closed)
+    order_raw_attach = primary_order.get("Attachments") or ""
+    order_docs = [
+        d for d in docs_payload
+        if (d["filename"] in order_raw_attach)
+        or any(k in d["filename"].upper() for k in ("ORDER", "DRC07", "DRC_07", "FINAL_SIGN", "DRPRC", "REJECT"))
+    ]
+
+    # 6. Stage 4: Appeal Statutory Limitation (Order Date + 90 Days)
+    is_appeal = "APPEAL" in resolved_case_type.upper() or bool(apps_rows) or bool(pre_deposit_info)
+    d_ord = parse_date_str(order_date) if order_date else None
+    appeal_docs = [
+        d for d in docs_payload
+        if any(k in d["filename"].upper() or k in d["document_type"].upper() for k in ("APL-01", "APL_01", "APL-02", "APL_02", "ADMIT", "MEMORANDUM"))
+    ]
+
+    if is_closed:
+        diff_app = None
+        limitation_str = ""
+        condonation_str = ""
+        if closure_type == "dropped":
+            appeal_status = "Proceedings Dropped"
+            appeal_badge_class = "success"
+            appeal_badge_text = "Proceedings Dropped — No Appeal Required"
+        elif closure_type == "rejected":
+            appeal_status = "Application Rejected"
+            appeal_badge_class = "neutral"
+            appeal_badge_text = "Application Rejected (Concluded)"
+        else:
+            appeal_status = f"{closure_title} (Concluded)"
+            appeal_badge_class = "neutral"
+            appeal_badge_text = closure_title
+    elif d_ord:
+        limit_dt = d_ord + timedelta(days=90)
+        cond_dt = d_ord + timedelta(days=120)
+        diff_app = (limit_dt - today).days
+        limitation_str = limit_dt.strftime("%d/%m/%Y")
+        condonation_str = cond_dt.strftime("%d/%m/%Y")
+        if is_appeal:
+            appeal_status = "Appeal Filed / Admitted"
+            appeal_badge_class = "success"
+            appeal_badge_text = "Appeal Filed on Portal"
+        elif diff_app < -30:
+            appeal_status = "Barred by Limitation"
+            appeal_badge_class = "danger"
+            appeal_badge_text = f"Barred by limitation ({abs(diff_app)} days past)"
+        elif diff_app < 0:
+            appeal_status = "Condonation Window"
+            appeal_badge_class = "warning"
+            appeal_badge_text = f"Limitation expired ({abs(diff_app)}d ago); within 30-day condonation window"
+        elif diff_app <= 30:
+            appeal_status = "Critical (< 30 Days)"
+            appeal_badge_class = "danger"
+            appeal_badge_text = f"Urgent: {diff_app} days left to file appeal!"
+        elif diff_app <= 60:
+            appeal_status = "Drafting Window"
+            appeal_badge_class = "warning"
+            appeal_badge_text = f"{diff_app} days left for appeal"
+        else:
+            appeal_status = "Fresh Order"
+            appeal_badge_class = "info"
+            appeal_badge_text = f"{diff_app} days left (Fresh Order)"
+    else:
+        diff_app = None
+        limitation_str = ""
+        condonation_str = ""
+        appeal_status = "Awaiting Final Order"
+        appeal_badge_class = "neutral"
+        appeal_badge_text = "Pending Final Order"
+
+    return {
+        "case_id": banner_info.get("Case_ID", "") or (notice_row["case_id"] if notice_row and "case_id" in notice_row.keys() else ""),
+        "gstin": banner_info.get("Additional_Banner_GSTIN_UIN") or banner_info.get("GSTIN") or "",
+        "legal_name": banner_info.get("Additional_Banner_Legal_Name_Trade_Name", ""),
+        "tax_periods": banner_info.get("Tax_Periods") or banner_info.get("Additional_Banner_Tax_Periods_s", ""),
+        "case_status": case_status_val,
+        "is_closed": is_closed,
+        "closure_type": closure_type,
+        "closure_title": closure_title,
+        "notice": {
+            "reference_number": ref_no,
+            "type": notice_type,
+            "issue_date": issue_date,
+            "due_date_to_reply": due_date,
+            "personal_hearing": personal_hearing,
+            "section": section,
+            "days_remaining": notice_days_left,
+            "status": notice_status,
+            "badge_class": notice_badge_class,
+            "badge_text": notice_badge_text,
+            "documents": notice_docs,
+        },
+        "reply": {
+            "has_reply": has_reply,
+            "reply_date": reply_date,
+            "reply_reference_number": reply_ref_no,
+            "reply_filed_against": reply_against,
+            "personal_hearing_opted": ph_opted,
+            "status": "Replied on Portal" if has_reply else ("Not Required" if is_closed else "Pending Reply"),
+            "badge_class": "success" if has_reply else ("neutral" if is_closed else "warning"),
+            "documents": reply_docs,
+        },
+        "order": {
+            "has_order": has_order,
+            "order_number": order_number,
+            "order_type": order_type,
+            "order_date": order_date,
+            "status": closure_title if is_closed else ("Order Passed" if has_order else "Pending Adjudication"),
+            "badge_class": ("success" if closure_type in ("dropped", "withdrawn") else "neutral") if is_closed else ("danger" if any(k in order_type.upper() for k in ("DEMAND", "DRC-07", "DRC07")) else ("success" if "DROP" in order_type.upper() else "info")),
+            "documents": order_docs,
+        },
+        "appeal": {
+            "statutory_section": "Section 107(1) CGST Act, 2017 (Appeals to Appellate Authority - 90 Days)",
+            "order_date": order_date,
+            "limitation_date": limitation_str,
+            "condonation_date": condonation_str,
+            "days_remaining": diff_app,
+            "status": appeal_status,
+            "badge_class": appeal_badge_class,
+            "badge_text": appeal_badge_text,
+            "is_appeal_case": is_appeal,
+            "pre_deposit": pre_deposit_info or {"rule": "Mandatory 10% pre-deposit under Section 107(6)"},
+            "documents": appeal_docs,
+        },
+    }
+
+
+def get_case_timeline_data(
+    account_id: str,
+    notice_id: str,
+    case_type: str = "",
+    downloads_dir: Path | None = None,
+    database_path: Path | None = None,
+) -> dict[str, Any]:
+    downloads_dir = downloads_dir or DOWNLOADS_DIR
+    database_path = database_path or DATABASE_PATH
+    initialize_database(database_path)
+    norm_type = normalize_case_type(case_type) if case_type else ""
+    with connect_database(database_path) as connection:
+        notice_row = connection.execute(
+            """SELECT * FROM notices
+               WHERE account_id = ? AND notice_id = ?
+                 AND (? = '' OR case_type = ?)
+               LIMIT 1""",
+            (account_id, notice_id, norm_type, norm_type),
+        ).fetchone()
+        if not notice_row:
+            notice_row = connection.execute(
+                """SELECT * FROM notices WHERE account_id = ? AND notice_id = ? LIMIT 1""",
+                (account_id, notice_id),
+            ).fetchone()
+
+        doc_rows = [
+            dict(r)
+            for r in connection.execute(
+                """SELECT document_id, filename, file_path, document_type, case_type
+                   FROM documents
+                   WHERE account_id = ? AND notice_id = ?
+                     AND (? = '' OR case_type = ?)
+                     AND lower(filename) LIKE '%.pdf'
+                   ORDER BY document_type, filename""",
+                (account_id, notice_id, norm_type, norm_type),
+            ).fetchall()
+        ]
+
+    # Read summary CSV for rich yellow banner & metadata
+    banner_info: dict[str, str] = {}
+    summary_path = downloads_dir / account_id / f"gst_notices_orders_{account_id}.csv"
+    if summary_path.is_file():
+        try:
+            with summary_path.open("r", encoding="utf-8-sig") as source:
+                for row in csv.DictReader(source):
+                    if row.get("Notice_Demand_Order_Id", "").strip() == notice_id:
+                        banner_info = row
+                        break
+        except Exception:
+            pass
+
+    # Locate physical case folder on disk
+    case_folder: Path | None = None
+    account_dir = downloads_dir / account_id
+    if account_dir.is_dir():
+        for candidate in account_dir.glob(f"*/*{notice_id}*"):
+            if candidate.is_dir():
+                case_folder = candidate
+                break
+
+    if case_folder and (case_folder / "banner.json").is_file():
+        try:
+            with (case_folder / "banner.json").open("r", encoding="utf-8") as bf:
+                banner_info.update(json.load(bf))
+        except Exception:
+            pass
+
+    # Read tab_data CSV tables
+    tab_data_tables: list[dict[str, Any]] = []
+    pre_deposit_info: dict[str, str] | None = None
+    orders_table_info: list[dict[str, str]] = []
+
+    if case_folder and (case_folder / "tab_data").is_dir():
+        for csv_file in sorted((case_folder / "tab_data").glob("*.csv")):
+            try:
+                with csv_file.open("r", encoding="utf-8-sig") as source:
+                    reader = csv.DictReader(source)
+                    rows = [dict(row) for row in reader]
+                    tab_data_tables.append({
+                        "table_name": csv_file.stem,
+                        "headers": reader.fieldnames or [],
+                        "rows": rows[:50],
+                    })
+                    if csv_file.stem == "APPLICATIONS":
+                        for row in rows:
+                            total_amt = row.get("Total (₹)") or row.get("Total") or row.get("total") or ""
+                            has_predep = (
+                                row.get("Nature of Pre-deposit")
+                                or row.get("% Pre-deposit(as declared by Taxpayer)")
+                                or row.get("% Pre-deposit")
+                                or ("APL" in row.get("Form", "") and total_amt)
+                            )
+                            if has_predep and not pre_deposit_info:
+                                pre_deposit_info = {
+                                    "nature": row.get("Nature of Pre-deposit") or "Tax/Cess",
+                                    "percent": row.get("% Pre-deposit(as declared by Taxpayer)") or row.get("% Pre-deposit") or "10",
+                                    "total": total_amt,
+                                    "cgst": row.get("CGST") or "0",
+                                    "sgst": row.get("SGST") or "0",
+                                    "igst": row.get("IGST") or "0",
+                                }
+                    elif csv_file.stem == "ORDERS":
+                        orders_table_info.extend(rows)
+            except Exception:
+                pass
+
+    resolved_case_type = (
+        case_type
+        or (notice_row["case_type"] if notice_row else "")
+        or banner_info.get("Type", "")
+    )
+
+    # Format documents with sizes and URLs
+    docs_payload: list[dict[str, Any]] = []
+    for d in doc_rows:
+        file_path = BASE_DIR / d["file_path"]
+        sz = file_path.stat().st_size if file_path.is_file() else 0
+        sz_formatted = f"{round(sz / 1024, 1)} KB" if sz < 1024 * 1024 else f"{round(sz / (1024 * 1024), 2)} MB"
+        docs_payload.append({
+            "document_id": d["document_id"],
+            "filename": d["filename"],
+            "document_type": d["document_type"],
+            "file_size": sz_formatted,
+            "download_url": f"/api/download-pdf?document_id={d['document_id']}&account={account_id}&notice={notice_id}&case_type={resolved_case_type}",
+            "preview_url": f"/api/download-pdf?document_id={d['document_id']}&account={account_id}&notice={notice_id}&case_type={resolved_case_type}",
+            "relative_path": d["file_path"],
+        })
+
+    # Group documents into statutory lifecycle stages
+    origin_docs = [
+        d for d in docs_payload
+        if any(k in d["filename"].upper() for k in ("DRC07", "DRC_07", "DEMAND", "SCN", "DRC01", "DRC_01", "FINAL_SIGN", "ADT01", "ASMT10"))
+    ]
+    app_docs = [
+        d for d in docs_payload
+        if d not in origin_docs
+        and any(k in d["filename"].upper() or k in d["document_type"].upper() for k in ("APL-01", "APL_01", "ANNEXURE", "LETTER", "CONDONATION", "REPLY", "REPLIES", "APPLICATIONS"))
+    ]
+    order_docs = [
+        d for d in docs_payload
+        if d not in origin_docs and d not in app_docs
+        and any(k in d["filename"].upper() or k in d["document_type"].upper() for k in ("ORDER", "ORDERS", "APL-02", "APL_02", "ADMIT"))
+    ]
+    remaining_docs = [
+        d for d in docs_payload
+        if d not in origin_docs and d not in app_docs and d not in order_docs
+    ]
+
+    timeline_stages: list[dict[str, Any]] = []
+    is_appeal = "APPEAL" in resolved_case_type.upper()
+
+    # Stage 1: Demand Order / Notice Origin
+    if origin_docs or is_appeal:
+        origin_date = banner_info.get("Date_of_Issuance") or (notice_row["issue_date"] if notice_row else "")
+        for od in origin_docs:
+            m = re.search(r"(\d{4})(\d{2})(\d{2})", od["filename"])
+            if m:
+                origin_date = f"{m.group(3)}/{m.group(2)}/{m.group(1)}"
+                break
+        timeline_stages.append({
+            "stage_id": "origin",
+            "title": "Demand Order (Under Appeal)" if is_appeal else "Notice / Demand Order Issued",
+            "date": origin_date or "Originating Order",
+            "badge": "Form DRC-07" if is_appeal else "Notice Issued",
+            "category": "origin",
+            "status": "Issued",
+            "description": "Original Assessment Order issued creating tax demand." if is_appeal else "Show cause notice or demand order issued by the GST department.",
+            "documents": origin_docs,
+        })
+
+    # Stage 2: Application / Reply
+    if app_docs or pre_deposit_info or is_appeal:
+        app_date = banner_info.get("Date_of_Application") or banner_info.get("Date_of_Issuance") or ""
+        app_desc = "Taxpayer filed legal submissions on portal."
+        if is_appeal:
+            app_desc = "Appeal memorandum filed before the Appellate Authority."
+            if pre_deposit_info and pre_deposit_info.get("total"):
+                try:
+                    tot_num = int(float(pre_deposit_info["total"]))
+                    app_desc += f" Statutory Pre-deposit declared: ₹{tot_num:,} ({pre_deposit_info.get('percent', '10')}%)."
+                except ValueError:
+                    app_desc += f" Statutory Pre-deposit: ₹{pre_deposit_info['total']}."
+        timeline_stages.append({
+            "stage_id": "application",
+            "title": "Appeal Application Filed" if is_appeal else "Reply / Application Submitted",
+            "date": app_date or "Filed on Portal",
+            "badge": "Form GST APL-01" if is_appeal else "Submissions",
+            "category": "application",
+            "status": "Submitted",
+            "description": app_desc,
+            "documents": app_docs,
+        })
+
+    # Stage 3: Adjudication / Final Order
+    order_date = ""
+    order_cat = ""
+    officer_name = ""
+    if orders_table_info:
+        first_order = orders_table_info[0]
+        order_date = first_order.get("Date of Order") or first_order.get("Date_of_Order") or ""
+        order_cat = first_order.get("Order Category") or first_order.get("Order_Category") or ""
+        officer_name = first_order.get("Passed By") or first_order.get("Passed_By") or ""
+    if not order_date and notice_row:
+        order_date = notice_row["issue_date"]
+    if not order_cat and notice_row:
+        order_cat = notice_row["case_status"]
+
+    order_desc = f"Order Category: {order_cat or 'Adjudication Order'}."
+    if officer_name:
+        order_desc += f" Passed By: {officer_name}."
+
+    timeline_stages.append({
+        "stage_id": "order",
+        "title": "Appeal Admission Order" if is_appeal else "Final Order / Adjudication",
+        "date": order_date or "Recorded",
+        "badge": order_cat or "Order Passed",
+        "category": "order",
+        "status": "Admitted" if "ADMIT" in (order_cat or "").upper() else "Active",
+        "description": order_desc,
+        "documents": order_docs,
+    })
+
+    if remaining_docs:
+        timeline_stages.append({
+            "stage_id": "other",
+            "title": "Additional Case Documents",
+            "date": "Attached Files",
+            "badge": f"{len(remaining_docs)} Document(s)",
+            "category": "other",
+            "status": "Attached",
+            "description": "Additional supporting schedules, remand materials, or rectifications.",
+            "documents": remaining_docs,
+        })
+
+    # Calculate statutory appeal limitation deadline (90 days from Order Date)
+    deadline_info = None
+    case_status_raw = banner_info.get("Status") or (notice_row["case_status"] if notice_row else "")
+    closed_case, _, _ = is_case_closed_status(case_status_raw)
+    if not closed_case and order_date:
+        for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y"):
+            try:
+                dt = datetime.strptime(order_date.strip(), fmt)
+                limitation_date = dt + timedelta(days=90)
+                days_left = (limitation_date.date() - datetime.now().date()).days
+                deadline_info = {
+                    "limitation_date": limitation_date.strftime("%d/%m/%Y"),
+                    "days_remaining": days_left,
+                    "is_expired": days_left < 0,
+                    "statutory_section": "Section 107 (Appeals to Appellate Authority - 90 Days)",
+                }
+                break
+            except Exception:
+                pass
+
+    journey = build_statutory_case_journey(
+        account_id=account_id,
+        notice_id=notice_id,
+        resolved_case_type=resolved_case_type,
+        case_folder=case_folder,
+        banner_info=banner_info,
+        notice_row=notice_row,
+        docs_payload=docs_payload,
+        tab_data_tables=tab_data_tables,
+        downloads_dir=downloads_dir,
+        database_path=database_path,
+        order_date_fallback=order_date,
+        pre_deposit_info=pre_deposit_info,
+    )
+
+    return {
+        "account_id": account_id,
+        "notice_id": notice_id,
+        "case_type": resolved_case_type,
+        "case_id": banner_info.get("Case_ID", "") or (notice_row["notice_id"] if notice_row else ""),
+        "gstin": banner_info.get("Additional_Banner_GSTIN_UIN") or banner_info.get("GSTIN") or "",
+        "legal_name": banner_info.get("Additional_Banner_Legal_Name_Trade_Name", ""),
+        "officer": officer_name or banner_info.get("Additional_Banner_Appeal_Assigned_to", ""),
+        "tax_periods": banner_info.get("Tax_Periods") or banner_info.get("Additional_Banner_Tax_Periods_s", ""),
+        "issue_date": banner_info.get("Date_of_Issuance") or (notice_row["issue_date"] if notice_row else ""),
+        "due_date": banner_info.get("Due_Date") or (notice_row["due_date"] if notice_row else ""),
+        "case_status": banner_info.get("Status") or (notice_row["case_status"] if notice_row else ""),
+        "description": banner_info.get("Description") or (notice_row["description"] if notice_row else ""),
+        "pre_deposit": pre_deposit_info,
+        "documents": docs_payload,
+        "timeline": timeline_stages,
+        "tab_tables": tab_data_tables,
+        "deadline_info": deadline_info,
+        "journey": journey,
+        "dossier_zip_url": f"/api/download-case-dossier?account={account_id}&notice={notice_id}&case_type={resolved_case_type}",
+        "all_pdfs_zip_url": f"/api/download-pdf-folder?account={account_id}&notice={notice_id}&case_type={resolved_case_type}",
+    }
+
+
+def create_case_dossier_archive(
+    account_id: str,
+    notice_id: str,
+    case_type: str = "",
+    downloads_dir: Path | None = None,
+    database_path: Path | None = None,
+    archive_dir: Path | None = None,
+) -> tuple[Path, str]:
+    downloads_dir = downloads_dir or DOWNLOADS_DIR
+    database_path = database_path or DATABASE_PATH
+    initialize_database(database_path)
+    timeline_data = get_case_timeline_data(
+        account_id, notice_id, case_type, downloads_dir, database_path
+    )
+    resolved_type = timeline_data.get("case_type") or case_type or "Case"
+
+    downloads_root = downloads_dir.resolve()
+    account_folder = downloads_root / account_id
+    case_folder: Path | None = None
+    if account_folder.is_dir():
+        for candidate in account_folder.glob(f"*/*{notice_id}*"):
+            if candidate.is_dir():
+                case_folder = candidate
+                break
+
+    pdf_files: list[tuple[Path, str]] = []
+    for doc in timeline_data.get("documents", []):
+        file_path = (BASE_DIR / doc["relative_path"]).resolve()
+        if not file_path.is_file():
+            continue
+        rel_in_case = (
+            file_path.relative_to(case_folder).as_posix()
+            if case_folder and file_path.is_relative_to(case_folder)
+            else f"{doc.get('document_type', 'DOCS')}/{file_path.name}"
+        )
+        pdf_files.append((file_path, rel_in_case))
+
+    if not pdf_files:
+        raise FileNotFoundError("No indexed PDF files found for this case.")
+
+    archive_dir = archive_dir or APP_DATA_DIR / "archives"
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    safe_name = re.sub(
+        r"[^A-Za-z0-9_.-]+", "_", f"{account_id}_{notice_id}_{resolved_type}_PDFs"
+    ).strip("._")
+    descriptor, archive_path = tempfile.mkstemp(
+        prefix=f"{safe_name}_", suffix=".zip", dir=archive_dir
+    )
+    os.close(descriptor)
+    try:
+        with zipfile.ZipFile(
+            archive_path, "w", compression=zipfile.ZIP_DEFLATED
+        ) as archive:
+            for file_path, arcname in pdf_files:
+                archive.write(file_path, arcname=arcname)
+    except Exception:
+        os.remove(archive_path)
+        raise
+    return Path(archive_path), f"{safe_name}.zip"
+
+
+@app.get("/api/case-timeline")
+def api_case_timeline(
     account: str,
     notice: str,
-    case_type: str,
+    case_type: str = "",
+) -> dict[str, Any]:
+    return get_case_timeline_data(account.strip(), notice.strip(), case_type.strip())
+
+
+def get_compliance_journey_data(
+    account: str = "",
+    q: str = "",
+    downloads_dir: Path | None = None,
+    database_path: Path | None = None,
+) -> dict[str, Any]:
+    downloads_dir = downloads_dir or DOWNLOADS_DIR
+    database_path = database_path or DATABASE_PATH
+    today = date.today()
+
+    case_map: dict[tuple[str, str], dict[str, str]] = {}
+    case_status_by_id: dict[tuple[str, str], str] = {}
+    db_rows: list[tuple[str, ...]] = []
+    if database_path.is_file():
+        try:
+            with sqlite3.connect(database_path) as conn:
+                for row in conn.execute(
+                    "SELECT account_id, notice_id, case_type, case_id, issue_date, due_date, case_status, description FROM notices"
+                ):
+                    acc, nid, ctype, cid, isd, dud, cstatus, desc = row
+                    case_map[(acc, nid)] = {
+                        "case_id": cid or nid,
+                        "case_type": ctype,
+                        "issue_date": isd,
+                        "due_date": dud,
+                        "case_status": cstatus,
+                        "description": desc,
+                    }
+                    db_rows.append(row)
+                    cstat = (cstatus or "").strip()
+                    if cstat:
+                        case_status_by_id[(acc, nid)] = cstat
+                        if cid:
+                            existing = case_status_by_id.get((acc, cid), "")
+                            if is_case_closed_status(cstat)[0] or not existing:
+                                case_status_by_id[(acc, cid)] = cstat
+        except Exception:
+            pass
+
+    def resolve_effective_status(acc: str, ref_id: str, case_id_val: str, fallback_stat: str = "") -> tuple[bool, str, str]:
+        stat = case_status_by_id.get((acc, ref_id)) or ""
+        closed, ctype, ctitle = is_case_closed_status(stat)
+        if closed:
+            return True, ctype, ctitle
+        stat = case_status_by_id.get((acc, case_id_val)) or ""
+        closed, ctype, ctitle = is_case_closed_status(stat)
+        if closed:
+            return True, ctype, ctitle
+        return is_case_closed_status(fallback_stat)
+
+    journey_intimations: list[dict[str, Any]] = []
+    journey_notices: list[dict[str, Any]] = []
+    journey_orders: list[dict[str, Any]] = []
+    seen_intimations: set[tuple[str, str]] = set()
+    seen_notices: set[tuple[str, str]] = set()
+    seen_orders: set[tuple[str, str]] = set()
+
+    account_filter = account.strip().lower()
+    search_q = q.strip().lower()
+
+    dates_cache: dict[str, dict[str, dict[str, str]]] = {}
+
+    def get_dates_row(acc: str, nid: str) -> dict[str, str]:
+        if acc not in dates_cache:
+            d_map: dict[str, dict[str, str]] = {}
+            f = downloads_dir / acc / f"gst_notices_orders_dates_{acc}.csv"
+            if f.is_file():
+                try:
+                    with f.open("r", encoding="utf-8-sig") as fp:
+                        for r in csv.DictReader(fp):
+                            item_id = (r.get("Notice_Demand_Order_Id") or "").strip()
+                            if item_id:
+                                d_map[item_id] = r
+                except Exception:
+                    pass
+            dates_cache[acc] = d_map
+        return dates_cache[acc].get(nid, {})
+
+    def find_pdf_url(acc_dir: Path, folder_nid: str, folder_ctype: str, subfolder: str) -> tuple[str, str]:
+        case_folder = acc_dir / folder_ctype / f"{folder_nid}__{folder_ctype}"
+        if not case_folder.is_dir():
+            for cand in acc_dir.rglob(f"{folder_nid}*"):
+                if cand.is_dir() and "tab_data" not in cand.name:
+                    case_folder = cand
+                    break
+        if case_folder.is_dir():
+            target = case_folder / subfolder
+            if target.is_dir():
+                for p in target.glob("*.pdf"):
+                    return f"/api/download-pdf?path={p.relative_to(BASE_DIR).as_posix()}", p.name
+            for p in case_folder.rglob("*.pdf"):
+                if subfolder.lower() in str(p).lower():
+                    return f"/api/download-pdf?path={p.relative_to(BASE_DIR).as_posix()}", p.name
+            for p in case_folder.rglob("*.pdf"):
+                return f"/api/download-pdf?path={p.relative_to(BASE_DIR).as_posix()}", p.name
+        return "", ""
+
+    if downloads_dir.is_dir():
+        for acc_dir in sorted(downloads_dir.iterdir()):
+            if not acc_dir.is_dir():
+                continue
+            acc_id = acc_dir.name
+            if account_filter and acc_id.lower() != account_filter:
+                continue
+
+            for tab_dir in acc_dir.rglob("tab_data"):
+                parent_folder = tab_dir.parent
+                folder_name = parent_folder.name
+                folder_nid = folder_name.split("__")[0] if "__" in folder_name else folder_name
+                folder_ctype = folder_name.split("__")[1] if "__" in folder_name else parent_folder.parent.name
+                cid = case_map.get((acc_id, folder_nid), {}).get("case_id", folder_nid)
+
+                if (parent_folder / "banner.json").is_file():
+                    try:
+                        with (parent_folder / "banner.json").open("r", encoding="utf-8") as bf:
+                            bstat = (json.load(bf).get("Status") or "").strip()
+                            if bstat:
+                                case_status_by_id[(acc_id, folder_nid)] = bstat
+                                if cid:
+                                    existing = case_status_by_id.get((acc_id, cid), "")
+                                    if is_case_closed_status(bstat)[0] or not existing:
+                                        case_status_by_id[(acc_id, cid)] = bstat
+                    except Exception:
+                        pass
+
+                # Scan REPLIES.csv
+                replies_lookup: dict[str, dict[str, str]] = {}
+                replies_csv = tab_dir / "REPLIES.csv"
+                if replies_csv.is_file():
+                    try:
+                        with replies_csv.open("r", encoding="utf-8-sig") as f:
+                            for r in csv.DictReader(f):
+                                rep_against = (
+                                    r.get("Reply filed Against")
+                                    or r.get("Reply against Notice Reference Number")
+                                    or folder_nid
+                                ).strip()
+                                rep_date = (r.get("Reply Date") or "").strip()
+                                rep_ref = (r.get("Reply Reference Number") or r.get("Type") or "").strip()
+                                rep_docs = (r.get("Attachments") or r.get("Document") or "").strip()
+                                if rep_against:
+                                    replies_lookup[rep_against] = {
+                                        "reply_date": rep_date,
+                                        "reply_ref": rep_ref,
+                                        "reply_docs": rep_docs,
+                                    }
+                    except Exception:
+                        pass
+
+                # Scan INTIMATIONS.csv and ACK._INTIMATION.csv
+                for int_csv in tab_dir.glob("*INTIMATION*.csv"):
+                    try:
+                        with int_csv.open("r", encoding="utf-8-sig") as f:
+                            for r in csv.DictReader(f):
+                                ref = (
+                                    r.get("Reference Number")
+                                    or r.get("Notice Reference Number")
+                                    or folder_nid
+                                ).strip()
+                                itype = (r.get("Type") or "Intimation").strip()
+                                if not itype or itype.lower() == "no records found" or not ref:
+                                    continue
+                                if (acc_id, ref) in seen_intimations:
+                                    continue
+                                seen_intimations.add((acc_id, ref))
+
+                                iss_d = clean_single_date(r.get("Issue Date") or r.get("Date") or "")
+                                due_d = clean_single_date(
+                                    r.get("Due Date to Reply")
+                                    or r.get("Due Date to Reply/PH")
+                                    or r.get("Due Date")
+                                    or ""
+                                )
+                                sec = (r.get("Section Number") or r.get("Section") or "").strip()
+
+                                rep_info = replies_lookup.get(ref, {})
+                                rep_d = clean_single_date(rep_info.get("reply_date", ""))
+
+                                intimation_cid = (
+                                    case_map.get((acc_id, ref), {}).get("case_id")
+                                    or case_map.get((acc_id, folder_nid), {}).get("case_id")
+                                    or folder_nid
+                                )
+
+                                c_info = case_map.get((acc_id, ref), {}) or case_map.get((acc_id, folder_nid), {})
+                                c_status = c_info.get("case_status", "")
+
+                                int_closed, int_ctype, int_ctitle = resolve_effective_status(acc_id, ref, intimation_cid, c_status)
+                                if not int_closed:
+                                    int_closed, int_ctype, int_ctitle = is_case_closed_status(itype)
+
+                                days_left = None
+                                badge_class = "info"
+                                badge_text = "Intimation Issued"
+                                status_str = "Active"
+
+                                if int_closed:
+                                    badge_class = "success" if int_ctype in ("dropped", "withdrawn") else "neutral"
+                                    badge_text = int_ctitle
+                                    status_str = "Dropped" if int_ctype == "dropped" else int_ctitle
+                                elif "DROP" in c_status.upper():
+                                    int_closed = True
+                                    int_ctype = "dropped"
+                                    int_ctitle = "Proceedings Dropped"
+                                    badge_class = "success"
+                                    badge_text = "Proceedings Dropped"
+                                    status_str = "Dropped"
+                                elif "ACK" in itype.upper() or "ACK" in c_status.upper():
+                                    badge_class = "success"
+                                    badge_text = "Acknowledged / Paid"
+                                    status_str = "Settled"
+                                elif rep_d:
+                                    badge_class = "success"
+                                    badge_text = f"Replied on {rep_d}"
+                                    status_str = "Replied"
+                                else:
+                                    if due_d and due_d != "As Applicable*":
+                                        dt = parse_date_str(due_d)
+                                        if dt:
+                                            days_left = (dt - today).days
+                                            if days_left < 0:
+                                                badge_class = "danger"
+                                                badge_text = f"Overdue ({abs(days_left)}d)"
+                                                status_str = "Overdue"
+                                            elif days_left <= 3:
+                                                badge_class = "danger"
+                                                badge_text = f"Urgent: {days_left}d left"
+                                                status_str = "Urgent"
+                                            elif days_left <= 7:
+                                                badge_class = "warning"
+                                                badge_text = f"Due in {days_left}d"
+                                                status_str = "Upcoming"
+                                            else:
+                                                badge_class = "info"
+                                                badge_text = f"{days_left}d left"
+                                                status_str = "Active"
+
+                                pdf_url, pdf_name = find_pdf_url(acc_dir, folder_nid, folder_ctype, "INTIMATIONS")
+                                if not pdf_url:
+                                    pdf_url, pdf_name = find_pdf_url(acc_dir, folder_nid, folder_ctype, "ACK")
+                                if not pdf_url:
+                                    pdf_url, pdf_name = find_pdf_url(acc_dir, folder_nid, folder_ctype, "NOTICES")
+
+                                journey_intimations.append({
+                                    "account_id": acc_id,
+                                    "case_id": intimation_cid,
+                                    "intimation_id": ref,
+                                    "case_type": folder_ctype,
+                                    "intimation_type": f"{itype} (Sec {sec})" if sec else itype,
+                                    "section": sec,
+                                    "issue_date": iss_d or "-",
+                                    "due_date": due_d or "As Applicable*",
+                                    "reply_date": rep_d or "-",
+                                    "days_left": days_left,
+                                    "status": status_str,
+                                    "badge_class": badge_class,
+                                    "badge_text": badge_text,
+                                    "is_closed": int_closed,
+                                    "closure_type": int_ctype,
+                                    "closure_title": int_ctitle,
+                                    "pdf_url": pdf_url,
+                                    "pdf_name": pdf_name,
+                                })
+                    except Exception:
+                        pass
+
+                # Scan NOTICES.csv
+                notices_csv = tab_dir / "NOTICES.csv"
+                if notices_csv.is_file():
+                    try:
+                        with notices_csv.open("r", encoding="utf-8-sig") as f:
+                            for r in csv.DictReader(f):
+                                ref = (
+                                    r.get("Reference Number")
+                                    or r.get("Notice Reference Number")
+                                    or folder_nid
+                                )
+                                if not ref or (acc_id, ref) in seen_notices:
+                                    continue
+                                seen_notices.add((acc_id, ref))
+
+                                ntype = (r.get("Type") or r.get("Notice Type") or "Notice").strip()
+                                sec = (r.get("Section") or "").strip()
+                                issue_d = clean_single_date(r.get("Issue Date") or r.get("Notice Issue Date") or "")
+                                due_d = clean_single_date(
+                                    r.get("Due Date to Reply/PH")
+                                    or r.get("Due Date to Reply / PH")
+                                    or r.get("Due Date To Respond")
+                                    or ""
+                                )
+
+                                rep_info = replies_lookup.get(ref, {})
+                                rep_d = clean_single_date(rep_info.get("reply_date", ""))
+                                rep_ref = rep_info.get("reply_ref", "")
+
+                                notice_cid = (
+                                    case_map.get((acc_id, ref), {}).get("case_id")
+                                    or case_map.get((acc_id, folder_nid), {}).get("case_id")
+                                    or folder_nid
+                                )
+
+                                not_closed, not_ctype, not_ctitle = resolve_effective_status(acc_id, ref, notice_cid, ntype)
+                                if not not_closed:
+                                    not_closed, not_ctype, not_ctitle = is_case_closed_status(ntype)
+
+                                days_left = None
+                                badge_class = "info"
+                                badge_text = "Pending Reply"
+
+                                if not_closed:
+                                    badge_class = "success" if not_ctype in ("dropped", "withdrawn") else "neutral"
+                                    badge_text = not_ctitle
+                                    status_str = "Dropped" if not_ctype == "dropped" else not_ctitle
+                                elif rep_d:
+                                    badge_class = "success"
+                                    badge_text = f"Replied on {rep_d}"
+                                    status_str = "Replied"
+                                else:
+                                    status_str = "Pending"
+                                    if due_d and due_d != "As Applicable*":
+                                        dt = parse_date_str(due_d)
+                                        if dt:
+                                            days_left = (dt - today).days
+                                            if days_left < 0:
+                                                badge_class = "danger"
+                                                badge_text = f"Overdue ({abs(days_left)}d)"
+                                                status_str = "Overdue"
+                                            elif days_left <= 3:
+                                                badge_class = "danger"
+                                                badge_text = f"Urgent: {days_left}d left"
+                                                status_str = "Urgent"
+                                            elif days_left <= 7:
+                                                badge_class = "warning"
+                                                badge_text = f"Due in {days_left}d"
+                                                status_str = "Upcoming"
+                                            else:
+                                                badge_class = "info"
+                                                badge_text = f"{days_left}d left"
+                                                status_str = "Active"
+
+                                pdf_url, pdf_name = find_pdf_url(acc_dir, folder_nid, folder_ctype, "NOTICES")
+
+                                journey_notices.append({
+                                    "account_id": acc_id,
+                                    "case_id": notice_cid,
+                                    "notice_id": ref,
+                                    "case_type": folder_ctype,
+                                    "notice_type": f"{ntype} (Sec {sec})" if sec else ntype,
+                                    "section": sec,
+                                    "issue_date": issue_d,
+                                    "due_date": due_d or "As Applicable*",
+                                    "reply_date": rep_d or "-",
+                                    "reply_ref": rep_ref,
+                                    "days_left": days_left,
+                                    "status": status_str,
+                                    "badge_class": badge_class,
+                                    "badge_text": badge_text,
+                                    "is_closed": not_closed,
+                                    "closure_type": not_ctype,
+                                    "closure_title": not_ctitle,
+                                    "pdf_url": pdf_url,
+                                    "pdf_name": pdf_name,
+                                })
+                    except Exception:
+                        pass
+
+                # Scan ORDERS.csv
+                orders_csv = tab_dir / "ORDERS.csv"
+                if orders_csv.is_file():
+                    try:
+                        with orders_csv.open("r", encoding="utf-8-sig") as f:
+                            for r in csv.DictReader(f):
+                                ord_no = (
+                                    r.get("Order Number")
+                                    or r.get("Order/Reference Number")
+                                    or folder_nid
+                                ).strip()
+                                ord_type = (r.get("Type") or r.get("Order Category") or "Order").strip()
+                                ord_date = clean_single_date(r.get("Order Date") or r.get("Date of Order") or "")
+
+                                if not ord_no or ord_type.lower() == "no records found" or not ord_date:
+                                    continue
+                                if (acc_id, ord_no) in seen_orders:
+                                    continue
+                                seen_orders.add((acc_id, ord_no))
+
+                                order_cid = (
+                                    case_map.get((acc_id, ord_no), {}).get("case_id")
+                                    or case_map.get((acc_id, folder_nid), {}).get("case_id")
+                                    or folder_nid
+                                )
+
+                                ord_closed, ord_ctype, ord_ctitle = resolve_effective_status(acc_id, ord_no, order_cid, ord_type)
+                                if not ord_closed:
+                                    ord_closed, ord_ctype, ord_ctitle = is_case_closed_status(ord_type)
+
+                                dt = parse_date_str(ord_date)
+                                appeal_limit_str = "-"
+                                condonation_str = "-"
+                                days_left = None
+                                badge_class = "info"
+                                badge_text = "Order Passed"
+                                status_str = "Active"
+
+                                if ord_closed:
+                                    badge_class = "success" if ord_ctype in ("dropped", "withdrawn") else "neutral"
+                                    badge_text = ord_ctitle
+                                    status_str = "Dropped" if ord_ctype == "dropped" else ord_ctitle
+                                elif "DROP" in ord_type.upper():
+                                    ord_closed = True
+                                    ord_ctype = "dropped"
+                                    ord_ctitle = "Proceedings Dropped"
+                                    badge_class = "success"
+                                    badge_text = "Proceedings Dropped"
+                                    status_str = "Dropped"
+                                elif "ADMIT" in ord_type.upper():
+                                    badge_class = "info"
+                                    badge_text = "Appeal Admitted"
+                                    status_str = "Appeal Admitted"
+                                elif dt:
+                                    lim_dt = dt + timedelta(days=90)
+                                    cond_dt = dt + timedelta(days=120)
+                                    appeal_limit_str = lim_dt.strftime("%d/%m/%Y")
+                                    condonation_str = cond_dt.strftime("%d/%m/%Y")
+                                    days_left = (lim_dt - today).days
+
+                                    if days_left < 0:
+                                        if days_left >= -30:
+                                            badge_class = "warning"
+                                            badge_text = f"Condonation ({abs(days_left)}d past 90d)"
+                                            status_str = "Condonable"
+                                        else:
+                                            badge_class = "danger"
+                                            badge_text = f"Limitation Expired ({abs(days_left)}d ago)"
+                                            status_str = "Expired"
+                                    elif days_left <= 15:
+                                        badge_class = "danger"
+                                        badge_text = f"Urgent: {days_left}d left!"
+                                        status_str = "Urgent"
+                                    elif days_left <= 45:
+                                        badge_class = "warning"
+                                        badge_text = f"Appeal: {days_left}d left"
+                                        status_str = "Limitation Period"
+                                    else:
+                                        badge_class = "info"
+                                        badge_text = f"Appeal: {days_left}d left"
+                                        status_str = "Limitation Period"
+
+                                pdf_url, pdf_name = find_pdf_url(acc_dir, folder_nid, folder_ctype, "ORDERS")
+
+                                journey_orders.append({
+                                    "account_id": acc_id,
+                                    "case_id": order_cid,
+                                    "order_id": ord_no,
+                                    "case_type": folder_ctype,
+                                    "order_type": ord_type,
+                                    "order_date": ord_date,
+                                    "appeal_due_date": appeal_limit_str,
+                                    "condonation_due_date": condonation_str,
+                                    "days_left": days_left,
+                                    "status": status_str,
+                                    "badge_class": badge_class,
+                                    "badge_text": badge_text,
+                                    "is_closed": ord_closed,
+                                    "closure_type": ord_ctype,
+                                    "closure_title": ord_ctitle,
+                                    "pdf_url": pdf_url,
+                                    "pdf_name": pdf_name,
+                                })
+                    except Exception:
+                        pass
+
+    # Fallback from SQLite notices & dates csv
+    for row in db_rows:
+        acc, nid, ctype, cid, isd, dud, cstatus, desc = row
+        if account_filter and acc.lower() != account_filter:
+            continue
+        d_row = get_dates_row(acc, nid)
+        is_intimation = (
+            "intimat" in cstatus.lower()
+            or "intimat" in desc.lower()
+            or "drc-01a" in desc.lower()
+            or "drc01a" in desc.lower()
+            or "asmt-10" in desc.lower()
+            or "asmt10" in desc.lower()
+            or "acknowledgement" in desc.lower()
+            or "voluntary payment" in ctype.lower()
+        )
+        is_order = (
+            (
+                "order" in cstatus.lower()
+                or "order" in desc.lower()
+                or "drc-07" in desc.lower()
+                or "drc07" in desc.lower()
+                or "admit" in cstatus.lower()
+                or "reject" in cstatus.lower()
+                or ("drop" in cstatus.lower() and not is_intimation)
+            )
+            and not is_intimation
+        )
+
+        fb_closed, fb_ctype, fb_ctitle = resolve_effective_status(acc, nid, cid or nid, cstatus)
+        if not fb_closed:
+            fb_closed, fb_ctype, fb_ctitle = is_case_closed_status(desc)
+
+        if is_intimation:
+            if (acc, nid) not in seen_intimations and (acc, nid) not in seen_notices and (acc, nid) not in seen_orders:
+                seen_intimations.add((acc, nid))
+                iss_d = clean_single_date(
+                    d_row.get("REPORT_Report_Issue_Date")
+                    or isd
+                    or d_row.get("NOTICES_Issue_Date")
+                    or ""
+                )
+                due_d = clean_single_date(
+                    d_row.get("REPORT_Due_Date_for_Reply")
+                    or d_row.get("NOTICES_Due_Date_to_Reply_PH")
+                    or dud
+                    or ""
+                )
+                rep_d = clean_single_date(
+                    d_row.get("REPLIES_Reply_Date")
+                    or ""
+                )
+                days_left = None
+                badge_class = "info"
+                badge_text = cstatus or "Intimation Issued"
+                status_str = "Active"
+
+                if fb_closed:
+                    badge_class = "success" if fb_ctype in ("dropped", "withdrawn") else "neutral"
+                    badge_text = fb_ctitle
+                    status_str = "Dropped" if fb_ctype == "dropped" else fb_ctitle
+                elif "DROP" in cstatus.upper():
+                    fb_closed = True
+                    fb_ctype = "dropped"
+                    fb_ctitle = "Proceedings Dropped"
+                    badge_class = "success"
+                    badge_text = "Proceedings Dropped"
+                    status_str = "Dropped"
+                elif "ACK" in cstatus.upper() or "ACK" in desc.upper():
+                    badge_class = "success"
+                    badge_text = "Acknowledged / Paid"
+                    status_str = "Settled"
+                elif rep_d:
+                    badge_class = "success"
+                    badge_text = f"Replied on {rep_d}"
+                    status_str = "Replied"
+                elif due_d and due_d != "As Applicable*":
+                    dt = parse_date_str(due_d)
+                    if dt:
+                        days_left = (dt - today).days
+                        if days_left < 0:
+                            badge_class = "danger"
+                            badge_text = f"Overdue ({abs(days_left)}d)"
+                            status_str = "Overdue"
+                        elif days_left <= 3:
+                            badge_class = "danger"
+                            badge_text = f"Urgent: {days_left}d left"
+                            status_str = "Urgent"
+                        elif days_left <= 7:
+                            badge_class = "warning"
+                            badge_text = f"Due in {days_left}d"
+                            status_str = "Upcoming"
+                        else:
+                            badge_class = "info"
+                            badge_text = f"{days_left}d left"
+                            status_str = "Active"
+
+                pdf_url, pdf_name = find_pdf_url(downloads_dir / acc, nid, ctype, "INTIMATIONS")
+                if not pdf_url:
+                    pdf_url, pdf_name = find_pdf_url(downloads_dir / acc, nid, ctype, "ACK")
+                if not pdf_url:
+                    pdf_url, pdf_name = find_pdf_url(downloads_dir / acc, nid, ctype, "NOTICES")
+
+                journey_intimations.append({
+                    "account_id": acc,
+                    "case_id": cid or nid,
+                    "intimation_id": nid,
+                    "case_type": ctype,
+                    "intimation_type": desc or "Intimation",
+                    "section": "",
+                    "issue_date": iss_d or "-",
+                    "due_date": due_d or "As Applicable*",
+                    "reply_date": rep_d or "-",
+                    "days_left": days_left,
+                    "status": status_str,
+                    "badge_class": badge_class,
+                    "badge_text": badge_text,
+                    "is_closed": fb_closed,
+                    "closure_type": fb_ctype,
+                    "closure_title": fb_ctitle,
+                    "pdf_url": pdf_url,
+                    "pdf_name": pdf_name,
+                })
+        elif is_order:
+            if (acc, nid) not in seen_orders and (acc, nid) not in seen_notices and (acc, nid) not in seen_intimations:
+                seen_orders.add((acc, nid))
+                ord_date = clean_single_date(
+                    d_row.get("ORDERS_Order_Date")
+                    or d_row.get("ORDERS_Date_of_Order")
+                    or isd
+                    or ""
+                )
+                dt = parse_date_str(ord_date)
+                appeal_limit_str = "-"
+                condonation_str = "-"
+                days_left = None
+                badge_class = "info"
+                badge_text = cstatus or "Order Passed"
+                status_str = "Active"
+
+                if fb_closed:
+                    badge_class = "success" if fb_ctype in ("dropped", "withdrawn") else "neutral"
+                    badge_text = fb_ctitle
+                    status_str = "Dropped" if fb_ctype == "dropped" else fb_ctitle
+                elif "DROP" in (cstatus or desc).upper():
+                    fb_closed = True
+                    fb_ctype = "dropped"
+                    fb_ctitle = "Proceedings Dropped"
+                    badge_class = "success"
+                    badge_text = "Proceedings Dropped"
+                    status_str = "Dropped"
+                elif "ADMIT" in (cstatus or desc).upper():
+                    badge_class = "info"
+                    badge_text = "Appeal Admitted"
+                    status_str = "Appeal Admitted"
+                elif dt:
+                    lim_dt = dt + timedelta(days=90)
+                    cond_dt = dt + timedelta(days=120)
+                    appeal_limit_str = lim_dt.strftime("%d/%m/%Y")
+                    condonation_str = cond_dt.strftime("%d/%m/%Y")
+                    days_left = (lim_dt - today).days
+                    if days_left < 0:
+                        if days_left >= -30:
+                            badge_class = "warning"
+                            badge_text = f"Condonation ({abs(days_left)}d past 90d)"
+                            status_str = "Condonable"
+                        else:
+                            badge_class = "danger"
+                            badge_text = f"Limitation Expired ({abs(days_left)}d ago)"
+                            status_str = "Expired"
+                    elif days_left <= 15:
+                        badge_class = "danger"
+                        badge_text = f"Urgent: {days_left}d left!"
+                        status_str = "Urgent"
+                    elif days_left <= 45:
+                        badge_class = "warning"
+                        badge_text = f"Appeal: {days_left}d left"
+                        status_str = "Limitation Period"
+                    else:
+                        badge_class = "info"
+                        badge_text = f"Appeal: {days_left}d left"
+                        status_str = "Limitation Period"
+
+                pdf_url, pdf_name = find_pdf_url(downloads_dir / acc, nid, ctype, "ORDERS")
+                journey_orders.append({
+                    "account_id": acc,
+                    "case_id": cid or nid,
+                    "order_id": nid,
+                    "case_type": ctype,
+                    "order_type": desc or cstatus or "Order",
+                    "order_date": ord_date or "-",
+                    "appeal_due_date": appeal_limit_str,
+                    "condonation_due_date": condonation_str,
+                    "days_left": days_left,
+                    "status": status_str,
+                    "badge_class": badge_class,
+                    "badge_text": badge_text,
+                    "is_closed": fb_closed,
+                    "closure_type": fb_ctype,
+                    "closure_title": fb_ctitle,
+                    "pdf_url": pdf_url,
+                    "pdf_name": pdf_name,
+                })
+        else:
+            if (acc, nid) not in seen_notices and (acc, nid) not in seen_orders and (acc, nid) not in seen_intimations:
+                seen_notices.add((acc, nid))
+                iss_d = clean_single_date(
+                    d_row.get("REPORT_Report_Issue_Date")
+                    or isd
+                    or d_row.get("NOTICES_Issue_Date")
+                    or d_row.get("NOTICES_Notice_Issue_Date")
+                    or ""
+                )
+                due_d = clean_single_date(
+                    d_row.get("REPORT_Due_Date_for_Reply")
+                    or d_row.get("NOTICES_Due_Date_to_Reply_PH")
+                    or d_row.get("NOTICES_Due_Date_to_Reply")
+                    or d_row.get("NOTICES_Due_Date_To_Respond")
+                    or dud
+                    or ""
+                )
+                rep_d = clean_single_date(
+                    d_row.get("REPLIES_Reply_Date")
+                    or d_row.get("REPLIES_Reply_Date_Ph")
+                    or ""
+                )
+
+                days_left = None
+                badge_class = "info"
+                badge_text = "Pending Reply"
+                if fb_closed:
+                    badge_class = "success" if fb_ctype in ("dropped", "withdrawn") else "neutral"
+                    badge_text = fb_ctitle
+                    status_str = "Dropped" if fb_ctype == "dropped" else fb_ctitle
+                elif rep_d:
+                    badge_class = "success"
+                    badge_text = f"Replied on {rep_d}"
+                    status_str = "Replied"
+                else:
+                    status_str = "Pending"
+                    if due_d and due_d != "As Applicable*":
+                        dt = parse_date_str(due_d)
+                        if dt:
+                            days_left = (dt - today).days
+                            if days_left < 0:
+                                badge_class = "danger"
+                                badge_text = f"Overdue ({abs(days_left)}d)"
+                                status_str = "Overdue"
+                            elif days_left <= 3:
+                                badge_class = "danger"
+                                badge_text = f"Urgent: {days_left}d left"
+                                status_str = "Urgent"
+                            elif days_left <= 7:
+                                badge_class = "warning"
+                                badge_text = f"Due in {days_left}d"
+                                status_str = "Upcoming"
+                            else:
+                                badge_class = "info"
+                                badge_text = f"{days_left}d left"
+                                status_str = "Active"
+
+                pdf_url, pdf_name = find_pdf_url(downloads_dir / acc, nid, ctype, "NOTICES")
+                journey_notices.append({
+                    "account_id": acc,
+                    "case_id": cid or nid,
+                    "notice_id": nid,
+                    "case_type": ctype,
+                    "notice_type": desc or "Notice",
+                    "section": "",
+                    "issue_date": iss_d or "-",
+                    "due_date": due_d or "As Applicable*",
+                    "reply_date": rep_d or "-",
+                    "reply_ref": "",
+                    "days_left": days_left,
+                    "status": status_str,
+                    "badge_class": badge_class,
+                    "badge_text": badge_text,
+                    "is_closed": fb_closed,
+                    "closure_type": fb_ctype,
+                    "closure_title": fb_ctitle,
+                    "pdf_url": pdf_url,
+                    "pdf_name": pdf_name,
+                })
+
+    def _sort_date(d_str: str) -> date:
+        d = parse_date_str(d_str)
+        return d or date.min
+
+    journey_intimations.sort(key=lambda x: _sort_date(x["issue_date"]), reverse=True)
+    journey_notices.sort(key=lambda x: _sort_date(x["issue_date"]), reverse=True)
+    journey_orders.sort(key=lambda x: _sort_date(x["order_date"]), reverse=True)
+
+    if search_q:
+        journey_intimations = [
+            i for i in journey_intimations
+            if search_q in i["case_id"].lower()
+            or search_q in i["intimation_id"].lower()
+            or search_q in i["intimation_type"].lower()
+            or search_q in i["account_id"].lower()
+        ]
+        journey_notices = [
+            n for n in journey_notices
+            if search_q in n["case_id"].lower()
+            or search_q in n["notice_id"].lower()
+            or search_q in n["notice_type"].lower()
+            or search_q in n["account_id"].lower()
+        ]
+        journey_orders = [
+            o for o in journey_orders
+            if search_q in o["case_id"].lower()
+            or search_q in o["order_id"].lower()
+            or search_q in o["order_type"].lower()
+            or search_q in o["account_id"].lower()
+        ]
+
+    summary = {
+        "total_intimations": len(journey_intimations),
+        "settled_intimations": sum(
+            1 for i in journey_intimations
+            if i["status"] in ("Settled", "Replied", "Dropped", "Proceedings Dropped") or i.get("is_closed")
+        ),
+        "pending_intimations": sum(
+            1 for i in journey_intimations
+            if not i.get("is_closed") and i["status"] in ("Active", "Urgent", "Upcoming", "Overdue")
+        ),
+        "total_notices": len(journey_notices),
+        "replied_notices": sum(1 for n in journey_notices if n["reply_date"] != "-"),
+        "pending_notices": sum(1 for n in journey_notices if n["reply_date"] == "-" and not n.get("is_closed")),
+        "total_orders": len(journey_orders),
+        "active_appeals": sum(
+            1 for o in journey_orders
+            if not o.get("is_closed") and o.get("days_left") is not None and 0 <= o["days_left"] <= 90
+        ),
+        "active_notices": sum(1 for n in journey_notices if not n.get("is_closed")),
+        "closed_notices": sum(1 for n in journey_notices if n.get("is_closed")),
+        "active_orders": sum(1 for o in journey_orders if not o.get("is_closed")),
+        "closed_orders": sum(1 for o in journey_orders if o.get("is_closed")),
+        "active_intimations": sum(1 for i in journey_intimations if not i.get("is_closed")),
+        "closed_intimations": sum(1 for i in journey_intimations if i.get("is_closed")),
+        "total_closed_items": (
+            sum(1 for n in journey_notices if n.get("is_closed"))
+            + sum(1 for o in journey_orders if o.get("is_closed"))
+            + sum(1 for i in journey_intimations if i.get("is_closed"))
+        ),
+    }
+
+    return {
+        "intimations": journey_intimations,
+        "notices": journey_notices,
+        "orders": journey_orders,
+        "summary": summary,
+    }
+
+
+@app.get("/api/journey")
+def api_journey(account: str = "", q: str = "") -> dict[str, Any]:
+    return get_compliance_journey_data(
+        account=account.strip(),
+        q=q.strip(),
+        downloads_dir=DOWNLOADS_DIR,
+        database_path=DATABASE_PATH,
+    )
+
+
+@app.get("/api/download-case-dossier")
+def api_download_case_dossier(
+    account: str,
+    notice: str,
+    case_type: str = "",
 ) -> FileResponse:
-    initialize_database(DATABASE_PATH)
-    with connect_database(DATABASE_PATH) as connection:
-        row = connection.execute(
-            """SELECT file_path, filename FROM documents
-               WHERE document_id = ? AND account_id = ? AND notice_id = ?
-                 AND case_type = ? AND lower(filename) LIKE '%.pdf'""",
-            (document_id, account, notice, normalize_case_type(case_type)),
-        ).fetchone()
-    if row is None:
-        raise HTTPException(status_code=404, detail="Indexed PDF not found.")
-    file_path = (BASE_DIR / row["file_path"]).resolve()
-    if not file_path.is_relative_to(DOWNLOADS_DIR.resolve()) or not file_path.is_file():
-        raise HTTPException(status_code=404, detail="Indexed PDF file is unavailable.")
+    try:
+        archive_path, archive_name = create_case_dossier_archive(
+            account.strip(),
+            notice.strip(),
+            case_type.strip(),
+        )
+    except FileNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
     return FileResponse(
-        file_path,
-        media_type="application/pdf",
-        filename=row["filename"],
+        archive_path,
+        media_type="application/zip",
+        filename=archive_name,
+        background=BackgroundTask(os.remove, archive_path),
     )
 
 
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="127.0.0.1", port=8765, reload=False)
+    uvicorn.run("gst_dashboard:app", host="127.0.0.1", port=8765, reload=True)
+
