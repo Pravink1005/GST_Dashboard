@@ -361,4 +361,33 @@ def test_order_case_type_detection():
     assert str("ORDER").strip().casefold() == "order"
     assert str("  Order  ").strip().casefold() == "order"
     assert str("Determination Of Tax").strip().casefold() != "order"
-
+
+
+def test_collect_all_main_rows_supports_large_single_page_without_showing_text():
+    # Simulate an account with 70 notices on page 1 with page size 100
+    rows_html = "".join(
+        f"<tr><td>ID-{i}</td><td>Audit</td><td>Description {i}</td><td>01/01/2025</td><td>NA</td></tr>"
+        for i in range(1, 71)
+    )
+    html = f"""
+        <button ng-click="params.count(count)" class="btn btn-default active">100</button>
+        <table>
+            <thead><tr>
+                <th>Notice/Demand Order Id</th><th>Type</th>
+                <th>Notice / Order Description</th><th>Date of Issuance</th><th>Due Date</th>
+            </tr></thead>
+            <tbody>{rows_html}</tbody>
+        </table>
+    """
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.set_content(html)
+
+        collected = main.collect_all_main_rows(page, page_size_verified=True)
+        assert len(collected) == 70
+        assert collected[0]["Notice_Demand_Order_Id"] == "ID-1"
+        assert collected[-1]["Notice_Demand_Order_Id"] == "ID-70"
+        browser.close()
+
+

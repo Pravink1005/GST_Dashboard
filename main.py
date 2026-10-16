@@ -848,6 +848,21 @@ def set_page_size_max(page, required=False):
     return False
 
 
+def get_active_page_size(page, default=100):
+    """Return the active page size limit (e.g. 10, 25, 50, 100)."""
+    try:
+        active_btn = page.locator(
+            "button[ng-click*='count'].active, .ng-table-counts button.active"
+        ).first
+        if active_btn.count() > 0:
+            txt = active_btn.inner_text().strip()
+            if txt.isdigit():
+                return int(txt)
+    except Exception:
+        pass
+    return default
+
+
 # ---------------------------------------------------------------------------
 # Table helpers
 # ---------------------------------------------------------------------------
@@ -1176,6 +1191,7 @@ def collect_all_main_rows(
         )
 
         next_btn = page.get_by_text("»", exact=True).last
+        active_page_size = get_active_page_size(page, default=100)
         if next_btn.count() == 0 or not next_btn.is_visible():
             body_text = page.locator("body").inner_text()
             total_match = re.search(
@@ -1193,11 +1209,17 @@ def collect_all_main_rows(
                     "Page size could not be verified and portal pagination "
                     "controls or a total count are missing"
                 )
-            if len(rows) >= 50 and not total_match:
-                raise RuntimeError(
-                    "A full page was read but pagination controls are missing; "
-                    "cannot verify the portal list is complete"
-                )
+            if len(rows) >= active_page_size and not total_match:
+                page_buttons = page.locator(".pagination li, ul.ng-table-pagination li")
+                has_next_page_number = any(
+                    btn.inner_text().strip().isdigit() and int(btn.inner_text().strip()) > page_number
+                    for btn in [page_buttons.nth(k) for k in range(page_buttons.count())]
+                ) if page_buttons.count() > 0 else False
+                if has_next_page_number:
+                    raise RuntimeError(
+                        "A full page was read but pagination controls could not be advanced; "
+                        "the portal list may be incomplete"
+                    )
             break
 
         try:
