@@ -1457,6 +1457,29 @@ def parse_banner(page):
             has_text=re.compile(r".+")
         ).last
     if panel.count() == 0 and not details:
+        try:
+            raw_content = page.content()
+            match = re.search(r"setConstant\('arnData',\s*'([^']+)'", raw_content)
+            if match:
+                raw_json = match.group(1).replace(r'\"', '"')
+                arn_data = json.loads(raw_json)
+                if isinstance(arn_data, dict):
+                    details = {
+                        "Case_ID": str(arn_data.get("caseId") or ""),
+                        "ARN": str(arn_data.get("arn") or ""),
+                        "GSTIN": str(arn_data.get("entityNum") or ""),
+                        "Date_of_Application": str(arn_data.get("caseCreationDate") or ""),
+                        "Status": str(arn_data.get("statusDesc") or arn_data.get("status") or ""),
+                    }
+                    values["Case_ID"] = details["Case_ID"]
+                    values["GSTIN"] = details["GSTIN"]
+                    values["Date_of_Application"] = details["Date_of_Application"]
+                    values["Status"] = details["Status"]
+                    values["Banner_Details"] = json.dumps(details, ensure_ascii=False)
+                    values["Additional_Banner_Data"] = json.dumps(arn_data, ensure_ascii=False)
+                    return values
+        except Exception:
+            pass
         return values
 
     if not details and panel.count() > 0:
@@ -1918,14 +1941,25 @@ def wait_for_case_folder(page, notice_id, timeout_ms=30000):
 
 def wait_for_case_detail_page(page, timeout_ms=10000):
     """Confirm that the View click opened a case-detail page."""
+    case_detail_selectors = (
+        "yellowbar, gst-case-info, gst-case-management, "
+        "div.list-group > a[ng-click*='listClick'], "
+        "[ng-controller='refundmainctrl'], [ng-controller='refundsAppCtrl']"
+    )
     try:
         page.wait_for_selector(
-            "yellowbar, gst-case-info, gst-case-management",
+            case_detail_selectors,
             timeout=timeout_ms,
         )
-        return page.locator(
-            "yellowbar, gst-case-info, gst-case-management"
-        ).filter(has_text=re.compile(r"Case ID|GSTIN|Status", re.IGNORECASE)).count() > 0
+        if page.locator("yellowbar, gst-case-info, gst-case-management").filter(
+            has_text=re.compile(r"Case ID|GSTIN|Status", re.IGNORECASE)
+        ).count() > 0:
+            return True
+        if page.locator(
+            "div.list-group > a[ng-click*='listClick'], [ng-controller='refundmainctrl'], [ng-controller='refundsAppCtrl']"
+        ).count() > 0:
+            return True
+        return False
     except PWTimeout:
         return False
 
@@ -1957,7 +1991,7 @@ def open_case_detail(page, target_row, notice_label, context):
             if link.get_attribute("role") == "button":
                 score += 100
             if any(marker in ng_click + onclick for marker in (
-                "viewnotice", "vieworder", "viewcase", "case", "notice",
+                "viewnotice", "vieworder", "viewcase", "case", "notice", "clickview",
             )):
                 score += 50
             if is_document_view:

@@ -411,3 +411,27 @@ def test_getgstr3a_direct_download_detection():
         has_direct = row.locator("a[data-ng-click*='getGSTR3A'], a[ng-click*='getGSTR3A']").count() > 0
         assert has_direct is True
         browser.close()
+
+
+def test_refund_case_page_detection_and_banner_parsing():
+    html = """
+        <div ng-controller="refundmainctrl">
+            <script>
+                window.$().setConstant('arnData', '{\\"caseName\\":\\"REFUNDS\\",\\"caseId\\":14899290,\\"arn\\":\\"AA330226008681L\\",\\"caseCreationDate\\":\\"03/02/2026\\",\\"statusDesc\\":\\"Refund Sanctioned\\",\\"entityNum\\":\\"33AAKCS2955H1Z7\\"}');
+            </script>
+            <div class="list-group">
+                <a ng-click="listClick(1)" class="list-group-item active">APPLICATIONS</a>
+            </div>
+        </div>
+    """
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.set_content(html)
+        assert main.wait_for_case_detail_page(page, timeout_ms=3000) is True
+        banner = main.parse_banner(page)
+        assert banner["Case_ID"] == "14899290"
+        assert banner["GSTIN"] == "33AAKCS2955H1Z7"
+        assert banner["Status"] == "Refund Sanctioned"
+        browser.close()
+
