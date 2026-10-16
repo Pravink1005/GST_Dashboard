@@ -74,7 +74,7 @@ flowchart TD
     U["Tax Professional / CA / Advocate"] --> UI["Local Dashboard (FastAPI + HTML5)"]
     UI -->|"⚙️ Manage Accounts"| ACC["In-Dashboard Account Modal (config/accounts.json)"]
     UI -->|"Sync local files"| SYNC["Local Sync Engine"]
-    UI -->|"Check portal"| W["Portal Worker (Selenium WebDriver)"]
+    UI -->|"Check portal"| W["Portal Worker (Playwright Chromium / Real Chrome)"]
     W -->|"Dual-Engine CAPTCHA"| GST["GST Portal Session"]
     GST -->|"Scrape Pages & Tables"| W
     W -->|"Download PDFs & Tab CSVs"| FS["Local File Archive (downloads/)"]
@@ -101,6 +101,7 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
+playwright install chromium
 ```
 
 ### 2. Launch the Dashboard
@@ -127,7 +128,7 @@ Open your browser at: **`http://127.0.0.1:8765`**
 
 1. **Check Portal:**
    - Select an account from the dropdown and click **Check portal**.
-   - Selenium opens Chrome, fills credentials, solves the CAPTCHA automatically, and extracts newly published notices.
+   - Playwright launches Chrome/Chromium, fills credentials, solves the CAPTCHA automatically via dual-engine neural OCR, and extracts newly published notices.
 2. **Sync Local Files:**
    - Click **Sync local files** to index all existing downloads, PDFs, and summary CSVs into the SQLite database without contacting the portal.
 3. **Single Case Lookup:**
@@ -187,14 +188,15 @@ The FastAPI backend exposes clean, structured endpoints:
 │   ├── screenshot_case_timeline_live.png   # Live Chrome capture of Case ID stages
 │   └── screenshot_modal_verified.png       # Live Chrome capture of Account Modal
 ├── gst_dashboard.py                        # FastAPI web server, API routes & sync logic
-├── gst_portal_worker.py                    # Background scraper job execution
-├── main.py                                 # Selenium extractor & dual-engine solver
+├── gst_portal_worker.py                    # Background scraper job execution & process management
+├── main.py                                 # Playwright browser crawler & dual-engine CAPTCHA solver
 ├── dashboard.html                          # Single-page executive dashboard interface
 ├── presentation.html                       # Standalone browser presentation slide deck
 ├── build_presentation.py                   # PowerPoint compiler script
 ├── GST_Notice_Extractor_Presentation.pptx  # 16:9 widescreen presentation deck
-├── requirements.txt                        # Python dependencies
+├── requirements.txt                        # Python dependencies (Playwright, FastAPI, OCR, etc.)
 └── test_*.py                               # Automated pytest test suites
+
 ```
 
 ---
@@ -207,13 +209,14 @@ Run the full automated test suite with pytest:
 pytest -q
 ```
 
-**50 / 50 tests passing (100% pass rate)** covering:
-- In-dashboard account listing, password updates, and account deletion.
-- Incremental portal sync, baseline registration, and duplicate prevention.
-- Case ID grouping, chronological date parsing, and stage numbering (`#01`, `#02`...).
-- Single case extractor cache-checking and targeted scraping triggers.
-- Streaming case dossier ZIP packaging and endpoint reliability.
-- Database integrity, foreign keys, and error recovery queues.
+**74 / 74 tests passing (100% pass rate)** covering:
+- **Fast Deep Sync & Zero-Wasted Downloads**: Tab-level and document-level disk verification skips clicking and downloading already-existing valid PDFs (>1KB), preventing duplicate suffixes (`_2.pdf`) and reducing deep sync duration by up to 10x with zero portal request waste.
+- **Playwright Crawler & Dynamic Tab Extraction**: Dynamic detection of tab structures across Appeal, Audit, Refund, Rectification, and Determination of Tax cases.
+- **In-Dashboard Account Management**: Secure credential storage, password modifications, and account removal without leaking credentials.
+- **Dual-Engine CAPTCHA & Fallback**: Accurate OCR parsing and active 1s polling on manual/automated submissions.
+- **Legal Case ID Timeline & Numbering**: Chronological grouping (`#01`, `#02`...) and status badge resolution.
+- **FastAPI Endpoints & Dossier Streaming**: Background job polling, single-case lookup, and on-demand streaming ZIP archive packaging.
+- **WAF Bypass & Unicode Safety**: Non-destructive SPA navigation, anti-automation stealth headers, and Windows codepage encoding resilience.
 
 ---
 

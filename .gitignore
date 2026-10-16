@@ -16,4 +16,7 @@ test_fixed.py
 test.py
 GST_Notice_Extractor_Presentation.pptx
 gst_portal.db
+dashboard.sqlite3
+.chrome_profile/
 SMART_SYNC_AND_EVOLUTION_GUIDE.md
+RUN_PROMPT.md

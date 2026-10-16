@@ -32,6 +32,16 @@ import re
 import sys
 import time
 from datetime import datetime
+if sys.stdout and hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+if sys.stderr and hasattr(sys.stderr, "reconfigure"):
+    try:
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 from dotenv import load_dotenv
 from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
@@ -769,7 +779,10 @@ def go_to_notices_and_orders(page):
     page.wait_for_load_state("networkidle")
     _click_portal_link(page, USER_SERVICES_LABEL)
     page.wait_for_load_state("networkidle")
-    _click_portal_link(page, NOTICES_MENU_LABEL)
+    try:
+        _click_portal_link(page, NOTICES_MENU_LABEL)
+    except Exception:
+        _click_portal_link(page, "View Additional Notices/Orders")
     page.wait_for_load_state("networkidle")
     dismiss_popups(page)
     page.wait_for_selector("text=List of Notices & Orders", timeout=15000)
@@ -1295,7 +1308,7 @@ def return_to_notices_list(page, list_url=None):
     try:
         notice_links = page.locator("a").filter(
             has_text=re.compile(
-                rf"^\s*{re.escape(NOTICES_MENU_LABEL)}\s*$",
+                r"^\s*View\s+(?:Additional\s+)?Notices\s*(?:and|/)\s*Orders\s*$",
                 re.IGNORECASE,
             )
         )
@@ -1308,7 +1321,10 @@ def return_to_notices_list(page, list_url=None):
             from urllib.parse import urljoin
             page.goto(urljoin(page.url, notice_href), wait_until="domcontentloaded", timeout=30000)
         else:
-            _click_portal_link(page, NOTICES_MENU_LABEL, timeout_ms=5000)
+            try:
+                _click_portal_link(page, NOTICES_MENU_LABEL, timeout_ms=5000)
+            except Exception:
+                _click_portal_link(page, "View Additional Notices/Orders", timeout_ms=5000)
         dismiss_popups(page)
         page.wait_for_selector(
             "table:has-text('Notice/Demand Order Id') tbody", timeout=10000
@@ -2937,31 +2953,23 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
                 if has_visible_no_records(page, tab):
                     print(f"    ⊘ No records in '{tab}' tab")
                 else:
-                    print(f"    ⊘ No data rows in '{tab}' tab")
-                completed_tabs.add(tab_key)
-                continue
-
-                merged_headers, merged_rows = combine_tab_tables(tab, table_results)
-                tab_csv_file = save_tab_csv(
-                    reference_number,
-                    tab,
-                    merged_headers,
-                    merged_rows,
-                    case_type=notice_type,
-                )
-                if tab_csv_file not in tab_csv_files:
-                    tab_csv_files.append(tab_csv_file)
-                tabs_data[tab] = merged_rows
-                print(f"    [{tab}] Total extracted rows across tables: {len(merged_rows)}")
-            else:
-                tabs_data[tab] = []
-                if has_visible_no_records(page, tab):
-                    print(f"    ⊘ No records in '{tab}' tab")
-                else:
                     print(f"    ⊘ No data tables in '{tab}' tab")
                 completed_tabs.add(tab_key)
                 continue
-            
+
+            merged_headers, merged_rows = combine_tab_tables(tab, table_results)
+            tab_csv_file = save_tab_csv(
+                reference_number,
+                tab,
+                merged_headers,
+                merged_rows,
+                case_type=notice_type,
+            )
+            if tab_csv_file not in tab_csv_files:
+                tab_csv_files.append(tab_csv_file)
+            tabs_data[tab] = merged_rows
+            print(f"    [{tab}] Total extracted rows across tables: {len(merged_rows)}")
+
             # Download PDFs from this tab
             tab_pdfs, tab_not_found_count = download_tab_pdfs(
                 page, reference_number, tab, context, case_type=notice_type
@@ -2969,7 +2977,7 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
             pdf_files.extend(tab_pdfs)
             not_found_count += tab_not_found_count
             if len(tab_pdfs) == 0:
-                print(f"    ✓ [{tab}] No PDFs in this tab (data exists but no files)")
+                print(f"    ⊘ [{tab}] No PDFs in this tab (data exists but no files)")
             completed_tabs.add(tab_key)
             
         except Exception as e:
@@ -3327,6 +3335,46 @@ def run_single_account(
                 # A support-document download can refresh the Angular row.
                 # Resolve the row again before opening the case details.
                 target_row = find_main_row(page, row)
+                is_order_case = str(row.get("Type", "")).strip().casefold() == "order"
+                if is_order_case:
+                    print(f"  → Direct PDF download for Order case: {identity_label}")
+                    view_files, view_not_found_count = download_view_documents(
+                        page,
+                        target_row,
+                        row["Notice_Demand_Order_Id"],
+                        row.get("Type", ""),
+                        context,
+                    )
+                    if not view_files:
+                        fallback_files, fallback_not_found_count = download_support_documents(
+                            page,
+                            target_row,
+                            row["Notice_Demand_Order_Id"],
+                            context,
+                            row.get("Type", ""),
+                        )
+                        view_files.extend(fallback_files)
+                        view_not_found_count += fallback_not_found_count
+
+                    detail["Docs_Not_Found_On_Portal"] = str(view_not_found_count)
+                    if view_files:
+                        direct_pdf_fallback_used = True
+                        detail["PDF_Downloaded"] = "Yes"
+                        detail["PDF_Files"] = " | ".join(view_files)
+                        detail["Needs_Manual_Review"] = "No"
+                        print(
+                            f"  ✓ Direct PDF download succeeded for "
+                            f"{identity_label}"
+                        )
+                        raise RuntimeError("DIRECT_PDF_FALLBACK")
+                    elif view_not_found_count > 0:
+                        detail["Needs_Manual_Review"] = "No"
+                        print(
+                            f"  ⊘ Direct PDF confirmed document is not available on portal for "
+                            f"{identity_label}"
+                        )
+                        raise RuntimeError("DIRECT_PDF_FALLBACK")
+
                 try:
                     page = open_case_detail(
                         page, target_row, identity_label, context
@@ -3336,6 +3384,27 @@ def run_single_account(
                         f"    (!) 'View' click did not open case detail for "
                         f"{identity_label}, retrying..."
                     )
+                    # Try direct row download on existing target_row before reloading
+                    view_files, view_not_found_count = download_view_documents(
+                        page,
+                        target_row,
+                        row["Notice_Demand_Order_Id"],
+                        row.get("Type", ""),
+                        context,
+                    )
+                    if view_files:
+                        direct_pdf_fallback_used = True
+                        detail["PDF_Downloaded"] = "Yes"
+                        detail["PDF_Files"] = " | ".join(view_files)
+                        detail["Needs_Manual_Review"] = "No"
+                        detail["Docs_Not_Found_On_Portal"] = str(view_not_found_count)
+                        print(
+                            f"  ✓ View-document fallback succeeded for "
+                            f"{identity_label}"
+                        )
+                        return_to_notices_list(page, notices_list_url)
+                        raise RuntimeError("DIRECT_PDF_FALLBACK")
+
                     if page.is_closed():
                         open_pages = [candidate for candidate in context.pages if not candidate.is_closed()]
                         if not open_pages:
@@ -3350,12 +3419,15 @@ def run_single_account(
                     except PWTimeout:
                         pass
                     dismiss_popups(page)
-                    go_to_page_number(
-                        page,
-                        row["page_number"],
-                        expected_row_index=row["row_index"],
-                        list_url=notices_list_url,
-                    )
+                    try:
+                        go_to_page_number(
+                            page,
+                            row["page_number"],
+                            expected_row_index=row["row_index"],
+                            list_url=notices_list_url,
+                        )
+                    except Exception:
+                        page = return_to_notices_list(page, notices_list_url)
                     retry_row = find_main_row(page, row)
                     try:
                         page = open_case_detail(

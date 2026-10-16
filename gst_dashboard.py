@@ -3292,8 +3292,48 @@ def api_download_case_dossier(
     )
 
 
+def _patch_uvicorn_reloader():
+    try:
+        from uvicorn.supervisors import statreload
+
+        skip_dirs = {
+            "downloads",
+            "downloads_1",
+            "down",
+            "Data",
+            ".venv",
+            ".chrome_profile",
+            "debug_screenshots",
+            ".git",
+            "__pycache__",
+        }
+
+        def _safe_iter_py_files(self):
+            for reload_dir in self.config.reload_dirs:
+                try:
+                    for entry in os.scandir(reload_dir):
+                        try:
+                            if entry.is_file() and entry.name.endswith(".py"):
+                                yield Path(entry.path).resolve()
+                            elif entry.is_dir() and entry.name not in skip_dirs:
+                                for root, dirs, files in os.walk(entry.path):
+                                    dirs[:] = [d for d in dirs if d not in skip_dirs]
+                                    for f in files:
+                                        if f.endswith(".py"):
+                                            yield Path(root, f).resolve()
+                        except OSError:
+                            continue
+                except OSError:
+                    continue
+
+        statreload.StatReload.iter_py_files = _safe_iter_py_files
+    except Exception:
+        pass
+
+
 if __name__ == "__main__":
     import uvicorn
 
+    _patch_uvicorn_reloader()
     uvicorn.run("gst_dashboard:app", host="127.0.0.1", port=8765, reload=True)
 

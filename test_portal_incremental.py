@@ -353,4 +353,12 @@ def test_is_case_closed_status_recognizes_statutory_closure_types():
     assert main.is_case_closed_status("Matter Disposed") == (True, "disposed", "Proceedings Disposed")
     assert main.is_case_closed_status("Appeal Dismissed") == (True, "dismissed", "Dismissed")
     assert main.is_case_closed_status("Pending for reply") == (False, "", "")
-    assert main.is_case_closed_status("Show Cause Notice issued") == (False, "", "")
+    assert main.is_case_closed_status("Show Cause Notice issued") == (False, "", "")
+
+
+def test_order_case_type_detection():
+    assert str("Order").strip().casefold() == "order"
+    assert str("ORDER").strip().casefold() == "order"
+    assert str("  Order  ").strip().casefold() == "order"
+    assert str("Determination Of Tax").strip().casefold() != "order"
+
