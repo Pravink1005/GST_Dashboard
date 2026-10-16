@@ -3796,7 +3796,44 @@ def main():
             continue
         set_active_account(account)
         print(f"\n=== Processing account: {USERNAME} ===")
-        run_single_account(target_identity=target_identity)
+
+        known_ids = None
+        known_identities = None
+        known_status = None
+        missing_identities = set()
+        if not target_identity and os.path.isfile(OUTPUT_CSV):
+            try:
+                with open(OUTPUT_CSV, newline="", encoding="utf-8-sig") as source:
+                    existing_rows = list(csv.DictReader(source))
+                    known_ids = {
+                        r.get("Notice_Demand_Order_Id", "").strip()
+                        for r in existing_rows
+                        if r.get("Notice_Demand_Order_Id", "").strip()
+                    }
+                    known_identities = {
+                        (r.get("Notice_Demand_Order_Id", "").strip(), r.get("Type", "").strip())
+                        for r in existing_rows
+                        if r.get("Notice_Demand_Order_Id", "").strip()
+                    }
+                    known_status = {
+                        (r.get("Notice_Demand_Order_Id", "").strip(), r.get("Type", "").strip()): (r.get("Status") or "").strip()
+                        for r in existing_rows
+                        if r.get("Notice_Demand_Order_Id", "").strip()
+                    }
+                    for nid, ntype in known_identities:
+                        folder = account_type_root(ntype, notice_folder_name(nid, ntype))
+                        if not os.path.isdir(folder):
+                            missing_identities.add((nid, ntype))
+            except Exception:
+                pass
+
+        run_single_account(
+            known_notice_ids=known_ids,
+            known_notice_identities=known_identities,
+            known_status_by_identity=known_status,
+            missing_notice_identities=missing_identities,
+            target_identity=target_identity,
+        )
 
 
 if __name__ == "__main__":
