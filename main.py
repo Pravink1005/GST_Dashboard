@@ -776,14 +776,26 @@ def go_to_notices_and_orders(page):
             "Services link did not become available. "
             f"Saved debug screenshot to {debug_path}."
         )
-    page.wait_for_load_state("networkidle")
+    try:
+        page.wait_for_load_state("networkidle", timeout=5000)
+    except Exception:
+        pass
     _click_portal_link(page, USER_SERVICES_LABEL)
-    page.wait_for_load_state("networkidle")
+    try:
+        page.wait_for_load_state("networkidle", timeout=5000)
+    except Exception:
+        pass
     try:
         _click_portal_link(page, NOTICES_MENU_LABEL)
     except Exception:
-        _click_portal_link(page, "View Additional Notices/Orders")
-    page.wait_for_load_state("networkidle")
+        try:
+            _click_portal_link(page, "View Additional Notices and Orders")
+        except Exception:
+            _click_portal_link(page, "View Additional Notices/Orders")
+    try:
+        page.wait_for_load_state("networkidle", timeout=5000)
+    except Exception:
+        pass
     dismiss_popups(page)
     page.wait_for_selector("text=List of Notices & Orders", timeout=15000)
 
@@ -1346,7 +1358,10 @@ def return_to_notices_list(page, list_url=None):
             try:
                 _click_portal_link(page, NOTICES_MENU_LABEL, timeout_ms=5000)
             except Exception:
-                _click_portal_link(page, "View Additional Notices/Orders", timeout_ms=5000)
+                try:
+                    _click_portal_link(page, "View Additional Notices and Orders", timeout_ms=5000)
+                except Exception:
+                    _click_portal_link(page, "View Additional Notices/Orders", timeout_ms=5000)
         dismiss_popups(page)
         page.wait_for_selector(
             "table:has-text('Notice/Demand Order Id') tbody", timeout=10000
@@ -3700,7 +3715,7 @@ def run_single_account(
                 }
                 write_summary_csv(enriched_rows, path=OUTPUT_CSV)
                 write_date_details_csv(enriched_rows, path=DATE_OUTPUT_CSV)
-                if opened_detail:
+                if opened_detail and index < len(main_rows):
                     try:
                         return_to_notices_list(page, notices_list_url)
                     except Exception as return_error:
