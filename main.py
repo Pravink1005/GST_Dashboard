@@ -2024,16 +2024,21 @@ def open_case_detail(page, target_row, notice_label, context):
             before_url = page.url
             href = view_link.get_attribute("href") or ""
             try:
-                view_link.click(timeout=5000, no_wait_after=True)
+                view_link.click(timeout=5000)
             except Exception:
-                view_link.click(timeout=5000, force=True, no_wait_after=True)
+                try:
+                    view_link.click(timeout=5000, force=True)
+                except Exception:
+                    pass
             dismiss_popups(page)
             if wait_for_case_detail_page(page, timeout_ms=15000):
+                page.wait_for_timeout(2000)
                 return page
             new_pages = [item for item in context.pages if item not in before_pages]
             for candidate_page in new_pages:
                 if wait_for_case_detail_page(candidate_page, timeout_ms=5000):
                     candidate_page.bring_to_front()
+                    candidate_page.wait_for_timeout(2000)
                     return candidate_page
 
             # Some portal rows render a usable route but their Angular click
@@ -2779,7 +2784,6 @@ def download_tab_pdfs(page, reference_number, tab_name, context, case_type=""):
                     not_found_count += 1
                     continue
                 if path is None:
-                    seen.discard(target_key)
                     print(f"      (!) [{tab_name}] Download failed: {display_label}")
                     continue
 
