@@ -2276,21 +2276,40 @@ def click_and_capture(page, candidate, context, folder, base_filename):
         ):
             return
 
+    ng_click_attr = " ".join(filter(None, (
+        candidate.get_attribute("ng-click"),
+        candidate.get_attribute("data-ng-click"),
+    ))).lower()
+    is_popup_trigger = "getgstr3a" in ng_click_attr or candidate.get_attribute("target") == "_blank"
+
     page.on("response", capture_response)
+    popup_to_close = None
     try:
-        with page.expect_download(timeout=12000) as download_info:
-            try:
-                candidate.scroll_into_view_if_needed(timeout=2000)
-            except Exception:
-                pass
-            try:
-                candidate.click(timeout=3000)
-            except Exception:
+        if is_popup_trigger:
+            with page.expect_popup(timeout=15000) as popup_info:
                 try:
-                    candidate.evaluate("el => el.click()")
+                    candidate.scroll_into_view_if_needed(timeout=2000)
                 except Exception:
-                    candidate.click(timeout=3000, force=True)
-        download = download_info.value
+                    pass
+                candidate.click(timeout=5000)
+            popup_to_close = popup_info.value
+            with popup_to_close.expect_download(timeout=15000) as download_info:
+                pass
+            download = download_info.value
+        else:
+            with page.expect_download(timeout=12000) as download_info:
+                try:
+                    candidate.scroll_into_view_if_needed(timeout=2000)
+                except Exception:
+                    pass
+                try:
+                    candidate.click(timeout=3000)
+                except Exception:
+                    try:
+                        candidate.evaluate("el => el.click()")
+                    except Exception:
+                        candidate.click(timeout=3000, force=True)
+            download = download_info.value
         generic_names = ("document.pdf", "download.pdf", "attachment.pdf", "file.pdf")
         if base_filename and (not download.suggested_filename or download.suggested_filename.lower() in generic_names):
             filename = base_filename
@@ -2330,6 +2349,11 @@ def click_and_capture(page, candidate, context, folder, base_filename):
             try:
                 os.remove(target_path)
             except OSError:
+                pass
+        if popup_to_close is not None:
+            try:
+                popup_to_close.close()
+            except Exception:
                 pass
         os.replace(temp_path, target_path)
         print(f"      Stored: {target_path}")
@@ -3358,8 +3382,12 @@ def run_single_account(
                 # Resolve the row again before opening the case details.
                 target_row = find_main_row(page, row)
                 is_order_case = str(row.get("Type", "")).strip().casefold() == "order"
-                if is_order_case:
-                    print(f"  → Direct PDF download for Order case: {identity_label}")
+                has_direct_download_action = (
+                    target_row.locator("a[data-ng-click*='getGSTR3A'], a[ng-click*='getGSTR3A']").count() > 0
+                )
+                if is_order_case or has_direct_download_action:
+                    doc_kind = "Order" if is_order_case else "Direct Document"
+                    print(f"  → Direct PDF download for {doc_kind} case: {identity_label}")
                     view_files, view_not_found_count = download_view_documents(
                         page,
                         target_row,

@@ -390,4 +390,24 @@ def test_collect_all_main_rows_supports_large_single_page_without_showing_text()
         assert collected[-1]["Notice_Demand_Order_Id"] == "ID-70"
         browser.close()
 
-
+def test_getgstr3a_direct_download_detection():
+    html = """
+        <table>
+            <tbody>
+                <tr>
+                    <td>ZA331023113141L</td>
+                    <td>Notice</td>
+                    <td>Notice to return defaulter u/s 46</td>
+                    <td><a data-ng-click="getGSTR3A(detail.appDefId, detail.noticeOrderId, detail.dtOfIssue, detail.pdfDownloadURL, detail.isRead)">View</a></td>
+                </tr>
+            </tbody>
+        </table>
+    """
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.set_content(html)
+        row = page.locator("tbody tr").first
+        has_direct = row.locator("a[data-ng-click*='getGSTR3A'], a[ng-click*='getGSTR3A']").count() > 0
+        assert has_direct is True
+        browser.close()
