@@ -55,12 +55,12 @@ The **GST Extractor & Legal Proceedings Intelligence Platform** is a local, priv
 flowchart TD
     User["Tax Professional / CA / User"] -->|Browser UI| Dash["Dashboard Frontend (dashboard.html)"]
     Dash -->|REST API / JSON| Srv["FastAPI Backend (gst_dashboard.py)"]
-    Srv -->|Read / Write| DB[("SQLite Database\n(Data/dashboard.sqlite3)")]
-    Srv -->|Index / Read| Storage["Local File Storage\n(downloads/)"]
+    Srv -->|Read / Write| DB[("SQLite Database<br/>(Data/dashboard.sqlite3)")]
+    Srv -->|Index / Read| Storage["Local File Storage<br/>(downloads/)"]
     Srv -->|Background Jobs| Worker["Portal Worker (gst_portal_worker.py)"]
     Worker -->|Execute Process| Scraper["Crawler Engine (main.py)"]
-    Scraper -->|Playwright Headed| Browser["Chromium Browser\n(.chrome_profile)"]
-    Browser <-->|HTTP / TLS| Portal["GST Portal\n(services.gst.gov.in)"]
+    Scraper -->|Playwright Headed| Browser["Chromium Browser<br/>(.chrome_profile)"]
+    Browser <-->|HTTP / TLS| Portal["GST Portal<br/>(services.gst.gov.in)"]
 ```
 
 ### Component Breakdown
@@ -82,6 +82,9 @@ sequenceDiagram
     participant Scraper as main.py
     participant Browser as Playwright Chromium
     participant Portal as GST Portal (services.gst.gov.in)
+    participant Storage as File Storage (downloads/)
+    participant Srv as FastAPI (gst_dashboard.py)
+    participant DB as SQLite DB (dashboard.sqlite3)
 
     User->>Worker: Trigger 'Check portal' (or CLI python main.py)
     Worker->>Worker: Check local SQLite & CSV for known Notice IDs
@@ -122,7 +125,7 @@ sequenceDiagram
                 end
                 Scraper->>Browser: Return to Notices list
             end
-            Scraper->>Storage: Save PDFs in downloads/<account>/<type>/<folder>/
+            Scraper->>Storage: Save PDFs in downloads/[account]/[type]/[folder]/
             Scraper->>Storage: Append row to master CSV
         end
     end
@@ -211,10 +214,10 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    S1["#01 SCN DRC-01\n(Reply: 30 Days)"] --> S2["#02 Reminder 1\n(DRC-01)"]
-    S2 --> S3["#03 Reminder 2\n(DRC-01)"]
-    S3 --> S4["#04 Reminder 3\n(DRC-01)"]
-    S4 --> S5["#05 Final Order DRC-07\n(Appeal: 90 Days Sec 107)"]
+    S1["#01 SCN DRC-01<br/>(Reply: 30 Days)"] --> S2["#02 Reminder 1<br/>(DRC-01)"]
+    S2 --> S3["#03 Reminder 2<br/>(DRC-01)"]
+    S3 --> S4["#04 Reminder 3<br/>(DRC-01)"]
+    S4 --> S5["#05 Final Order DRC-07<br/>(Appeal: 90 Days Sec 107)"]
 ```
 
 **Context Accuracy Rule:** When a final order is passed, the Show Cause Notice reply phase is legally closed. The dashboard displays `Due: [Date] (Concluded · Order passed)` on earlier SCN rows (#01–#04), and displays `⚖️ Appeal: 90d left · Due: [Date] (Sec 107)` on the final order (#05).
@@ -256,7 +259,7 @@ erDiagram
         TEXT created_at
     }
     notices {
-        TEXT account_id PK, FK
+        TEXT account_id PK "FK"
         TEXT notice_id PK
         TEXT case_type PK
         TEXT description
@@ -478,14 +481,10 @@ d:\GST_Extract\
 ├── ui_review/                       # Development before/after screenshots (git-ignored)
 ├── .env                             # Optional single-account credentials (git-ignored)
 ├── .gitignore                       # Git exclusion rules
-├── BADGE_AUDIT.md                   # Formal audit and formulas for statutory badges
-├── CONFUSION_MAP.md                 # UI confusion analysis and layout solutions
 ├── dashboard.html                   # Single-page web dashboard frontend
 ├── gst_dashboard.py                 # FastAPI backend server and API endpoints
 ├── gst_portal_worker.py             # Crawler job manager and single-worker mutex lock
-├── INVENTORY.md                     # Complete inventory of dashboard elements and APIs
 ├── main.py                          # Core Playwright crawler and extraction engine
-├── PROJECT_FACTS.md                 # Verified facts and file references for documentation
 ├── README.md                        # Master project guide and documentation
 ├── requirements.txt                 # Python dependencies list
 ├── test_gst_dashboard.py            # Automated tests for dashboard APIs and templates
