@@ -1869,35 +1869,56 @@
 
   <!-- DELETE / RESET DATA MODAL -->
   <div class="modal-backdrop" id="deleteDataModalBackdrop" hidden>
-    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle" style="max-width:540px;">
-      <div class="modal-header">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle" style="max-width:560px; max-height:86vh; display:flex; flex-direction:column; overflow:hidden;">
+      <div class="modal-header" style="flex-shrink:0;">
         <div class="modal-title-stack">
-          <h3 class="modal-title" id="deleteModalTitle" style="color:var(--danger, #ef4444);">🗑️ Delete / Reset Data</h3>
-          <p class="modal-subtitle">Delete data for a single account or perform a full system reset.</p>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span style="font-size:18px;">🗑️</span>
+            <h3 class="modal-title" id="deleteModalTitle" style="color:var(--danger, #ef4444);">Delete / Reset Data</h3>
+          </div>
+          <p class="modal-subtitle">Permanently delete extracted records, files, or reset account data.</p>
         </div>
         <button class="modal-close" id="closeDeleteModalBtn" type="button" aria-label="Close modal">×</button>
       </div>
-      <div class="modal-body" style="gap:18px;">
+
+      <div class="modal-body" style="overflow-y:auto; flex:1; padding:20px 24px 24px; display:flex; flex-direction:column; gap:20px;">
         
         <!-- Step 1: Scope Selection -->
         <div class="modal-section">
           <div class="modal-section-title">
             <span>1. Select Account Scope</span>
+            <span id="deleteScopeBadge" class="status-badge" style="background:var(--accent-soft);color:var(--accent);font-size:11px;padding:2px 8px;border-radius:4px;font-weight:700;">Safe Mode</span>
           </div>
-          <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;background:var(--surface-subtle);padding:14px;border-radius:var(--radius-md, 8px);border:1px solid var(--line);">
-            <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
-              <input type="radio" name="deleteScope" id="deleteScopeSingle" value="single" checked style="width:16px;height:16px;accent-color:var(--accent);">
-              <span><strong>Only One Account</strong> <span style="color:var(--text-muted);font-size:12px;">(keeps other accounts safe)</span></span>
+
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:4px;">
+            <!-- Option A: Single Account -->
+            <label id="deleteScopeSingleCard" style="display:flex; flex-direction:column; gap:6px; padding:12px 14px; border:2px solid var(--accent); border-radius:var(--radius-md); background:var(--surface-subtle); cursor:pointer; transition:all 0.15s ease;">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <input type="radio" name="deleteScope" id="deleteScopeSingle" value="single" checked style="accent-color:var(--accent);">
+                <strong style="font-size:13px; color:var(--text);">Only One Account</strong>
+              </div>
+              <div style="font-size:11px; color:var(--text-muted); line-height:1.35; padding-left:22px;">Only deletes data for the selected account. Other accounts stay safe.</div>
             </label>
-            <div id="deleteAccountSelectWrap" style="margin-left:26px;margin-top:2px;">
-              <select id="deleteAccountSelect" style="width:100%;padding:8px 12px;border-radius:6px;border:1px solid var(--line);background:var(--surface);color:var(--text);font-size:13px;box-sizing:border-box;">
+
+            <!-- Option B: All Accounts -->
+            <label id="deleteScopeAllCard" style="display:flex; flex-direction:column; gap:6px; padding:12px 14px; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--surface-subtle); cursor:pointer; transition:all 0.15s ease;">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <input type="radio" name="deleteScope" id="deleteScopeAll" value="all" style="accent-color:var(--danger, #ef4444);">
+                <strong style="font-size:13px; color:var(--danger, #ef4444);">All Accounts</strong>
+              </div>
+              <div style="font-size:11px; color:var(--text-muted); line-height:1.35; padding-left:22px;">Complete reset across all accounts and local folders.</div>
+            </label>
+          </div>
+
+          <!-- Account Dropdown Selector -->
+          <div id="deleteAccountSelectWrap" style="margin-top:12px;">
+            <label style="display:block; font-size:12px; font-weight:700; color:var(--text); margin-bottom:5px;">Select Account to Clear:</label>
+            <div style="position:relative;">
+              <select id="deleteAccountSelect" style="width:100%; height:40px; padding:0 36px 0 12px; border-radius:var(--radius-md); border:1.5px solid var(--line-strong, #cbd5e1); background:var(--surface); color:var(--text); font-size:13.5px; font-weight:600; cursor:pointer; box-sizing:border-box;">
                 <option value="">Loading accounts...</option>
               </select>
+              <span style="position:absolute; right:12px; top:50%; transform:translateY(-50%); pointer-events:none; font-size:12px; color:var(--text-muted);">▼</span>
             </div>
-            <label style="display:flex;align-items:center;gap:10px;cursor:pointer;margin-top:6px;">
-              <input type="radio" name="deleteScope" id="deleteScopeAll" value="all" style="width:16px;height:16px;accent-color:var(--danger, #ef4444);">
-              <span style="color:var(--danger, #ef4444);"><strong>All Accounts</strong> <span style="color:var(--text-muted);font-size:12px;">(Full system wipe)</span></span>
-            </label>
           </div>
         </div>
 
@@ -1906,38 +1927,56 @@
           <div class="modal-section-title">
             <span>2. Select What to Delete</span>
           </div>
-          <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;background:var(--surface-subtle);padding:14px;border-radius:var(--radius-md, 8px);border:1px solid var(--line);">
-            <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
-              <input type="checkbox" id="deleteChkFiles" checked style="width:16px;height:16px;accent-color:var(--danger, #ef4444);">
-              <span><strong>Downloaded Files & PDFs</strong> <span style="color:var(--text-muted);font-size:11.5px;">(downloads folder, notices, replies, reports)</span></span>
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            
+            <label style="display:flex; align-items:flex-start; gap:12px; padding:10px 14px; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--surface-subtle); cursor:pointer;">
+              <input type="checkbox" id="deleteChkFiles" checked style="margin-top:2px; width:16px; height:16px; accent-color:var(--danger, #ef4444);">
+              <div style="display:flex; flex-direction:column; gap:2px;">
+                <span style="font-size:13px; font-weight:700; color:var(--text);">📁 Downloaded Files & PDFs</span>
+                <span style="font-size:11.5px; color:var(--text-muted);">Removes downloaded case folders, notices, replies, reports in <code>downloads/</code></span>
+              </div>
             </label>
-            <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
-              <input type="checkbox" id="deleteChkDb" checked style="width:16px;height:16px;accent-color:var(--danger, #ef4444);">
-              <span><strong>Database Records</strong> <span style="color:var(--text-muted);font-size:11.5px;">(notices & documents in dashboard.sqlite3)</span></span>
+
+            <label style="display:flex; align-items:flex-start; gap:12px; padding:10px 14px; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--surface-subtle); cursor:pointer;">
+              <input type="checkbox" id="deleteChkDb" checked style="margin-top:2px; width:16px; height:16px; accent-color:var(--danger, #ef4444);">
+              <div style="display:flex; flex-direction:column; gap:2px;">
+                <span style="font-size:13px; font-weight:700; color:var(--text);">🗄️ Database Case Index</span>
+                <span style="font-size:11.5px; color:var(--text-muted);">Removes notices, case timeline, and document rows from <code>dashboard.sqlite3</code></span>
+              </div>
             </label>
-            <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
-              <input type="checkbox" id="deleteChkCredentials" style="width:16px;height:16px;accent-color:var(--danger, #ef4444);">
-              <span><strong>Account Credentials</strong> <span style="color:var(--text-muted);font-size:11.5px;">(remove login from accounts.json)</span></span>
+
+            <label style="display:flex; align-items:flex-start; gap:12px; padding:10px 14px; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--surface-subtle); cursor:pointer;">
+              <input type="checkbox" id="deleteChkCredentials" style="margin-top:2px; width:16px; height:16px; accent-color:var(--danger, #ef4444);">
+              <div style="display:flex; flex-direction:column; gap:2px;">
+                <span style="font-size:13px; font-weight:700; color:var(--text);">🔑 Account Credentials</span>
+                <span style="font-size:11.5px; color:var(--text-muted);">Remove login entry from <code>config/accounts.json</code> (leave unchecked to keep login saved)</span>
+              </div>
             </label>
-            <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
-              <input type="checkbox" id="deleteChkBrowserSession" style="width:16px;height:16px;accent-color:var(--danger, #ef4444);">
-              <span><strong>Chrome Browser Session</strong> <span style="color:var(--text-muted);font-size:11.5px;">(clear cookies & session profile)</span></span>
+
+            <label style="display:flex; align-items:flex-start; gap:12px; padding:10px 14px; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--surface-subtle); cursor:pointer;">
+              <input type="checkbox" id="deleteChkBrowserSession" style="margin-top:2px; width:16px; height:16px; accent-color:var(--danger, #ef4444);">
+              <div style="display:flex; flex-direction:column; gap:2px;">
+                <span style="font-size:13px; font-weight:700; color:var(--text);">🌐 Chrome Browser Session & Cookies</span>
+                <span style="font-size:11.5px; color:var(--text-muted);">Clear cached login profile (forces fresh CAPTCHA on next check)</span>
+              </div>
             </label>
+
           </div>
         </div>
 
         <!-- Safety Confirmation for All Accounts -->
-        <div id="deleteAllConfirmBox" style="display:none;background:rgba(239, 68, 68, 0.08);border:1px solid rgba(239, 68, 68, 0.3);border-radius:var(--radius-md, 8px);padding:12px;font-size:12.5px;">
-          <div style="font-weight:700;color:var(--danger, #ef4444);margin-bottom:6px;">⚠️ Warning: You are about to wipe ALL accounts!</div>
-          <div style="color:var(--text-muted);margin-bottom:8px;">Type <strong>DELETE ALL</strong> below to confirm:</div>
-          <input type="text" id="deleteAllConfirmInput" placeholder="Type DELETE ALL to confirm" style="width:100%;padding:7px 10px;border-radius:6px;border:1px solid var(--line);background:var(--surface);color:var(--text);font-size:12.5px;box-sizing:border-box;">
+        <div id="deleteAllConfirmBox" style="display:none; background:rgba(239, 68, 68, 0.08); border:1.5px solid var(--danger, #ef4444); border-radius:var(--radius-md); padding:14px; font-size:12.5px;">
+          <div style="font-weight:800; color:var(--danger, #ef4444); margin-bottom:4px; font-size:13px;">⚠️ Warning: You are about to wipe ALL accounts!</div>
+          <div style="color:var(--text); margin-bottom:8px;">Type <code style="background:var(--surface); padding:2px 6px; border-radius:4px; font-weight:700;">DELETE ALL</code> below to confirm:</div>
+          <input type="text" id="deleteAllConfirmInput" placeholder="Type DELETE ALL to confirm" style="width:100%; height:36px; padding:0 12px; border-radius:6px; border:1px solid var(--line); background:var(--surface); color:var(--text); font-size:13px; box-sizing:border-box;">
         </div>
 
-        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:6px;">
-          <button class="secondary" id="cancelDeleteModalBtn" type="button" style="min-height:36px;padding:6px 18px;font-size:13px;">Cancel</button>
-          <button class="secondary danger" id="confirmDeleteModalBtn" type="button" style="min-height:36px;padding:6px 20px;font-size:13px;font-weight:700;">🗑️ Delete Account Data</button>
-        </div>
+      </div>
 
+      <!-- Pinned Modal Footer (Always visible, never cut off) -->
+      <div class="modal-footer" style="flex-shrink:0; padding:14px 24px; border-top:1px solid var(--line); background:var(--surface); display:flex; justify-content:flex-end; gap:12px; align-items:center;">
+        <button class="secondary" id="cancelDeleteModalBtn" type="button" style="min-height:38px; padding:0 18px; font-size:13px; font-weight:600;">Cancel</button>
+        <button class="secondary danger" id="confirmDeleteModalBtn" type="button" style="min-height:38px; padding:0 22px; font-size:13px; font-weight:700;">🗑️ Delete Account Data</button>
       </div>
     </div>
   </div>
@@ -3868,33 +3907,91 @@
     const confirmDeleteModalBtn = document.getElementById('confirmDeleteModalBtn');
     const deleteScopeSingle = document.getElementById('deleteScopeSingle');
     const deleteScopeAll = document.getElementById('deleteScopeAll');
+    const deleteScopeSingleCard = document.getElementById('deleteScopeSingleCard');
+    const deleteScopeAllCard = document.getElementById('deleteScopeAllCard');
+    const deleteScopeBadge = document.getElementById('deleteScopeBadge');
     const deleteAccountSelectWrap = document.getElementById('deleteAccountSelectWrap');
     const deleteAccountSelect = document.getElementById('deleteAccountSelect');
     const deleteAllConfirmBox = document.getElementById('deleteAllConfirmBox');
     const deleteAllConfirmInput = document.getElementById('deleteAllConfirmInput');
 
+    function updateScopeVisuals() {
+      if (deleteScopeSingle.checked) {
+        deleteAccountSelectWrap.style.opacity = '1';
+        deleteAccountSelectWrap.style.pointerEvents = 'auto';
+        deleteAccountSelect.disabled = false;
+        deleteAllConfirmBox.style.display = 'none';
+        confirmDeleteModalBtn.textContent = '🗑️ Delete Account Data';
+        if (deleteScopeSingleCard) {
+          deleteScopeSingleCard.style.borderColor = 'var(--accent)';
+          deleteScopeSingleCard.style.borderWidth = '2px';
+        }
+        if (deleteScopeAllCard) {
+          deleteScopeAllCard.style.borderColor = 'var(--line)';
+          deleteScopeAllCard.style.borderWidth = '1px';
+        }
+        if (deleteScopeBadge) {
+          deleteScopeBadge.textContent = 'Safe Mode';
+          deleteScopeBadge.style.background = 'var(--accent-soft)';
+          deleteScopeBadge.style.color = 'var(--accent)';
+        }
+      } else {
+        deleteAccountSelectWrap.style.opacity = '0.35';
+        deleteAccountSelectWrap.style.pointerEvents = 'none';
+        deleteAccountSelect.disabled = true;
+        deleteAllConfirmBox.style.display = 'block';
+        deleteAllConfirmInput.value = '';
+        confirmDeleteModalBtn.textContent = '🗑️ Reset ALL Data';
+        if (deleteScopeSingleCard) {
+          deleteScopeSingleCard.style.borderColor = 'var(--line)';
+          deleteScopeSingleCard.style.borderWidth = '1px';
+        }
+        if (deleteScopeAllCard) {
+          deleteScopeAllCard.style.borderColor = 'var(--danger, #ef4444)';
+          deleteScopeAllCard.style.borderWidth = '2px';
+        }
+        if (deleteScopeBadge) {
+          deleteScopeBadge.textContent = 'Full Reset';
+          deleteScopeBadge.style.background = 'rgba(239, 68, 68, 0.15)';
+          deleteScopeBadge.style.color = 'var(--danger, #ef4444)';
+        }
+      }
+    }
+
     async function populateDeleteAccountOptions() {
-      deleteAccountSelect.innerHTML = '<option value="">Loading accounts...</option>';
       const accountMap = new Map();
 
-      // Collect from current state
-      if (currentState && Array.isArray(currentState.accounts)) {
-        currentState.accounts.forEach(acc => {
-          if (acc.account_id) {
-            accountMap.set(acc.account_id, acc.display_name || acc.account_id);
+      // 1. Immediately harvest from the accountFilter dropdown on the page
+      const filter = document.getElementById('accountFilter');
+      if (filter && filter.options) {
+        for (let i = 0; i < filter.options.length; i++) {
+          const opt = filter.options[i];
+          if (opt && opt.value) {
+            accountMap.set(opt.value, opt.text || opt.value);
           }
-        });
+        }
       }
 
-      // Also collect from /api/accounts/config in case account is only in config
+      // 2. Also harvest from portalAccount dropdown
+      const portalAcc = document.getElementById('portalAccount');
+      if (portalAcc && portalAcc.options) {
+        for (let i = 0; i < portalAcc.options.length; i++) {
+          const opt = portalAcc.options[i];
+          if (opt && opt.value && !accountMap.has(opt.value)) {
+            accountMap.set(opt.value, opt.text || opt.value);
+          }
+        }
+      }
+
+      // 3. Fetch from /api/accounts/config to include any configured accounts
       try {
         const resp = await fetch('/api/accounts/config');
         if (resp.ok) {
           const cfg = await resp.json();
           if (Array.isArray(cfg.accounts)) {
             cfg.accounts.forEach(acc => {
-              const u = String(acc.username || '').trim();
-              const id = u.replace(/[^A-Za-z0-9_.-]/g, '_').replace(/^[._]+|[._]+$/g, '');
+              const u = String(acc.username || acc.account_id || '').trim();
+              const id = acc.account_id || u.replace(/[^A-Za-z0-9_.-]/g, '_').replace(/^[._]+|[._]+$/g, '');
               if (id && !accountMap.has(id)) {
                 accountMap.set(id, acc.name || id);
               }
@@ -3902,34 +3999,30 @@
           }
         }
       } catch (e) {
-        // Fallback to state accounts
+        console.warn('Could not fetch accounts config:', e);
       }
 
       if (accountMap.size === 0) {
-        deleteAccountSelect.innerHTML = '<option value="">No accounts found</option>';
+        deleteAccountSelect.innerHTML = '<option value="">No configured accounts found</option>';
         return;
       }
 
-      const activeAccountId = accountFilter ? accountFilter.value : '';
+      const activeAccountId = (filter && filter.value) ? filter.value : '';
       deleteAccountSelect.innerHTML = Array.from(accountMap.entries()).map(([id, label]) => {
         const isSelected = (id === activeAccountId) ? 'selected' : '';
-        return `<option value="${escapeHtml(id)}" ${isSelected}>${escapeHtml(label)} (${escapeHtml(id)})</option>`;
+        return `<option value="${escapeHtml(id)}" ${isSelected}>${escapeHtml(label)}</option>`;
       }).join('');
     }
 
     resetButton.addEventListener('click', async () => {
       deleteDataModalBackdrop.hidden = false;
       deleteScopeSingle.checked = true;
-      deleteAccountSelectWrap.style.opacity = '1';
-      deleteAccountSelect.disabled = false;
-      deleteAllConfirmBox.style.display = 'none';
-      deleteAllConfirmInput.value = '';
       document.getElementById('deleteChkFiles').checked = true;
       document.getElementById('deleteChkDb').checked = true;
       document.getElementById('deleteChkCredentials').checked = false;
       document.getElementById('deleteChkBrowserSession').checked = false;
       confirmDeleteModalBtn.disabled = false;
-      confirmDeleteModalBtn.textContent = '🗑️ Delete Account Data';
+      updateScopeVisuals();
       await populateDeleteAccountOptions();
     });
 
@@ -3947,20 +4040,8 @@
       }
     });
 
-    deleteScopeSingle.addEventListener('change', () => {
-      deleteAccountSelectWrap.style.opacity = '1';
-      deleteAccountSelect.disabled = false;
-      deleteAllConfirmBox.style.display = 'none';
-      confirmDeleteModalBtn.textContent = '🗑️ Delete Account Data';
-    });
-
-    deleteScopeAll.addEventListener('change', () => {
-      deleteAccountSelectWrap.style.opacity = '0.5';
-      deleteAccountSelect.disabled = true;
-      deleteAllConfirmBox.style.display = 'block';
-      deleteAllConfirmInput.value = '';
-      confirmDeleteModalBtn.textContent = '🗑️ Reset ALL Data';
-    });
+    deleteScopeSingle.addEventListener('change', updateScopeVisuals);
+    deleteScopeAll.addEventListener('change', updateScopeVisuals);
 
     confirmDeleteModalBtn.addEventListener('click', async () => {
       const isAll = deleteScopeAll.checked;
