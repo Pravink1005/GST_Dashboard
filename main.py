@@ -1898,6 +1898,17 @@ def get_available_tabs(page):
     return []
 
 
+def wait_for_portal_settled(page, timeout_ms=3000):
+    """Wait for portal AJAX loaders, dimmers, or spinners to disappear."""
+    for selector in (".dimmer-holder", ".loading-spinner", ".spinner", ".loader", "#loading-bar"):
+        try:
+            spinner = page.locator(selector)
+            if spinner.count() > 0 and spinner.first.is_visible():
+                spinner.first.wait_for(state="hidden", timeout=timeout_ms)
+        except Exception:
+            pass
+
+
 def has_visible_no_records(page, tab_name=None):
     """Return true only when the selected tab's content says it is empty."""
     if tab_name and tab_name.strip().upper() == "REPLIES":
@@ -3088,6 +3099,7 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
             
             page.wait_for_timeout(1200)  # Increased wait after tab click
             dismiss_popups(page)
+            wait_for_portal_settled(page, timeout_ms=4000)
             if tab.strip().upper() == "REPLIES":
                 try:
                     page.locator("gst-reply-folder table").first.wait_for(
@@ -3095,11 +3107,11 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
                     )
                 except PWTimeout:
                     pass
-            
+
             # Inspect the selected tab's table before checking any empty-state
-            # message. Allow up to 3 seconds for slow Angular tables to render.
+            # message. Allow up to 4-5 seconds for slow Angular tables to render.
             table_results = []
-            for attempt_poll in range(5):
+            for attempt_poll in range(6):
                 all_tables = find_data_tables(page)
                 if all_tables:
                     current_results = []
@@ -3118,8 +3130,15 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
                         for index, (headers, rows_data) in enumerate(table_results, start=1):
                             print(f"    [{tab}] Table {index} rows detected: {len(rows_data)}")
                         break
-                if has_visible_no_records(page, tab):
-                    break
+
+                # Never break on 'No Records Found' on the first two attempts (0, 1),
+                # as slow Angular AJAX requests initially render default empty states
+                # before the table rows are populated into the DOM.
+                if attempt_poll >= 2:
+                    wait_for_portal_settled(page, timeout_ms=1000)
+                    if has_visible_no_records(page, tab):
+                        break
+
                 page.wait_for_timeout(600)
 
             if not table_results:
