@@ -435,3 +435,80 @@ def test_refund_case_page_detection_and_banner_parsing():
         assert banner["Status"] == "Refund Sanctioned"
         browser.close()
 
+
+def test_click_and_capture_multi_download(tmp_path):
+    """Test that a single click producing multiple downloads saves all files."""
+    html = """
+        <!DOCTYPE html>
+        <html>
+        <body>
+            <a id="download-all" href="#" onclick="
+                const a1 = document.createElement('a');
+                a1.href = 'https://services.gst.gov.in/services/download/file1';
+                document.body.appendChild(a1);
+                a1.click();
+                setTimeout(() => {
+                    const a2 = document.createElement('a');
+                    a2.href = 'https://services.gst.gov.in/services/download/file2';
+                    document.body.appendChild(a2);
+                    a2.click();
+                }, 200);
+                return false;
+            ">Download Both Documents</a>
+        </body>
+        </html>
+    """
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        context = browser.new_context(accept_downloads=True)
+        page = context.new_page()
+
+        def handle_route(route):
+            url = route.request.url
+            if "download/file1" in url:
+                route.fulfill(
+                    status=200,
+                    headers={
+                        "Content-Type": "application/pdf",
+                        "Content-Disposition": 'attachment; filename="Notice_Main.pdf"',
+                    },
+                    body=b"%PDF-1.4 File One Content",
+                )
+            elif "download/file2" in url:
+                route.fulfill(
+                    status=200,
+                    headers={
+                        "Content-Type": "application/pdf",
+                        "Content-Disposition": 'attachment; filename="Notice_Annexure.pdf"',
+                    },
+                    body=b"%PDF-1.4 File Two Content",
+                )
+            elif "/page" in url:
+                route.fulfill(status=200, content_type="text/html", body=html)
+            else:
+                route.continue_()
+
+        page.route("**/services/**", handle_route)
+        page.goto("https://services.gst.gov.in/services/page")
+
+        btn = page.locator("#download-all")
+        dest_folder = str(tmp_path / "downloads")
+        res = main.click_and_capture(page, btn, context, dest_folder, "default.pdf")
+
+        assert isinstance(res, list)
+        assert len(res) == 2
+        basenames = [os.path.basename(p) for p in res]
+        assert "Notice_Main.pdf" in basenames
+        assert "Notice_Annexure.pdf" in basenames
+        for p in res:
+            assert os.path.isfile(p)
+            assert main.is_valid_pdf_file(p)
+
+        # Test reuse behavior: re-running when files already exist on disk
+        res2 = main.click_and_capture(page, btn, context, dest_folder, "default.pdf")
+        assert isinstance(res2, list)
+        assert len(res2) == 2
+        assert sorted(res2) == sorted(res)
+        browser.close()
+
+

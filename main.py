@@ -2310,7 +2310,7 @@ def click_and_capture(page, candidate, context, folder, base_filename):
                             pass
                         return None
                     print(f"      Stored: {path}")
-                    return path
+                    return [path]
             except Exception:
                 pass
 
@@ -2336,7 +2336,15 @@ def click_and_capture(page, candidate, context, folder, base_filename):
     ))).lower()
     is_popup_trigger = "getgstr3a" in ng_click_attr or candidate.get_attribute("target") == "_blank"
 
+    captured_downloads = []
+
+    def on_download(dl):
+        if dl not in captured_downloads:
+            captured_downloads.append(dl)
+
     page.on("response", capture_response)
+    page.on("download", on_download)
+    context.on("download", on_download)
     popup_to_close = None
     try:
         if is_popup_trigger:
@@ -2347,76 +2355,115 @@ def click_and_capture(page, candidate, context, folder, base_filename):
                     pass
                 candidate.click(timeout=5000)
             popup_to_close = popup_info.value
+            popup_to_close.on("download", on_download)
             with popup_to_close.expect_download(timeout=15000) as download_info:
                 pass
-            download = download_info.value
+            if download_info.value not in captured_downloads:
+                captured_downloads.append(download_info.value)
         else:
-            with page.expect_download(timeout=12000) as download_info:
-                try:
-                    candidate.scroll_into_view_if_needed(timeout=2000)
-                except Exception:
-                    pass
-                try:
-                    candidate.click(timeout=3000)
-                except Exception:
-                    try:
-                        candidate.evaluate("el => el.click()")
-                    except Exception:
-                        candidate.click(timeout=3000, force=True)
-            download = download_info.value
-        generic_names = ("document.pdf", "download.pdf", "attachment.pdf", "file.pdf")
-        if base_filename and (not download.suggested_filename or download.suggested_filename.lower() in generic_names):
-            filename = base_filename
-        else:
-            filename = download.suggested_filename or base_filename
-
-        safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", filename).strip("._") or "document.pdf"
-        if not safe_name.lower().endswith(".pdf"):
-            safe_name = f"{safe_name}.pdf"
-
-        target_path = os.path.join(folder, safe_name)
-        temp_name = f"_dl_{int(time.time() * 1000)}.tmp"
-        temp_path = os.path.join(folder, temp_name)
-        download.save_as(temp_path)
-
-        if not is_valid_pdf_file(temp_path):
             try:
-                os.remove(temp_path)
-            except OSError:
+                candidate.scroll_into_view_if_needed(timeout=2000)
+            except Exception:
                 pass
-            return None
+            try:
+                candidate.click(timeout=3000)
+            except Exception:
+                try:
+                    candidate.evaluate("el => el.click()")
+                except Exception:
+                    candidate.click(timeout=3000, force=True)
 
-        # If a file already exists at target_path, check if identical
-        if os.path.isfile(target_path) and is_valid_pdf_file(target_path):
-            if os.path.getsize(target_path) == os.path.getsize(temp_path):
+            start_wait = time.time()
+            while not captured_downloads and (time.time() - start_wait < 12.0):
+                page.wait_for_timeout(200)
+
+            if captured_downloads:
+                last_count = len(captured_downloads)
+                quiet_start = time.time()
+                first_dl_time = time.time()
+                while (time.time() - quiet_start < 2.5) and (time.time() - first_dl_time < 8.0):
+                    page.wait_for_timeout(200)
+                    if len(captured_downloads) > last_count:
+                        last_count = len(captured_downloads)
+                        quiet_start = time.time()
+
+        if not captured_downloads:
+            raise PWTimeout("No download captured within timeout")
+
+        generic_names = ("document.pdf", "download.pdf", "attachment.pdf", "file.pdf", "download")
+        saved_paths = []
+        for idx, download in enumerate(captured_downloads):
+            sug_name = download.suggested_filename
+            if base_filename and (not sug_name or sug_name.lower() in generic_names):
+                if idx == 0:
+                    filename = base_filename
+                else:
+                    base_stem, ext = os.path.splitext(base_filename)
+                    ext = ext or ".pdf"
+                    filename = f"{base_stem}_{idx + 1}{ext}"
+            else:
+                filename = sug_name or base_filename
+
+            safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", filename).strip("._") or f"document_{idx + 1}.pdf"
+            if not safe_name.lower().endswith(".pdf"):
+                safe_name = f"{safe_name}.pdf"
+
+            target_path = os.path.join(folder, safe_name)
+            temp_name = f"_dl_{int(time.time() * 1000)}_{idx}.tmp"
+            temp_path = os.path.join(folder, temp_name)
+            try:
+                download.save_as(temp_path)
+            except Exception as dl_err:
+                print(f"      (!) Download save error: {dl_err}")
+                continue
+
+            if not is_valid_pdf_file(temp_path):
                 try:
                     os.remove(temp_path)
                 except OSError:
                     pass
-                print(f"      Stored (verified existing): {target_path}")
-                return target_path
+                continue
 
-        if os.path.exists(target_path):
-            target_path = unique_download_path(folder, safe_name, allow_reuse=False)
+            # If a file already exists at target_path, check if identical
+            if os.path.isfile(target_path) and is_valid_pdf_file(target_path):
+                if os.path.getsize(target_path) == os.path.getsize(temp_path):
+                    try:
+                        os.remove(temp_path)
+                    except OSError:
+                        pass
+                    print(f"      Stored (verified existing): {target_path}")
+                    if target_path not in saved_paths:
+                        saved_paths.append(target_path)
+                    continue
 
-        if os.path.exists(target_path):
-            try:
-                os.remove(target_path)
-            except OSError:
-                pass
+            if os.path.exists(target_path):
+                target_path = unique_download_path(folder, safe_name, allow_reuse=False)
+
+            if os.path.exists(target_path):
+                try:
+                    os.remove(target_path)
+                except OSError:
+                    pass
+
+            os.replace(temp_path, target_path)
+            print(f"      Stored: {target_path}")
+            if target_path not in saved_paths:
+                saved_paths.append(target_path)
+
         if popup_to_close is not None:
             try:
                 popup_to_close.close()
             except Exception:
                 pass
-        os.replace(temp_path, target_path)
-        print(f"      Stored: {target_path}")
-        return target_path
+
+        return saved_paths if saved_paths else None
     except PWTimeout:
         for response in reversed(captured_responses):
             saved_path = save_response_pdf(response)
             if saved_path is not None:
-                return saved_path
+                if saved_path == "NOT_FOUND_ON_PORTAL":
+                    return "NOT_FOUND_ON_PORTAL"
+                return [saved_path]
         new_pages = [item for item in context.pages if item not in before_pages]
         for p in new_pages:
             p_url = (p.url or "").lower()
@@ -2432,7 +2479,7 @@ def click_and_capture(page, candidate, context, folder, base_filename):
         except Exception:
             pass
         viewer_url = viewer.url
-        if not viewer_url or viewer_url == "about:blank":
+        if not viewer_url or not viewer_url.startswith(("http://", "https://")):
             return None
         try:
             page_text = viewer.locator("body").inner_text(timeout=3000)
@@ -2442,8 +2489,13 @@ def click_and_capture(page, candidate, context, folder, base_filename):
             if viewer is not page:
                 viewer.close()
             return "NOT_FOUND_ON_PORTAL"
-        response = context.request.get(viewer_url, timeout=15000)
-        response_body = response.body()
+        try:
+            response = context.request.get(viewer_url, timeout=15000)
+            response_body = response.body()
+        except Exception:
+            if viewer is not page:
+                viewer.close()
+            return None
         if not response.ok or (
             "pdf" not in response.headers.get("content-type", "").lower()
             and not response_body.startswith(b"%PDF")
@@ -2467,15 +2519,28 @@ def click_and_capture(page, candidate, context, folder, base_filename):
                 pass
             return None
         print(f"      Stored: {path}")
-        return path
+        return [path]
     except Exception:
         for response in reversed(captured_responses):
             saved_path = save_response_pdf(response)
             if saved_path is not None:
-                return saved_path
+                if saved_path == "NOT_FOUND_ON_PORTAL":
+                    return "NOT_FOUND_ON_PORTAL"
+                return [saved_path]
         return None
     finally:
-        page.remove_listener("response", capture_response)
+        try:
+            page.remove_listener("download", on_download)
+        except Exception:
+            pass
+        try:
+            context.remove_listener("download", on_download)
+        except Exception:
+            pass
+        try:
+            page.remove_listener("response", capture_response)
+        except Exception:
+            pass
         for p in context.pages:
             if p != page and not p.is_closed():
                 try:
@@ -2773,25 +2838,27 @@ def download_tab_pdfs(page, reference_number, tab_name, context, case_type=""):
                         fresh_cand = cand_locator.first
 
                     if fresh_cand is not None:
-                        path = click_and_capture(page, fresh_cand, context, folder, filename_hint)
-                        if path is not None:
+                        paths = click_and_capture(page, fresh_cand, context, folder, filename_hint)
+                        if paths:
                             break
                     if download_attempt == 0:
                         print(f"      (!) [{tab_name}] Retrying document: {display_label}")
 
-                if path == "NOT_FOUND_ON_PORTAL":
+                if paths == "NOT_FOUND_ON_PORTAL":
                     print(f"      ⊘ [{tab_name}] Document not found on portal: {display_label}")
                     not_found_count += 1
                     continue
-                if path is None:
+                if not paths:
                     print(f"      (!) [{tab_name}] Download failed: {display_label}")
                     continue
 
-                rel_path = os.path.relpath(path)
-                if rel_path not in saved:
-                    saved.append(rel_path)
-                    total_pdf_count += 1
-                    row_pdf_count += 1
+                path_list = [paths] if isinstance(paths, str) else paths
+                for p in path_list:
+                    rel_path = os.path.relpath(p)
+                    if rel_path not in saved:
+                        saved.append(rel_path)
+                        total_pdf_count += 1
+                        row_pdf_count += 1
                 page.wait_for_timeout(500)
 
             if row_pdf_count > 0:
@@ -2834,26 +2901,30 @@ def download_support_documents(page, row, notice_id, context, notice_type=""):
         if not is_support_document:
             continue
         try:
-            path = None
+            paths = None
             for download_attempt in range(2):
-                path = click_and_capture(
+                paths = click_and_capture(
                     page,
                     candidate,
                     context,
                     folder,
                     label or f"support_document_{index + 1}.pdf",
                 )
-                if path is not None:
+                if paths:
                     break
-            if path == "NOT_FOUND_ON_PORTAL":
+            if paths == "NOT_FOUND_ON_PORTAL":
                 print("      ⊘ [SUPPORT_DOCS] Document not found on portal")
                 not_found_count += 1
                 continue
-            if path is None:
+            if not paths:
                 print(f"      (!) [SUPPORT_DOCS] Download failed: {label}")
                 continue
-            saved.append(os.path.relpath(path))
-            print(f"      [SUPPORT_DOCS] Downloaded: {os.path.basename(path)}")
+            path_list = [paths] if isinstance(paths, str) else paths
+            for p in path_list:
+                rel_p = os.path.relpath(p)
+                if rel_p not in saved:
+                    saved.append(rel_p)
+                    print(f"      [SUPPORT_DOCS] Downloaded: {os.path.basename(p)}")
         except Exception as error:
             print(
                 f"      (!) [SUPPORT_DOCS] Download failed: "
@@ -2890,22 +2961,26 @@ def download_view_documents(page, row, notice_id, notice_type, context):
     for _, index in sorted(candidates):
         control = controls.nth(index)
         try:
-            path = click_and_capture(
+            paths = click_and_capture(
                 page,
                 control,
                 context,
                 folder,
                 f"{notice_id}_{notice_type}_view_{index + 1}.pdf",
             )
-            if path == "NOT_FOUND_ON_PORTAL":
+            if paths == "NOT_FOUND_ON_PORTAL":
                 not_found_count += 1
                 print("      ⊘ [VIEW_DOCUMENTS] Document not found on portal")
-            elif path:
-                saved.append(os.path.relpath(path))
-                print(
-                    f"      [VIEW_DOCUMENTS] Downloaded: "
-                    f"{os.path.basename(path)}"
-                )
+            elif paths:
+                path_list = [paths] if isinstance(paths, str) else paths
+                for p in path_list:
+                    rel_p = os.path.relpath(p)
+                    if rel_p not in saved:
+                        saved.append(rel_p)
+                        print(
+                            f"      [VIEW_DOCUMENTS] Downloaded: "
+                            f"{os.path.basename(p)}"
+                        )
         except Exception as error:
             print(
                 f"      (!) [VIEW_DOCUMENTS] Download failed: "
