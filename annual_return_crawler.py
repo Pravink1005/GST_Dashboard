@@ -441,43 +441,53 @@ def crawl_annual_returns(
                     page.wait_for_timeout(1200)
                     scraper.dismiss_popups(page)
 
-                # Extract both card texts
+                # Extract both card texts accurately
                 cards_data = page.evaluate("""
                     () => {
                         let g9 = '';
                         let g9c = '';
-                        const allDivs = Array.from(document.querySelectorAll('.col-md-6, .col-sm-6, .card, .dashboard-card, div.box, div[class*="col-"]'));
-                        for (const el of allDivs) {
+
+                        // Find all elements that contain a status or due date and mention GSTR-9
+                        const candidateCards = Array.from(document.querySelectorAll('div, section')).filter(el => {
                             const text = (el.innerText || '').trim();
-                            if (text.includes('GSTR-9C') && !g9c) {
-                                g9c = text;
-                            } else if (text.includes('GSTR-9') && !text.includes('GSTR-9C') && !g9) {
-                                g9 = text;
+                            const hasStatus = text.includes('Status -') || text.includes('Due Date -');
+                            const hasForm = text.includes('GSTR-9');
+                            return hasStatus && hasForm;
+                        });
+
+                        // For GSTR-9C: find the innermost element (shortest text) containing GSTR-9C
+                        const g9cCards = candidateCards.filter(el => el.innerText.includes('GSTR-9C'));
+                        if (g9cCards.length > 0) {
+                            g9cCards.sort((a, b) => a.innerText.length - b.innerText.length);
+                            g9c = g9cCards[0].innerText.trim();
+                        }
+
+                        // For GSTR-9: find the innermost element containing GSTR-9 but NOT GSTR-9C
+                        const g9Cards = candidateCards.filter(el => el.innerText.includes('GSTR-9') && !el.innerText.includes('GSTR-9C'));
+                        if (g9Cards.length > 0) {
+                            g9Cards.sort((a, b) => a.innerText.length - b.innerText.length);
+                            g9 = g9Cards[0].innerText.trim();
+                        }
+
+                        // Fallback if candidateCards did not find both
+                        if (!g9 || !g9c) {
+                            const allDivs = Array.from(document.querySelectorAll('.col-md-6, .col-sm-6, .card, div.box, div[class*="box"]'));
+                            for (const el of allDivs) {
+                                const text = (el.innerText || '').trim();
+                                if (text.includes('GSTR-9C') && !g9c) {
+                                    g9c = text;
+                                } else if (text.includes('GSTR-9') && !text.includes('GSTR-9C') && !g9) {
+                                    g9 = text;
+                                }
                             }
                         }
-                        if (!g9 || !g9c) {
-                            const full = document.body.innerText || '';
-                            return { g9: g9, g9c: g9c, full: full };
-                        }
-                        return { g9: g9, g9c: g9c, full: '' };
+
+                        return { g9: g9, g9c: g9c };
                     }
                 """)
 
                 g9_text = cards_data.get("g9") or ""
                 g9c_text = cards_data.get("g9c") or ""
-                full_text = cards_data.get("full") or ""
-
-                if not g9_text and full_text:
-                    # Parse from full page text around GSTR-9
-                    match_9 = re.search(r"Annual Return\s*GSTR-9[\s\S]*?(Status - \w+|Due Date - [\d/]+)", full_text, re.I)
-                    if match_9:
-                        g9_text = match_9.group(0)
-
-                if not g9c_text and full_text:
-                    # Parse from full page text around GSTR-9C
-                    match_9c = re.search(r"Reconciliation Statement\s*GSTR-9C[\s\S]*?(Status - \w+|Due Date - [\d/]+)", full_text, re.I)
-                    if match_9c:
-                        g9c_text = match_9c.group(0)
 
                 status_9, due_date_9 = parse_card_status(g9_text)
                 status_9c, due_date_9c = parse_card_status(g9c_text)
@@ -493,8 +503,8 @@ def crawl_annual_returns(
                 if target_pdf_9.exists() and target_pdf_9.stat().st_size > 1000:
                     pdf_path_9 = f"downloads/{clean_account}/Annual_Return/GSTR-9_{fy}.pdf"
                 elif status_9 == "Filed":
-                    download_9_btn = page.locator(
-                        'button:has-text("DOWNLOAD GSTR-9"), a:has-text("DOWNLOAD GSTR-9")'
+                    download_9_btn = page.locator("button, a, [role='button']").filter(
+                        has_text=re.compile(r"DOWNLOAD\s*GSTR[- ]*9\b(?!C)", re.I)
                     ).first
                     if download_9_btn.is_visible(timeout=2500):
                         emit_progress(
@@ -538,9 +548,8 @@ def crawl_annual_returns(
                 if target_pdf_9c.exists() and target_pdf_9c.stat().st_size > 1000:
                     pdf_path_9c = f"downloads/{clean_account}/Annual_Return/GSTR-9C_{fy}.pdf"
                 elif status_9c == "Filed":
-                    # Check if GSTR-9C download button is visible or if search reset
-                    download_9c_btn = page.locator(
-                        'button:has-text("DOWNLOAD GSTR-9C"), a:has-text("DOWNLOAD GSTR-9C")'
+                    download_9c_btn = page.locator("button, a, [role='button']").filter(
+                        has_text=re.compile(r"DOWNLOAD\s*GSTR[- ]*9C\b", re.I)
                     ).first
                     if not download_9c_btn.is_visible(timeout=2000):
                         # Re-search FY
@@ -555,8 +564,8 @@ def crawl_annual_returns(
                                 search_btn.click()
                                 scraper.wait_for_portal_settled(page)
                                 page.wait_for_timeout(1000)
-                        download_9c_btn = page.locator(
-                            'button:has-text("DOWNLOAD GSTR-9C"), a:has-text("DOWNLOAD GSTR-9C")'
+                        download_9c_btn = page.locator("button, a, [role='button']").filter(
+                            has_text=re.compile(r"DOWNLOAD\s*GSTR[- ]*9C\b", re.I)
                         ).first
 
                     if download_9c_btn.is_visible(timeout=2500):
@@ -623,6 +632,7 @@ def crawl_annual_returns(
                                 gst_dashboard.utc_now(),
                             ),
                         )
+                    conn.commit()
 
                 summary["financial_years"].append({
                     "financial_year": fy,
