@@ -395,7 +395,10 @@ def crawl_annual_returns(
 
             if not fy_list:
                 # Default standard financial years as fallback
-                fy_list = ["2024-25", "2023-24", "2022-23", "2021-22", "2020-21"]
+                fy_list = ["2024-25", "2023-24", "2022-23"]
+
+            # User requirement: last 3 financial years is enough
+            fy_list = fy_list[:3]
 
             total_years = len(fy_list)
             summary["years_checked"] = total_years
