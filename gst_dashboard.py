@@ -150,12 +150,27 @@ CREATE TABLE IF NOT EXISTS submissions (
     updated_at TEXT NOT NULL,
     UNIQUE (account_id, notice_id, case_type)
 );
+CREATE TABLE IF NOT EXISTS annual_returns (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL,
+    financial_year TEXT NOT NULL,
+    return_type TEXT NOT NULL DEFAULT 'GSTR-9',
+    status TEXT NOT NULL,
+    due_date TEXT NOT NULL DEFAULT '',
+    pdf_path TEXT NOT NULL DEFAULT '',
+    filename TEXT NOT NULL DEFAULT '',
+    file_size INTEGER NOT NULL DEFAULT 0,
+    checked_at TEXT NOT NULL,
+    UNIQUE (account_id, financial_year, return_type)
+);
 CREATE INDEX IF NOT EXISTS idx_notices_account_type
     ON notices(account_id, case_type);
 CREATE INDEX IF NOT EXISTS idx_documents_account_notice
     ON documents(account_id, notice_id);
 CREATE INDEX IF NOT EXISTS idx_submissions_account_status
     ON submissions(account_id, status);
+CREATE INDEX IF NOT EXISTS idx_annual_returns_acc_fy
+    ON annual_returns(account_id, financial_year);
 """
 
 
@@ -1551,6 +1566,120 @@ def api_save_submission(payload: SubmissionPayload) -> dict[str, Any]:
             ) from error
     submission = save_submission(payload)
     return {"status": "saved", "submission": submission}
+
+
+def sync_annual_returns_from_disk(connection: sqlite3.Connection, account_filter: str = "") -> None:
+    """Scan downloads/<account>/Annual_Return for existing GSTR-9/9C PDFs and index them."""
+    if not DOWNLOADS_DIR.exists():
+        return
+    accounts = [p for p in DOWNLOADS_DIR.iterdir() if p.is_dir() and not p.name.startswith(".")]
+    for acc_dir in accounts:
+        acc_name = acc_dir.name
+        if account_filter and acc_name.lower() != account_filter.lower():
+            continue
+        ar_dir = acc_dir / "Annual_Return"
+        if not ar_dir.is_dir():
+            continue
+        for pdf_file in ar_dir.glob("*.pdf"):
+            if not pdf_file.is_file():
+                continue
+            name_stem = pdf_file.stem
+            r_type = "GSTR-9C" if "9C" in name_stem.upper() else "GSTR-9"
+            fy_match = re.search(r"(\d{4}[-_]\d{2})", name_stem)
+            fy = fy_match.group(1).replace("_", "-") if fy_match else "Unknown"
+            rel_path = str(pdf_file.relative_to(BASE_DIR)).replace("\\", "/")
+            file_size = pdf_file.stat().st_size
+            now = utc_now()
+            connection.execute(
+                """
+                INSERT INTO annual_returns (account_id, financial_year, return_type, status, pdf_path, filename, file_size, checked_at)
+                VALUES (?, ?, ?, 'Filed', ?, ?, ?, ?)
+                ON CONFLICT(account_id, financial_year, return_type) DO UPDATE SET
+                    status = 'Filed',
+                    pdf_path = excluded.pdf_path,
+                    filename = excluded.filename,
+                    file_size = excluded.file_size
+                """,
+                (acc_name, fy, r_type, rel_path, pdf_file.name, file_size, now),
+            )
+
+
+@app.get("/api/annual-returns")
+def api_annual_returns(account: str = "") -> dict[str, Any]:
+    initialize_database(DATABASE_PATH)
+    account_filter = account.strip()
+    with connect_database(DATABASE_PATH) as connection:
+        sync_annual_returns_from_disk(connection, account_filter)
+        connection.commit()
+        if account_filter:
+            rows = connection.execute(
+                """SELECT id, account_id, financial_year, return_type, status,
+                          due_date, pdf_path, filename, file_size, checked_at
+                   FROM annual_returns
+                   WHERE lower(account_id) = lower(?)
+                   ORDER BY financial_year DESC, return_type ASC""",
+                (account_filter,),
+            ).fetchall()
+        else:
+            rows = connection.execute(
+                """SELECT id, account_id, financial_year, return_type, status,
+                          due_date, pdf_path, filename, file_size, checked_at
+                   FROM annual_returns
+                   ORDER BY financial_year DESC, return_type ASC"""
+            ).fetchall()
+
+    return {
+        "status": "ok",
+        "annual_returns": [dict(row) for row in rows],
+    }
+
+
+@app.get("/api/annual-return-pdf")
+def api_download_annual_return_pdf(
+    account: str,
+    fy: str,
+    type: str = "GSTR-9",
+    inline: bool = False,
+) -> FileResponse:
+    account_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", account.strip())
+    fy_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", fy.strip())
+    type_safe = "GSTR-9C" if "9C" in type.upper() else "GSTR-9"
+
+    initialize_database(DATABASE_PATH)
+    with connect_database(DATABASE_PATH) as connection:
+        row = connection.execute(
+            """SELECT pdf_path, filename FROM annual_returns
+               WHERE lower(account_id) = lower(?) AND financial_year = ? AND return_type = ?""",
+            (account_safe, fy_safe, type_safe),
+        ).fetchone()
+
+    file_path = None
+    if row and row["pdf_path"]:
+        candidate = (BASE_DIR / row["pdf_path"]).resolve()
+        if candidate.is_file() and candidate.is_relative_to(DOWNLOADS_DIR.resolve()):
+            file_path = candidate
+
+    if not file_path:
+        ar_dir = DOWNLOADS_DIR / account_safe / "Annual_Return"
+        for name in (
+            f"{type_safe}_{fy_safe}.pdf",
+            f"{type_safe}_{fy_safe.replace('-', '_')}.pdf",
+            f"{type_safe}_{fy_safe}.PDF",
+        ):
+            candidate = (ar_dir / name).resolve()
+            if candidate.is_file() and candidate.is_relative_to(DOWNLOADS_DIR.resolve()):
+                file_path = candidate
+                break
+
+    if not file_path:
+        raise HTTPException(status_code=404, detail="Annual Return PDF file not found.")
+
+    return FileResponse(
+        file_path,
+        media_type="application/pdf",
+        filename=file_path.name,
+        content_disposition_type="inline" if inline else "attachment",
+    )
 
 
 @app.post("/api/sync")

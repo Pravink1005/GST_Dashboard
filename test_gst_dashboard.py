@@ -1383,6 +1383,76 @@ def test_api_delete_account_data_endpoint(monkeypatch):
     assert called[0] == ("Test_User", True, True, False, False)
 
 
+def test_annual_returns_api_and_db_persistence(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from gst_dashboard import app, connect_database, initialize_database
+    test_db = tmp_path / "dashboard.sqlite3"
+    monkeypatch.setattr("gst_dashboard.DATABASE_PATH", test_db)
+    initialize_database(test_db)
+
+    with connect_database(test_db) as conn:
+        conn.execute(
+            """INSERT INTO annual_returns (account_id, financial_year, return_type, status, due_date, checked_at)
+               VALUES ('Test_User', '2024-25', 'GSTR-9', 'Filed', '', '2026-10-17T12:00:00Z'),
+                      ('Test_User', '2024-25', 'GSTR-9C', 'Filed', '', '2026-10-17T12:00:00Z'),
+                      ('Test_User', '2025-26', 'GSTR-9', 'Not Filed', '31/12/2026', '2026-10-17T12:00:00Z')"""
+        )
+        conn.commit()
+
+    client = TestClient(app)
+    response = client.get("/api/annual-returns")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "ok"
+    assert len(data["annual_returns"]) == 3
+
+    # Test account filter
+    res_filtered = client.get("/api/annual-returns?account=Test_User")
+    assert res_filtered.status_code == 200
+    assert len(res_filtered.json()["annual_returns"]) == 3
+
+    res_empty = client.get("/api/annual-returns?account=NonExistent")
+    assert res_empty.status_code == 200
+    assert len(res_empty.json()["annual_returns"]) == 0
+
+
+def test_annual_return_pdf_download_and_sync(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from gst_dashboard import app, initialize_database
+    test_db = tmp_path / "dashboard.sqlite3"
+    test_downloads = tmp_path / "downloads"
+    ar_dir = test_downloads / "Test_User" / "Annual_Return"
+    ar_dir.mkdir(parents=True, exist_ok=True)
+    pdf_file = ar_dir / "GSTR-9_2024-25.pdf"
+    pdf_file.write_bytes(b"%PDF-1.4 Mock GSTR-9 PDF content %%EOF")
+
+    monkeypatch.setattr("gst_dashboard.DATABASE_PATH", test_db)
+    monkeypatch.setattr("gst_dashboard.DOWNLOADS_DIR", test_downloads)
+    monkeypatch.setattr("gst_dashboard.BASE_DIR", tmp_path)
+    initialize_database(test_db)
+
+    client = TestClient(app)
+    # Calling /api/annual-returns triggers sync_annual_returns_from_disk
+    res = client.get("/api/annual-returns?account=Test_User")
+    assert res.status_code == 200
+    returns = res.json()["annual_returns"]
+    assert len(returns) == 1
+    assert returns[0]["financial_year"] == "2024-25"
+    assert returns[0]["return_type"] == "GSTR-9"
+    assert returns[0]["status"] == "Filed"
+
+    # Test downloading the PDF
+    dl_res = client.get("/api/annual-return-pdf?account=Test_User&fy=2024-25&type=GSTR-9")
+    assert dl_res.status_code == 200
+    assert dl_res.headers["content-type"] == "application/pdf"
+    assert dl_res.content == b"%PDF-1.4 Mock GSTR-9 PDF content %%EOF"
+
+    # Test 404 for missing PDF
+    not_found = client.get("/api/annual-return-pdf?account=Test_User&fy=2099-00&type=GSTR-9")
+    assert not_found.status_code == 404
+
+
+
 
 
 
