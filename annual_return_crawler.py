@@ -96,9 +96,25 @@ def get_fy_select(page, timeout_ms: int = 15000):
     return None
 
 
+def wait_for_settled(page, timeout_ms: int = 25000) -> None:
+    """Wait for all spinners and dimmers to disappear and page to settle."""
+    for selector in (".dimmer-holder", ".loading-spinner", ".spinner", ".loader", "#loading-bar"):
+        try:
+            loc = page.locator(selector)
+            if loc.count() > 0 and loc.first.is_visible():
+                loc.first.wait_for(state="hidden", timeout=timeout_ms)
+        except Exception:
+            pass
+    try:
+        page.wait_for_load_state("networkidle", timeout=3000)
+    except Exception:
+        pass
+    scraper.dismiss_popups(page)
+
+
 def go_to_annual_returns(page) -> None:
     """Navigate to the Annual Return page via Services > Returns > Annual Return."""
-    scraper.dismiss_popups(page)
+    wait_for_settled(page, timeout_ms=25000)
 
     # 1. If we are already on the page with FY select visible, don't re-navigate
     fy = get_fy_select(page, timeout_ms=1500)
@@ -109,6 +125,7 @@ def go_to_annual_returns(page) -> None:
     scraper.dismiss_popups(page, max_attempts=2)
     services_found = False
     for attempt in range(4):
+        wait_for_settled(page, timeout_ms=15000)
         try:
             services_links = page.locator("a").filter(
                 has_text=re.compile(r"^\s*Services\s*$", re.I)
@@ -126,23 +143,29 @@ def go_to_annual_returns(page) -> None:
             if services_found:
                 break
         except Exception:
-            scraper.dismiss_popups(page, max_attempts=2)
-            page.wait_for_timeout(1000)
+            page.wait_for_timeout(800)
 
     if not services_found:
-        debug_path = os.path.join(os.getcwd(), "annual_return_nav_debug.png")
+        # Fallback via DOM evaluation
         try:
-            page.screenshot(path=debug_path, full_page=True)
+            services_found = page.evaluate("""
+                () => {
+                    const links = Array.from(document.querySelectorAll('a'));
+                    const target = links.find(el => (el.innerText || '').trim().toLowerCase() === 'services');
+                    if (target) { target.click(); return true; }
+                    return false;
+                }
+            """)
         except Exception:
             pass
-        raise TimeoutError("Could not click Services on the navigation bar.")
 
+    wait_for_settled(page, timeout_ms=15000)
     page.wait_for_timeout(600)
-    scraper.dismiss_popups(page)
 
     # 3. Hover and click 'Returns' tab inside the Services menu
     returns_found = False
     for attempt in range(4):
+        wait_for_settled(page, timeout_ms=15000)
         try:
             returns_links = page.locator("a").filter(
                 has_text=re.compile(r"^\s*Returns\s*$", re.I)
@@ -163,19 +186,27 @@ def go_to_annual_returns(page) -> None:
             page.wait_for_timeout(800)
 
     if not returns_found:
-        debug_path = os.path.join(os.getcwd(), "annual_return_nav_debug.png")
+        # Fallback via DOM evaluation
         try:
-            page.screenshot(path=debug_path, full_page=True)
+            returns_found = page.evaluate("""
+                () => {
+                    const links = Array.from(document.querySelectorAll('a'));
+                    const target = links.find(el => (el.innerText || '').trim().toLowerCase() === 'returns');
+                    if (target) { target.click(); return true; }
+                    return false;
+                }
+            """)
         except Exception:
             pass
-        raise TimeoutError("Could not click Returns inside the Services menu.")
 
+    wait_for_settled(page, timeout_ms=15000)
     page.wait_for_timeout(600)
-    scraper.dismiss_popups(page)
 
     # 4. Click 'Annual Return' link inside Returns
     ar_found = False
-    for attempt in range(4):
+    start_time = time.time()
+    while time.time() - start_time < 20:
+        wait_for_settled(page, timeout_ms=15000)
         try:
             ar_links = page.locator("a").filter(
                 has_text=re.compile(r"^\s*Annual\s*Return\s*$", re.I)
@@ -189,7 +220,28 @@ def go_to_annual_returns(page) -> None:
             if ar_found:
                 break
         except Exception:
-            page.wait_for_timeout(800)
+            pass
+
+        # Fallback via DOM evaluation
+        try:
+            clicked = page.evaluate("""
+                () => {
+                    const links = Array.from(document.querySelectorAll('a'));
+                    const target = links.find(el => (el.innerText || '').trim().toLowerCase() === 'annual return');
+                    if (target) {
+                        target.click();
+                        return true;
+                    }
+                    return false;
+                }
+            """)
+            if clicked:
+                ar_found = True
+                break
+        except Exception:
+            pass
+
+        page.wait_for_timeout(1000)
 
     if not ar_found:
         debug_path = os.path.join(os.getcwd(), "annual_return_nav_debug.png")
@@ -202,8 +254,8 @@ def go_to_annual_returns(page) -> None:
             f"Saved debug screenshot to {debug_path}."
         )
 
-    scraper.wait_for_portal_settled(page)
-    page.wait_for_timeout(2000)
+    wait_for_settled(page, timeout_ms=25000)
+    page.wait_for_timeout(1500)
     scraper.dismiss_popups(page)
 
 
@@ -281,6 +333,7 @@ def crawl_annual_returns(
             scraper.wait_for_manual_login(page, progress_callback=progress_callback)
             page.wait_for_timeout(1500)
             scraper.dismiss_popups(page)
+            wait_for_settled(page, timeout_ms=25000)
 
             emit_progress(
                 progress_callback,
