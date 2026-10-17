@@ -1349,10 +1349,11 @@
           </div>
         </div>
         <nav class="top-nav" aria-label="Main navigation">
-          <button class="nav-tab active" type="button" data-view-target="dashboardView" aria-pressed="true">Dashboard</button>
-          <button class="nav-tab" type="button" data-view-target="archiveView" aria-pressed="false">Accounts</button>
-          <button class="nav-tab" type="button" data-view-target="caseIdView" aria-pressed="false">Case ID</button>
-          <button class="nav-tab" type="button" data-view-target="noticeView" aria-pressed="false">Notice</button>
+          <button class="nav-tab active" type="button" data-view-target="dashboardView" aria-pressed="true">🏠 Dashboard</button>
+          <button class="nav-tab" type="button" data-view-target="archiveView" aria-pressed="false">🏢 Accounts</button>
+          <button class="nav-tab" type="button" data-view-target="annualReturnView" aria-pressed="false">📊 Annual Return</button>
+          <button class="nav-tab" type="button" data-view-target="caseIdView" aria-pressed="false">📁 Case ID</button>
+          <button class="nav-tab" type="button" data-view-target="noticeView" aria-pressed="false">📋 Notice</button>
           <button class="nav-tab" type="button" data-view-target="journeyView" aria-pressed="false">⚡ Journey</button>
           <!--<button class="nav-tab" type="button" data-view-target="submissionView" aria-pressed="false">Submission</button>-->
         </nav>
@@ -1512,6 +1513,94 @@
             <div class="archive-grid" id="archiveNoticeGrid"></div>
           </div>
         </section>
+      </section>
+
+      <section class="app-view" id="annualReturnView" data-view hidden>
+        <section class="view-intro">
+          <div class="eyebrow">Statutory Returns &amp; Filings</div>
+          <h1>Annual Returns (Form GSTR-9)</h1>
+          <p>Financial year filing status, statutory due dates, and offline GSTR-9 PDF archive.</p>
+        </section>
+
+        <section class="metrics" aria-label="Annual Return totals" style="margin-bottom:20px;">
+          <div class="metric">
+            <div class="metric-top">
+              <span class="metric-label">Taxpayer</span>
+              <span class="metric-icon">🏢</span>
+            </div>
+            <div class="metric-value" id="annualReturnAccountTotal" style="font-size:18px;">All</div>
+            <div class="metric-hint">Current selection</div>
+          </div>
+          <div class="metric">
+            <div class="metric-top">
+              <span class="metric-label">Tracked Years</span>
+              <span class="metric-icon">📅</span>
+            </div>
+            <div class="metric-value" id="annualReturnYearsTotal">0</div>
+            <div class="metric-hint">Financial years evaluated</div>
+          </div>
+          <div class="metric">
+            <div class="metric-top">
+              <span class="metric-label">Filed Returns</span>
+              <span class="metric-icon">✅</span>
+            </div>
+            <div class="metric-value" id="annualReturnFiledTotal" style="color:var(--green, #16a34a);">0</div>
+            <div class="metric-hint">Completed filings</div>
+          </div>
+          <div class="metric">
+            <div class="metric-top">
+              <span class="metric-label">Pending / Due</span>
+              <span class="metric-icon">⏳</span>
+            </div>
+            <div class="metric-value" id="annualReturnPendingTotal" style="color:var(--amber, #d97706);">0</div>
+            <div class="metric-hint">Pending statutory filing</div>
+          </div>
+          <div class="metric">
+            <div class="metric-top">
+              <span class="metric-label">Archived PDFs</span>
+              <span class="metric-icon">📄</span>
+            </div>
+            <div class="metric-value" id="annualReturnPdfTotal">0</div>
+            <div class="metric-hint">GSTR-9 PDF files</div>
+          </div>
+        </section>
+
+        <div class="filters" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:16px;">
+          <select id="annualReturnAccountFilter" style="min-width:180px;">
+            <option value="">All accounts</option>
+          </select>
+          <select id="annualReturnStatusFilter" style="min-width:150px;">
+            <option value="">All Statuses</option>
+            <option value="Filed">Filed Only</option>
+            <option value="Not Filed">Pending / Not Filed</option>
+          </select>
+          <input id="annualReturnSearchInput" type="search" placeholder="Search Financial Year (e.g. 2024-25), Status..." style="flex:1; min-width:200px;">
+          <button class="secondary" id="refreshAnnualReturnBtn" type="button" style="min-height:36px; display:inline-flex; align-items:center; gap:6px;">
+            <span>🔄</span> Refresh
+          </button>
+        </div>
+
+        <div class="table-wrap">
+          <table id="annualReturnTable" aria-label="Annual Return GSTR-9 Register">
+            <thead>
+              <tr>
+                <th style="width:130px;">Financial Year</th>
+                <th>Taxpayer Account</th>
+                <th style="width:140px;">Return Form</th>
+                <th style="width:140px;">Filing Status</th>
+                <th>Statutory Due Date / Remarks</th>
+                <th style="width:160px; text-align:right;">Document (PDF)</th>
+              </tr>
+            </thead>
+            <tbody id="annualReturnTableBody">
+              <tr>
+                <td colspan="6" class="archive-empty">
+                  No Annual Return records found yet. Run portal check or sync to load GSTR-9 filings.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section class="app-view" id="caseIdView" data-view hidden>
@@ -3060,6 +3149,12 @@
         journeyAccountFilter.innerHTML = '<option value="">All accounts</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)}</option>`).join('');
         journeyAccountFilter.value = state.accounts.some(account => account.account_id === curJourneyAcc) ? curJourneyAcc : '';
       }
+      const annualReturnAccountFilter = document.getElementById('annualReturnAccountFilter');
+      if (annualReturnAccountFilter) {
+        const curAnnAcc = annualReturnAccountFilter.value;
+        annualReturnAccountFilter.innerHTML = '<option value="">All accounts</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)}</option>`).join('');
+        annualReturnAccountFilter.value = state.accounts.some(account => account.account_id === curAnnAcc) ? curAnnAcc : '';
+      }
       const selectedPortalAccount = portalAccount.value;
       portalAccount.innerHTML = '<option value="">Choose account</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)}</option>`).join('');
       portalAccount.value = state.accounts.some(account => account.account_id === selectedPortalAccount)
@@ -3144,6 +3239,8 @@
           loadArchive().catch(error => showToast(error.message));
         } else if (navButton.dataset.viewTarget === 'caseIdView') {
           renderCaseIdView();
+        } else if (navButton.dataset.viewTarget === 'annualReturnView') {
+          loadAnnualReturns().catch(error => showToast(error.message));
         } else if (navButton.dataset.viewTarget === 'journeyView') {
           loadJourneyData().catch(error => showToast(error.message));
         }
@@ -3156,6 +3253,8 @@
           loadArchive().catch(error => showToast(error.message));
         } else if (openViewButton.dataset.openView === 'caseIdView') {
           renderCaseIdView();
+        } else if (openViewButton.dataset.openView === 'annualReturnView') {
+          loadAnnualReturns().catch(error => showToast(error.message));
         } else if (openViewButton.dataset.openView === 'journeyView') {
           loadJourneyData().catch(error => showToast(error.message));
         }
@@ -3381,6 +3480,7 @@
         showView(viewId, false);
         if (viewId === 'archiveView') loadArchive().catch(error => showToast(error.message));
         else if (viewId === 'caseIdView') renderCaseIdView();
+        else if (viewId === 'annualReturnView') loadAnnualReturns().catch(error => showToast(error.message));
         else if (viewId === 'journeyView') loadJourneyData().catch(error => showToast(error.message));
       }
     });
@@ -4605,10 +4705,138 @@
       refreshJourneyBtn.addEventListener('click', () => loadJourneyData().catch(error => showToast(error.message)));
     }
 
+    // -------------------------------------------------------------
+    // Annual Returns (Form GSTR-9) Logic
+    // -------------------------------------------------------------
+    let rawAnnualReturnsData = [];
+    let annualReturnSearchTimer = null;
+
+    async function loadAnnualReturns() {
+      const accountFilter = document.getElementById('annualReturnAccountFilter');
+      const account = accountFilter ? accountFilter.value : '';
+      const tbody = document.getElementById('annualReturnTableBody');
+
+      try {
+        const params = new URLSearchParams();
+        if (account) params.set('account', account);
+        const response = await fetch(`/api/annual-returns?${params}`, { cache: 'no-store' });
+        if (response.ok) {
+          const data = await response.json();
+          rawAnnualReturnsData = Array.isArray(data) ? data : (data.annual_returns || []);
+        } else {
+          rawAnnualReturnsData = [];
+        }
+      } catch (err) {
+        rawAnnualReturnsData = [];
+      }
+      renderAnnualReturns();
+    }
+
+    function renderAnnualReturns() {
+      const accountFilter = document.getElementById('annualReturnAccountFilter');
+      const statusFilter = document.getElementById('annualReturnStatusFilter');
+      const searchInput = document.getElementById('annualReturnSearchInput');
+      const tbody = document.getElementById('annualReturnTableBody');
+
+      const selectedAccount = accountFilter ? accountFilter.value.trim().toLowerCase() : '';
+      const selectedStatus = statusFilter ? statusFilter.value.trim().toLowerCase() : '';
+      const searchQuery = searchInput ? searchInput.value.trim().toLowerCase() : '';
+
+      const filtered = rawAnnualReturnsData.filter(item => {
+        if (selectedAccount && (item.account_id || '').toLowerCase() !== selectedAccount) return false;
+        if (selectedStatus && (item.status || '').toLowerCase() !== selectedStatus) return false;
+        if (searchQuery) {
+          const text = `${item.financial_year || ''} ${item.account_id || ''} ${item.return_type || ''} ${item.status || ''} ${item.due_date || ''}`.toLowerCase();
+          if (!text.includes(searchQuery)) return false;
+        }
+        return true;
+      });
+
+      // Update metrics
+      const accountLabel = selectedAccount ? selectedAccount : (state.accounts?.length ? `${state.accounts.length} Accounts` : 'All');
+      const accountTotalEl = document.getElementById('annualReturnAccountTotal');
+      if (accountTotalEl) accountTotalEl.textContent = accountLabel;
+
+      const yearsSet = new Set(filtered.map(r => r.financial_year).filter(Boolean));
+      const filedCount = filtered.filter(r => (r.status || '').toLowerCase() === 'filed').length;
+      const pendingCount = filtered.filter(r => (r.status || '').toLowerCase() !== 'filed').length;
+      const pdfCount = filtered.filter(r => Boolean(r.pdf_path)).length;
+
+      const yearsTotalEl = document.getElementById('annualReturnYearsTotal');
+      if (yearsTotalEl) yearsTotalEl.textContent = yearsSet.size || filtered.length;
+      const filedTotalEl = document.getElementById('annualReturnFiledTotal');
+      if (filedTotalEl) filedTotalEl.textContent = filedCount;
+      const pendingTotalEl = document.getElementById('annualReturnPendingTotal');
+      if (pendingTotalEl) pendingTotalEl.textContent = pendingCount;
+      const pdfTotalEl = document.getElementById('annualReturnPdfTotal');
+      if (pdfTotalEl) pdfTotalEl.textContent = pdfCount;
+
+      if (!tbody) return;
+      if (!filtered.length) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="6" class="archive-empty">
+              No Annual Return (GSTR-9) records found. Run portal check or sync to load GSTR-9 filings.
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(row => {
+        const isFiled = (row.status || '').toLowerCase() === 'filed';
+        const statusBadge = isFiled
+          ? '<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:4px;font-size:12px;font-weight:700;background:#dcfce7;color:#15803d;border:1px solid #bbf7d0;">● Filed</span>'
+          : '<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:4px;font-size:12px;font-weight:700;background:#fef3c7;color:#92400e;border:1px solid #fde68a;">● Pending</span>';
+
+        const dueOrRemarks = row.due_date 
+          ? `<span style="font-weight:600;color:${isFiled ? 'var(--text-muted)' : 'var(--amber, #d97706)'};">Due Date: ${escapeHtml(row.due_date)}</span>`
+          : (isFiled ? '<span style="color:var(--green, #15803d);font-weight:500;">Filed on Portal</span>' : '—');
+
+        const downloadAction = (isFiled && row.pdf_path)
+          ? `<a class="download-button" href="/api/annual-return-pdf?account=${encodeURIComponent(row.account_id)}&fy=${encodeURIComponent(row.financial_year)}" target="_blank" download style="display:inline-flex;align-items:center;gap:6px;font-weight:600;">⬇ GSTR-9 PDF</a>`
+          : (isFiled
+              ? '<span class="download-button disabled" title="PDF recorded on portal">PDF on portal</span>'
+              : '<span style="color:var(--text-subtle);font-size:12px;">Not available</span>');
+
+        return `
+          <tr>
+            <td><strong style="font-family:ui-monospace, monospace;font-size:13.5px;color:var(--accent);">${escapeHtml(row.financial_year || '—')}</strong></td>
+            <td><strong>${escapeHtml(row.account_id || '—')}</strong></td>
+            <td><span class="status-tag neutral" style="font-weight:700;">${escapeHtml(row.return_type || 'GSTR-9')}</span></td>
+            <td>${statusBadge}</td>
+            <td>${dueOrRemarks}</td>
+            <td style="text-align:right;">${downloadAction}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    const annRetAccFilter = document.getElementById('annualReturnAccountFilter');
+    if (annRetAccFilter) {
+      annRetAccFilter.addEventListener('change', () => loadAnnualReturns().catch(error => showToast(error.message)));
+    }
+    const annRetStatusFilter = document.getElementById('annualReturnStatusFilter');
+    if (annRetStatusFilter) {
+      annRetStatusFilter.addEventListener('change', renderAnnualReturns);
+    }
+    const annRetSearchInput = document.getElementById('annualReturnSearchInput');
+    if (annRetSearchInput) {
+      annRetSearchInput.addEventListener('input', () => {
+        clearTimeout(annualReturnSearchTimer);
+        annualReturnSearchTimer = setTimeout(renderAnnualReturns, 150);
+      });
+    }
+    const refAnnRetBtn = document.getElementById('refreshAnnualReturnBtn');
+    if (refAnnRetBtn) {
+      refAnnRetBtn.addEventListener('click', () => loadAnnualReturns().catch(error => showToast(error.message)));
+    }
+
     const initialView = location.hash.slice(1);
     if (document.getElementById(initialView)?.matches('[data-view]')) {
       showView(initialView, false);
       if (initialView === 'journeyView') loadJourneyData().catch(error => showToast(error.message));
+      else if (initialView === 'annualReturnView') loadAnnualReturns().catch(error => showToast(error.message));
     }
     loadState().catch(error => showToast(error.message));
   </script>
