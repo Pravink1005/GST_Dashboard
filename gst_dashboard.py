@@ -229,6 +229,14 @@ class ArchiveDeletePayload(BaseModel):
     notice_id: str | None = Field(default=None, max_length=180)
 
 
+class DeleteAccountDataPayload(BaseModel):
+    account_id: str = Field(min_length=1, max_length=120)
+    delete_files: bool = True
+    delete_db: bool = True
+    delete_credentials: bool = False
+    delete_browser_session: bool = False
+
+
 def list_submissions(
     account_id: str = "",
     database_path: Path | None = None,
@@ -578,6 +586,170 @@ def delete_archive_scope(
             if notice_id is not None
             else f"Deleted category {case_type or 'Uncategorized'}."
         ),
+    }
+
+
+def delete_account_data(
+    account_id: str,
+    delete_files: bool = True,
+    delete_db: bool = True,
+    delete_credentials: bool = False,
+    delete_browser_session: bool = False,
+    *,
+    database_path: Path | None = None,
+    downloads_dir: Path | None = None,
+    base_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Delete files and/or database records for a single account or all accounts."""
+    import main as scraper
+
+    database_path = Path(database_path or DATABASE_PATH)
+    downloads_dir = Path(downloads_dir or DOWNLOADS_DIR).resolve()
+    base_dir = Path(base_dir or BASE_DIR).resolve()
+    account_id = account_id.strip()
+    initialize_database(database_path)
+
+    with connect_database(database_path) as connection:
+        active_job = connection.execute(
+            """SELECT 1 FROM portal_jobs WHERE status IN (
+                   'queued', 'waiting_login', 'navigating', 'scanning',
+                   'processing', 'comparing'
+               ) LIMIT 1"""
+        ).fetchone()
+        if active_job:
+            raise HTTPException(
+                status_code=409,
+                detail="Deletion is unavailable while a portal check is running.",
+            )
+
+    deleted_paths: list[str] = []
+    removed_records = 0
+
+    if account_id == "__ALL__":
+        if delete_db:
+            with connect_database(database_path) as connection:
+                for table in (
+                    "documents", "notices", "submissions", "accounts", "runs", "portal_jobs"
+                ):
+                    res = connection.execute(f"DELETE FROM {table}")
+                    removed_records += res.rowcount
+                connection.execute(
+                    "DELETE FROM sqlite_sequence WHERE name IN ('documents', 'runs', 'submissions')"
+                )
+                connection.commit()
+
+        if delete_files:
+            target_paths = [
+                APP_DATA_DIR / "archives",
+                downloads_dir,
+                base_dir / "needs_manual_review.txt",
+            ]
+            for pattern in ("gst_notices_orders*.csv", "gst_notices_orders_dates*.csv"):
+                for path in base_dir.glob(pattern):
+                    if path.is_file():
+                        target_paths.append(path)
+            for target in target_paths:
+                if target is not None and target.exists():
+                    _safe_remove_target(target)
+                    deleted_paths.append(
+                        str(target.relative_to(base_dir)) if target.is_relative_to(base_dir) else str(target)
+                    )
+            downloads_dir.mkdir(parents=True, exist_ok=True)
+
+        if delete_credentials:
+            config_path = ACCOUNT_CONFIG_PATH
+            if config_path.exists():
+                try:
+                    config = json.loads(config_path.read_text(encoding="utf-8"))
+                    config["accounts"] = []
+                    _save_account_config(config_path, config)
+                except Exception:
+                    pass
+
+        if delete_browser_session:
+            for p in base_dir.glob(".chrome_profile*"):
+                if p.exists():
+                    _safe_remove_target(p)
+                    deleted_paths.append(str(p.relative_to(base_dir)))
+
+        initialize_database(database_path)
+        return {
+            "status": "deleted",
+            "account_id": "__ALL__",
+            "message": "All accounts and local data reset successfully.",
+            "deleted_paths": deleted_paths,
+            "removed_records": removed_records,
+        }
+
+    # Scope: Single Account
+    with connect_database(database_path) as connection:
+        account_row = connection.execute(
+            "SELECT root_path FROM accounts WHERE account_id = ?",
+            (account_id,),
+        ).fetchone()
+
+        if delete_db:
+            for table in ("documents", "submissions", "notices", "accounts", "portal_jobs"):
+                res = connection.execute(f"DELETE FROM {table} WHERE account_id = ?", (account_id,))
+                removed_records += res.rowcount
+            connection.commit()
+
+    if delete_files:
+        account_root = (downloads_dir / account_id).resolve()
+        if account_row and account_row["root_path"]:
+            possible_root = (base_dir / account_row["root_path"]).resolve()
+            if possible_root.is_relative_to(downloads_dir):
+                account_root = possible_root
+
+        if account_root.exists() and account_root.is_relative_to(downloads_dir):
+            _safe_remove_target(account_root)
+            deleted_paths.append(
+                str(account_root.relative_to(base_dir)) if account_root.is_relative_to(base_dir) else str(account_root)
+            )
+
+        export_name = scraper.sanitize_account_name(account_id)
+        for f in (
+            downloads_dir / f"gst_notices_orders_{export_name}.csv",
+            downloads_dir / f"gst_notices_orders_dates_{export_name}.csv",
+            base_dir / f"gst_notices_orders_{export_name}.csv",
+            base_dir / f"gst_notices_orders_dates_{export_name}.csv",
+        ):
+            if f.is_file():
+                _safe_remove_target(f)
+                deleted_paths.append(str(f.relative_to(base_dir)))
+
+    if delete_credentials:
+        config_path = ACCOUNT_CONFIG_PATH
+        if config_path.exists():
+            try:
+                config = json.loads(config_path.read_text(encoding="utf-8"))
+                accounts = config.get("accounts", [])
+                filtered = []
+                for configured in accounts:
+                    if isinstance(configured, dict):
+                        configured_username = str(configured.get("username") or "").strip()
+                        configured_id = re.sub(r"[^A-Za-z0-9_.-]", "_", configured_username).strip("._")
+                        if configured_id == account_id:
+                            continue
+                    filtered.append(configured)
+                config["accounts"] = filtered
+                _save_account_config(config_path, config)
+            except Exception:
+                pass
+
+    if delete_browser_session:
+        for profile_name in (f".chrome_profile_{account_id}", f".chrome_profile_{account_id.lower()}"):
+            p = base_dir / profile_name
+            if p.exists():
+                _safe_remove_target(p)
+                deleted_paths.append(str(p.relative_to(base_dir)))
+
+    return {
+        "status": "deleted",
+        "account_id": account_id,
+        "message": f"Data for account '{account_id}' deleted successfully.",
+        "deleted_paths": deleted_paths,
+        "removed_records": removed_records,
     }
 
 
@@ -1436,6 +1608,17 @@ def api_delete_archive_case(payload: ArchiveDeletePayload) -> dict[str, Any]:
         payload.account_id,
         payload.case_type,
         payload.notice_id,
+    )
+
+
+@app.post("/api/archive/delete-account-data")
+def api_delete_account_data(payload: DeleteAccountDataPayload) -> dict[str, Any]:
+    return delete_account_data(
+        account_id=payload.account_id,
+        delete_files=payload.delete_files,
+        delete_db=payload.delete_db,
+        delete_credentials=payload.delete_credentials,
+        delete_browser_session=payload.delete_browser_session,
     )
 
 

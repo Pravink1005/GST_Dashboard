@@ -1300,6 +1300,89 @@ def test_api_portal_check_accepts_mode(monkeypatch):
     assert called_args[-1] == ("SRS_Imp17", "deep_sync")
 
 
+def test_html_contains_delete_data_modal():
+    html = gst_dashboard.DASHBOARD_PATH.read_text(encoding="utf-8")
+    assert 'id="deleteDataModalBackdrop"' in html
+    assert 'id="deleteScopeSingle"' in html
+    assert 'id="deleteScopeAll"' in html
+    assert 'id="deleteAccountSelect"' in html
+    assert 'id="deleteChkFiles"' in html
+    assert 'id="deleteChkDb"' in html
+    assert 'id="confirmDeleteModalBtn"' in html
+
+
+def test_delete_account_data_single_account_preserves_other_accounts(tmp_path):
+    db_path = tmp_path / "test_dash.sqlite3"
+    downloads = tmp_path / "downloads"
+    downloads.mkdir()
+
+    acc_a_dir = downloads / "Account_A"
+    acc_a_dir.mkdir()
+    (acc_a_dir / "notice1.pdf").write_bytes(b"%PDF-1.4 A")
+
+    acc_b_dir = downloads / "Account_B"
+    acc_b_dir.mkdir()
+    (acc_b_dir / "notice2.pdf").write_bytes(b"%PDF-1.4 B")
+
+    gst_dashboard.initialize_database(db_path)
+    with gst_dashboard.connect_database(db_path) as conn:
+        conn.execute("INSERT INTO accounts (account_id, display_name, root_path, created_at) VALUES ('Account_A', 'A', 'downloads/Account_A', '2026-01-01')")
+        conn.execute("INSERT INTO accounts (account_id, display_name, root_path, created_at) VALUES ('Account_B', 'B', 'downloads/Account_B', '2026-01-01')")
+        conn.execute("INSERT INTO notices (notice_id, account_id, case_type, first_seen_at, last_seen_at) VALUES ('N1', 'Account_A', 'Audit', '2026-01-01', '2026-01-01')")
+        conn.execute("INSERT INTO notices (notice_id, account_id, case_type, first_seen_at, last_seen_at) VALUES ('N2', 'Account_B', 'Audit', '2026-01-01', '2026-01-01')")
+        conn.execute("INSERT INTO documents (account_id, notice_id, file_path, filename, indexed_at) VALUES ('Account_A', 'N1', 'downloads/Account_A/notice1.pdf', 'notice1.pdf', '2026-01-01')")
+        conn.execute("INSERT INTO documents (account_id, notice_id, file_path, filename, indexed_at) VALUES ('Account_B', 'N2', 'downloads/Account_B/notice2.pdf', 'notice2.pdf', '2026-01-01')")
+        conn.commit()
+
+    # Delete only Account_A
+    res = gst_dashboard.delete_account_data(
+        "Account_A",
+        delete_files=True,
+        delete_db=True,
+        database_path=db_path,
+        downloads_dir=downloads,
+        base_dir=tmp_path,
+    )
+    assert res["status"] == "deleted"
+    assert res["account_id"] == "Account_A"
+
+    # Verify Account_A is gone
+    assert not acc_a_dir.exists()
+    with gst_dashboard.connect_database(db_path) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM accounts WHERE account_id = 'Account_A'").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM notices WHERE account_id = 'Account_A'").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM documents WHERE account_id = 'Account_A'").fetchone()[0] == 0
+
+        # Verify Account_B is 100% INTACT
+        assert conn.execute("SELECT COUNT(*) FROM accounts WHERE account_id = 'Account_B'").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM notices WHERE account_id = 'Account_B'").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM documents WHERE account_id = 'Account_B'").fetchone()[0] == 1
+    assert acc_b_dir.exists()
+    assert (acc_b_dir / "notice2.pdf").exists()
+
+
+def test_api_delete_account_data_endpoint(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    called = []
+    def fake_delete(account_id, delete_files=True, delete_db=True, delete_credentials=False, delete_browser_session=False):
+        called.append((account_id, delete_files, delete_db, delete_credentials, delete_browser_session))
+        return {"status": "deleted", "account_id": account_id, "message": "Success"}
+
+    monkeypatch.setattr(gst_dashboard, "delete_account_data", fake_delete)
+    client = TestClient(gst_dashboard.app)
+
+    res = client.post("/api/archive/delete-account-data", json={
+        "account_id": "Test_User",
+        "delete_files": True,
+        "delete_db": True,
+        "delete_credentials": False,
+        "delete_browser_session": False,
+    })
+    assert res.status_code == 200
+    assert called[0] == ("Test_User", True, True, False, False)
+
+
 
 
 

@@ -1119,6 +1119,150 @@
       color: var(--text);
       border-color: var(--text-muted);
     }
+
+    :root {
+      --bg: #f1f4f7;
+      --surface: #ffffff;
+      --surface-subtle: #f4f7fa;
+      --text: #1b2936;
+      --text-muted: #607181;
+      --text-subtle: #8998a6;
+      --line: #dae2e9;
+      --line-strong: #b7c5d1;
+      --primary: #193d5b;
+      --primary-hover: #122f47;
+      --accent: #0e7c88;
+      --accent-hover: #08636d;
+      --accent-soft: #e7f3f5;
+      --accent-border: #b8dbe0;
+      --green: #2d7655;
+      --green-soft: #eaf4ed;
+      --green-border: #bfdbc7;
+      --red: #a7473f;
+      --red-soft: #fbefec;
+      --red-border: #e8c5bd;
+      --amber: #a76c18;
+      --amber-soft: #fbf3e5;
+      --shadow-xs: 0 1px 2px rgba(26, 55, 78, .04);
+      --shadow-card: 0 2px 8px rgba(26, 55, 78, .045);
+      --shadow-md: 0 8px 20px rgba(26, 55, 78, .08);
+      --shadow-lg: 0 18px 38px rgba(26, 55, 78, .13);
+      --radius-sm: 5px;
+      --radius-md: 7px;
+      --radius-lg: 9px;
+      font-family: "Aptos", "Segoe UI", sans-serif;
+    }
+    body { background: var(--bg); color: var(--text); }
+    .topline { height: 4px; background: var(--primary); }
+    .shell { max-width: 1480px; padding: 0 36px 56px; }
+    header {
+      min-height: 72px; height: auto; margin: 0 -1px; padding: 10px 22px;
+      background: #fff; border-color: var(--line); border-radius: 0 0 7px 7px;
+      box-shadow: 0 3px 14px rgba(26, 55, 78, .035);
+    }
+    header > div { gap: 22px !important; }
+    .brand { gap: 10px; }
+    .brand-mark {
+      width: 38px; height: 38px; border-radius: 6px; background: var(--primary);
+      box-shadow: none; font-family: "Bahnschrift", "Segoe UI", sans-serif; font-size: 17px;
+    }
+    .brand-word { font-size: 16px; letter-spacing: 0; }
+    .brand-sub { color: var(--accent); font-size: 9px; letter-spacing: .12em; }
+    .top-nav { gap: 3px; }
+    .nav-tab { padding: 8px 12px; border-radius: 5px; font-size: 12.5px; }
+    .nav-tab:hover { background: var(--surface-subtle); }
+    .nav-tab.active { background: var(--primary); box-shadow: none; }
+    .intro { padding: 30px 0 22px; margin-bottom: 20px; gap: 32px; }
+    .eyebrow { color: var(--accent); font-size: 10px; letter-spacing: .11em; }
+    h1, h2, .modal-title { font-family: "Bahnschrift", "Aptos Display", "Segoe UI", sans-serif; letter-spacing: 0; }
+    h1 { font-size: 30px; font-weight: 700; }
+    h2 { font-size: 19px; font-weight: 700; }
+    .intro p { max-width: 560px; }
+    .intro-status-bar { border-radius: 5px; background: var(--surface); }
+    .control-deck-card, .single-case-form, .filters, .table-wrap,
+    .submission-form, .archive-account, .category-card, .notice-card,
+    .case-card, .journey-table-card, .journey-category-card {
+      border-radius: 7px; box-shadow: var(--shadow-card);
+    }
+    .control-deck-card { padding: 13px 15px; gap: 10px; }
+    .control-deck-label, .single-case-label { color: var(--text-muted); letter-spacing: .09em; }
+    .primary {
+      background: var(--accent); border-radius: 5px; box-shadow: none;
+      font-weight: 650; transition: background .15s ease, transform .15s ease;
+    }
+    .primary:hover { background: var(--accent-hover); box-shadow: none; }
+    .secondary, .action-btn-main, .table-action, .download-button {
+      border-radius: 5px; color: var(--primary); border-color: var(--line-strong);
+    }
+    .secondary:hover, .action-btn-main:hover, .table-action:hover, .download-button:hover:not(.disabled) {
+      background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent);
+      box-shadow: none;
+    }
+    input, select, textarea { border-radius: 5px; }
+    input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 3px rgba(23, 107, 90, .13); }
+    .metrics { gap: 12px; margin-bottom: 26px; }
+    .metric {
+      min-height: 112px; padding: 16px 17px; border-radius: 7px;
+      box-shadow: var(--shadow-card); transition: border-color .15s ease, box-shadow .15s ease;
+    }
+    .metric::before { height: 3px; }
+    .metric:nth-child(4)::before { background: #3c9298; }
+    .metric:nth-child(5)::before { background: #b87924; }
+    .metric:hover { transform: none; border-color: var(--accent-border); box-shadow: var(--shadow-md); }
+    .metric-label { letter-spacing: .08em; }
+    .metric-value { font-family: "Bahnschrift", "Aptos Display", "Segoe UI", sans-serif; font-size: 29px; letter-spacing: 0; }
+    .section-head { margin-bottom: 14px; }
+    .filters { padding: 12px 14px; border-radius: 7px 7px 0 0; box-shadow: none; }
+    th { background: #f2f5f1; color: #52635b; letter-spacing: .08em; }
+    td { color: #34443c; }
+    tbody tr.notice-row-main:hover { background: #f5f8f4; }
+    tbody tr.expanded { background: #edf5f0; }
+    .status-pill, .status-tag, .status-badge, .tag { border-radius: 4px; }
+    .status-pill.warning, .status-tag.submitted, .status-badge.warning { color: #875817; }
+    .action-btn-timeline, .table-action[data-view-journey] {
+      background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border);
+    }
+    .action-btn-timeline:hover, .table-action[data-view-journey]:hover { background: #d8edf0; }
+    .table-legend-bar { background: #f4f7fa; }
+    .notice-detail-row { background: #f4f7fa; }
+    .detail-card { border-radius: 5px; }
+    .view-intro { padding-top: 28px; }
+    .archive-account, .category-card, .notice-card { padding: 17px; }
+    .archive-account:hover, .category-card:hover, .notice-card:hover,
+    .case-card:hover { box-shadow: var(--shadow-md); border-color: var(--line-strong); }
+    .account-name, .category-name { font-weight: 750; }
+    .case-card-header, .journey-table-header, .journey-card-header { background: #f1f5f8; }
+    .case-id-badge { color: var(--accent); letter-spacing: 0; }
+    .journey-category-card { border-width: 1px; }
+    .journey-category-card.active { border-color: var(--accent); background: #f0f7f8; box-shadow: none; }
+    .journey-category-card:hover { transform: none; box-shadow: var(--shadow-md); }
+    .journey-stage-badge.stage0 { background: #e7f3f5; color: #0e7c88; border-color: #b8dbe0; }
+    .journey-stage-badge.stage1 { background: #eaf1f8; color: #315f83; border-color: #c7d8e7; }
+    .journey-stage-badge.stage2 { background: var(--amber-soft); color: #875817; border-color: #ead8b6; }
+    .toast { background: var(--primary); border-radius: 6px; }
+    .modal-backdrop { background: rgba(18, 42, 62, .62) !important; }
+    .modal-box { border-radius: 8px; }
+    .modal-header { background: #f4f7fa; }
+    .modal-account-row { border-radius: 5px; }
+    @media (max-width: 900px) {
+      .shell { padding-right: 22px; padding-left: 22px; }
+      header > div { flex-wrap: wrap; gap: 10px !important; }
+      .top-nav { order: 3; width: 100%; margin: 0; flex-wrap: wrap; }
+      header #manageAccountsNavBtn { margin-left: auto !important; }
+    }
+    @media (max-width: 768px) {
+      .shell { padding: 0 14px 32px; }
+      header { padding: 10px 12px; }
+      .top-nav { gap: 2px; }
+      .nav-tab { padding: 7px 9px; font-size: 12px; }
+      .intro { padding-top: 22px; }
+      .metrics { gap: 9px; }
+      .metric { min-height: 100px; padding: 13px; }
+      .metric-value { font-size: 26px; }
+      .filters { align-items: stretch; }
+      .journey-cards-grid { grid-template-columns: minmax(0, 1fr); }
+      .modal-form-grid { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
@@ -1171,7 +1315,7 @@
               <div class="control-deck-row utility-actions">
                 <button class="secondary" id="manageAccountsQuickBtn" type="button">⚙️ Accounts</button>
                 <button class="secondary" id="syncButton" type="button">📂 Sync local</button>
-                <button class="secondary danger" id="resetButton" type="button">🗑 Delete all data</button>
+                <button class="secondary danger" id="resetButton" type="button" title="Delete account data or reset archive">🗑 Delete data...</button>
               </div>
             </div>
           </div>
@@ -1719,6 +1863,81 @@
             </div>
           </form>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- DELETE / RESET DATA MODAL -->
+  <div class="modal-backdrop" id="deleteDataModalBackdrop" hidden>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle" style="max-width:540px;">
+      <div class="modal-header">
+        <div class="modal-title-stack">
+          <h3 class="modal-title" id="deleteModalTitle" style="color:var(--danger, #ef4444);">🗑️ Delete / Reset Data</h3>
+          <p class="modal-subtitle">Delete data for a single account or perform a full system reset.</p>
+        </div>
+        <button class="modal-close" id="closeDeleteModalBtn" type="button" aria-label="Close modal">×</button>
+      </div>
+      <div class="modal-body" style="gap:18px;">
+        
+        <!-- Step 1: Scope Selection -->
+        <div class="modal-section">
+          <div class="modal-section-title">
+            <span>1. Select Account Scope</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;background:var(--surface-subtle);padding:14px;border-radius:var(--radius-md, 8px);border:1px solid var(--line);">
+            <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
+              <input type="radio" name="deleteScope" id="deleteScopeSingle" value="single" checked style="width:16px;height:16px;accent-color:var(--accent);">
+              <span><strong>Only One Account</strong> <span style="color:var(--text-muted);font-size:12px;">(keeps other accounts safe)</span></span>
+            </label>
+            <div id="deleteAccountSelectWrap" style="margin-left:26px;margin-top:2px;">
+              <select id="deleteAccountSelect" style="width:100%;padding:8px 12px;border-radius:6px;border:1px solid var(--line);background:var(--surface);color:var(--text);font-size:13px;box-sizing:border-box;">
+                <option value="">Loading accounts...</option>
+              </select>
+            </div>
+            <label style="display:flex;align-items:center;gap:10px;cursor:pointer;margin-top:6px;">
+              <input type="radio" name="deleteScope" id="deleteScopeAll" value="all" style="width:16px;height:16px;accent-color:var(--danger, #ef4444);">
+              <span style="color:var(--danger, #ef4444);"><strong>All Accounts</strong> <span style="color:var(--text-muted);font-size:12px;">(Full system wipe)</span></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Step 2: Items to delete -->
+        <div class="modal-section">
+          <div class="modal-section-title">
+            <span>2. Select What to Delete</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;background:var(--surface-subtle);padding:14px;border-radius:var(--radius-md, 8px);border:1px solid var(--line);">
+            <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
+              <input type="checkbox" id="deleteChkFiles" checked style="width:16px;height:16px;accent-color:var(--danger, #ef4444);">
+              <span><strong>Downloaded Files & PDFs</strong> <span style="color:var(--text-muted);font-size:11.5px;">(downloads folder, notices, replies, reports)</span></span>
+            </label>
+            <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
+              <input type="checkbox" id="deleteChkDb" checked style="width:16px;height:16px;accent-color:var(--danger, #ef4444);">
+              <span><strong>Database Records</strong> <span style="color:var(--text-muted);font-size:11.5px;">(notices & documents in dashboard.sqlite3)</span></span>
+            </label>
+            <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
+              <input type="checkbox" id="deleteChkCredentials" style="width:16px;height:16px;accent-color:var(--danger, #ef4444);">
+              <span><strong>Account Credentials</strong> <span style="color:var(--text-muted);font-size:11.5px;">(remove login from accounts.json)</span></span>
+            </label>
+            <label style="display:flex;align-items:center;gap:10px;cursor:pointer;">
+              <input type="checkbox" id="deleteChkBrowserSession" style="width:16px;height:16px;accent-color:var(--danger, #ef4444);">
+              <span><strong>Chrome Browser Session</strong> <span style="color:var(--text-muted);font-size:11.5px;">(clear cookies & session profile)</span></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Safety Confirmation for All Accounts -->
+        <div id="deleteAllConfirmBox" style="display:none;background:rgba(239, 68, 68, 0.08);border:1px solid rgba(239, 68, 68, 0.3);border-radius:var(--radius-md, 8px);padding:12px;font-size:12.5px;">
+          <div style="font-weight:700;color:var(--danger, #ef4444);margin-bottom:6px;">⚠️ Warning: You are about to wipe ALL accounts!</div>
+          <div style="color:var(--text-muted);margin-bottom:8px;">Type <strong>DELETE ALL</strong> below to confirm:</div>
+          <input type="text" id="deleteAllConfirmInput" placeholder="Type DELETE ALL to confirm" style="width:100%;padding:7px 10px;border-radius:6px;border:1px solid var(--line);background:var(--surface);color:var(--text);font-size:12.5px;box-sizing:border-box;">
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:6px;">
+          <button class="secondary" id="cancelDeleteModalBtn" type="button" style="min-height:36px;padding:6px 18px;font-size:13px;">Cancel</button>
+          <button class="secondary danger" id="confirmDeleteModalBtn" type="button" style="min-height:36px;padding:6px 20px;font-size:13px;font-weight:700;">🗑️ Delete Account Data</button>
+        </div>
+
       </div>
     </div>
   </div>
@@ -3640,22 +3859,164 @@
       }
     });
 
-    resetButton.addEventListener('click', async () => {
-      const confirmed = window.confirm('Delete all local database data and generated folders? This cannot be undone.');
-      if (!confirmed) return;
-      resetButton.disabled = true;
-      resetButton.textContent = 'Deleting...';
+    // -------------------------------------------------------------
+    // Delete / Reset Data Modal Logic
+    // -------------------------------------------------------------
+    const deleteDataModalBackdrop = document.getElementById('deleteDataModalBackdrop');
+    const closeDeleteModalBtn = document.getElementById('closeDeleteModalBtn');
+    const cancelDeleteModalBtn = document.getElementById('cancelDeleteModalBtn');
+    const confirmDeleteModalBtn = document.getElementById('confirmDeleteModalBtn');
+    const deleteScopeSingle = document.getElementById('deleteScopeSingle');
+    const deleteScopeAll = document.getElementById('deleteScopeAll');
+    const deleteAccountSelectWrap = document.getElementById('deleteAccountSelectWrap');
+    const deleteAccountSelect = document.getElementById('deleteAccountSelect');
+    const deleteAllConfirmBox = document.getElementById('deleteAllConfirmBox');
+    const deleteAllConfirmInput = document.getElementById('deleteAllConfirmInput');
+
+    async function populateDeleteAccountOptions() {
+      deleteAccountSelect.innerHTML = '<option value="">Loading accounts...</option>';
+      const accountMap = new Map();
+
+      // Collect from current state
+      if (currentState && Array.isArray(currentState.accounts)) {
+        currentState.accounts.forEach(acc => {
+          if (acc.account_id) {
+            accountMap.set(acc.account_id, acc.display_name || acc.account_id);
+          }
+        });
+      }
+
+      // Also collect from /api/accounts/config in case account is only in config
       try {
-        const response = await fetch('/api/reset-all', {method: 'POST'});
+        const resp = await fetch('/api/accounts/config');
+        if (resp.ok) {
+          const cfg = await resp.json();
+          if (Array.isArray(cfg.accounts)) {
+            cfg.accounts.forEach(acc => {
+              const u = String(acc.username || '').trim();
+              const id = u.replace(/[^A-Za-z0-9_.-]/g, '_').replace(/^[._]+|[._]+$/g, '');
+              if (id && !accountMap.has(id)) {
+                accountMap.set(id, acc.name || id);
+              }
+            });
+          }
+        }
+      } catch (e) {
+        // Fallback to state accounts
+      }
+
+      if (accountMap.size === 0) {
+        deleteAccountSelect.innerHTML = '<option value="">No accounts found</option>';
+        return;
+      }
+
+      const activeAccountId = accountFilter ? accountFilter.value : '';
+      deleteAccountSelect.innerHTML = Array.from(accountMap.entries()).map(([id, label]) => {
+        const isSelected = (id === activeAccountId) ? 'selected' : '';
+        return `<option value="${escapeHtml(id)}" ${isSelected}>${escapeHtml(label)} (${escapeHtml(id)})</option>`;
+      }).join('');
+    }
+
+    resetButton.addEventListener('click', async () => {
+      deleteDataModalBackdrop.hidden = false;
+      deleteScopeSingle.checked = true;
+      deleteAccountSelectWrap.style.opacity = '1';
+      deleteAccountSelect.disabled = false;
+      deleteAllConfirmBox.style.display = 'none';
+      deleteAllConfirmInput.value = '';
+      document.getElementById('deleteChkFiles').checked = true;
+      document.getElementById('deleteChkDb').checked = true;
+      document.getElementById('deleteChkCredentials').checked = false;
+      document.getElementById('deleteChkBrowserSession').checked = false;
+      confirmDeleteModalBtn.disabled = false;
+      confirmDeleteModalBtn.textContent = '🗑️ Delete Account Data';
+      await populateDeleteAccountOptions();
+    });
+
+    closeDeleteModalBtn.addEventListener('click', () => {
+      deleteDataModalBackdrop.hidden = true;
+    });
+
+    cancelDeleteModalBtn.addEventListener('click', () => {
+      deleteDataModalBackdrop.hidden = true;
+    });
+
+    deleteDataModalBackdrop.addEventListener('click', (e) => {
+      if (e.target === deleteDataModalBackdrop) {
+        deleteDataModalBackdrop.hidden = true;
+      }
+    });
+
+    deleteScopeSingle.addEventListener('change', () => {
+      deleteAccountSelectWrap.style.opacity = '1';
+      deleteAccountSelect.disabled = false;
+      deleteAllConfirmBox.style.display = 'none';
+      confirmDeleteModalBtn.textContent = '🗑️ Delete Account Data';
+    });
+
+    deleteScopeAll.addEventListener('change', () => {
+      deleteAccountSelectWrap.style.opacity = '0.5';
+      deleteAccountSelect.disabled = true;
+      deleteAllConfirmBox.style.display = 'block';
+      deleteAllConfirmInput.value = '';
+      confirmDeleteModalBtn.textContent = '🗑️ Reset ALL Data';
+    });
+
+    confirmDeleteModalBtn.addEventListener('click', async () => {
+      const isAll = deleteScopeAll.checked;
+      const selectedAccount = deleteAccountSelect.value;
+      const delFiles = document.getElementById('deleteChkFiles').checked;
+      const delDb = document.getElementById('deleteChkDb').checked;
+      const delCreds = document.getElementById('deleteChkCredentials').checked;
+      const delBrowser = document.getElementById('deleteChkBrowserSession').checked;
+
+      if (!delFiles && !delDb && !delCreds && !delBrowser) {
+        showToast('Please select at least one item to delete.');
+        return;
+      }
+
+      if (isAll) {
+        const confirmVal = (deleteAllConfirmInput.value || '').trim();
+        if (confirmVal !== 'DELETE ALL') {
+          showToast('Please type DELETE ALL into the confirmation box.');
+          deleteAllConfirmInput.focus();
+          return;
+        }
+      } else {
+        if (!selectedAccount) {
+          showToast('Please select an account to delete.');
+          return;
+        }
+        if (!window.confirm(`Are you sure you want to delete data for account '${selectedAccount}'? This cannot be undone.`)) {
+          return;
+        }
+      }
+
+      confirmDeleteModalBtn.disabled = true;
+      confirmDeleteModalBtn.textContent = 'Deleting...';
+
+      try {
+        const response = await fetch('/api/archive/delete-account-data', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            account_id: isAll ? '__ALL__' : selectedAccount,
+            delete_files: delFiles,
+            delete_db: delDb,
+            delete_credentials: delCreds,
+            delete_browser_session: delBrowser
+          })
+        });
         const result = await response.json();
-        if (!response.ok) throw new Error(result.detail || 'Reset failed.');
-        showToast(result.message || 'Local archive reset complete.');
+        if (!response.ok) throw new Error(result.detail || 'Delete failed.');
+        deleteDataModalBackdrop.hidden = true;
+        showToast(result.message || 'Account data deleted.');
         await loadState();
       } catch (error) {
-        showToast(error.message || 'Reset failed.');
+        showToast(error.message || 'Delete operation failed.');
       } finally {
-        resetButton.disabled = false;
-        resetButton.textContent = 'Delete all data';
+        confirmDeleteModalBtn.disabled = false;
+        confirmDeleteModalBtn.textContent = isAll ? '🗑️ Reset ALL Data' : '🗑️ Delete Account Data';
       }
     });
 
