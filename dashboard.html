@@ -1518,8 +1518,8 @@
       <section class="app-view" id="annualReturnView" data-view hidden>
         <section class="view-intro">
           <div class="eyebrow">Statutory Returns &amp; Filings</div>
-          <h1>Annual Returns (Form GSTR-9)</h1>
-          <p>Financial year filing status, statutory due dates, and offline GSTR-9 PDF archive.</p>
+          <h1>Annual Returns &amp; Reconciliation (GSTR-9 / GSTR-9C)</h1>
+          <p>Financial year filing status, statutory due dates, and offline GSTR-9 and GSTR-9C PDF archive.</p>
         </section>
 
         <section class="metrics" aria-label="Annual Return totals" style="margin-bottom:20px;">
@@ -1541,19 +1541,19 @@
           </div>
           <div class="metric">
             <div class="metric-top">
-              <span class="metric-label">Filed Returns</span>
+              <span class="metric-label">GSTR-9 Filed</span>
               <span class="metric-icon">✅</span>
             </div>
-            <div class="metric-value" id="annualReturnFiledTotal" style="color:var(--green, #16a34a);">0</div>
-            <div class="metric-hint">Completed filings</div>
+            <div class="metric-value" id="annualReturnGstr9FiledTotal" style="color:var(--green, #16a34a);">0</div>
+            <div class="metric-hint">Annual Returns filed</div>
           </div>
           <div class="metric">
             <div class="metric-top">
-              <span class="metric-label">Pending / Due</span>
-              <span class="metric-icon">⏳</span>
+              <span class="metric-label">GSTR-9C Filed</span>
+              <span class="metric-icon">📋</span>
             </div>
-            <div class="metric-value" id="annualReturnPendingTotal" style="color:var(--amber, #d97706);">0</div>
-            <div class="metric-hint">Pending statutory filing</div>
+            <div class="metric-value" id="annualReturnGstr9cFiledTotal" style="color:var(--accent, #2563eb);">0</div>
+            <div class="metric-hint">Reconciliations filed</div>
           </div>
           <div class="metric">
             <div class="metric-top">
@@ -1561,7 +1561,7 @@
               <span class="metric-icon">📄</span>
             </div>
             <div class="metric-value" id="annualReturnPdfTotal">0</div>
-            <div class="metric-hint">GSTR-9 PDF files</div>
+            <div class="metric-hint">Downloaded PDF files</div>
           </div>
         </section>
 
@@ -1574,28 +1574,27 @@
             <option value="Filed">Filed Only</option>
             <option value="Not Filed">Pending / Not Filed</option>
           </select>
-          <input id="annualReturnSearchInput" type="search" placeholder="Search Financial Year (e.g. 2024-25), Status..." style="flex:1; min-width:200px;">
+          <input id="annualReturnSearchInput" type="search" placeholder="Search Financial Year (e.g. 2024-25), Account, Status..." style="flex:1; min-width:200px;">
           <button class="secondary" id="refreshAnnualReturnBtn" type="button" style="min-height:36px; display:inline-flex; align-items:center; gap:6px;">
             <span>🔄</span> Refresh
           </button>
         </div>
 
         <div class="table-wrap">
-          <table id="annualReturnTable" aria-label="Annual Return GSTR-9 Register">
+          <table id="annualReturnTable" aria-label="Annual Return GSTR-9 and GSTR-9C Register">
             <thead>
               <tr>
-                <th style="width:130px;">Financial Year</th>
-                <th>Taxpayer Account</th>
-                <th style="width:140px;">Return Form</th>
-                <th style="width:140px;">Filing Status</th>
+                <th style="width:140px;">Financial Year</th>
+                <th style="width:160px;">Taxpayer Account</th>
+                <th style="min-width:220px;">Annual Return (GSTR-9)</th>
+                <th style="min-width:240px;">Reconciliation Statement (GSTR-9C)</th>
                 <th>Statutory Due Date / Remarks</th>
-                <th style="width:160px; text-align:right;">Document (PDF)</th>
               </tr>
             </thead>
             <tbody id="annualReturnTableBody">
               <tr>
-                <td colspan="6" class="archive-empty">
-                  No Annual Return records found yet. Run portal check or sync to load GSTR-9 filings.
+                <td colspan="5" class="archive-empty">
+                  No Annual Return (GSTR-9) or Reconciliation Statement (GSTR-9C) records found yet.
                 </td>
               </tr>
             </tbody>
@@ -4742,11 +4741,48 @@
       const selectedStatus = statusFilter ? statusFilter.value.trim().toLowerCase() : '';
       const searchQuery = searchInput ? searchInput.value.trim().toLowerCase() : '';
 
-      const filtered = rawAnnualReturnsData.filter(item => {
-        if (selectedAccount && (item.account_id || '').toLowerCase() !== selectedAccount) return false;
-        if (selectedStatus && (item.status || '').toLowerCase() !== selectedStatus) return false;
+      // Group records by account_id and financial_year so GSTR-9 and GSTR-9C appear side-by-side in one row
+      const groupedMap = new Map();
+      rawAnnualReturnsData.forEach(item => {
+        const acc = (item.account_id || '').trim();
+        const fy = (item.financial_year || '').trim();
+        const key = `${acc}__${fy}`;
+        if (!groupedMap.has(key)) {
+          groupedMap.set(key, {
+            account_id: acc,
+            financial_year: fy,
+            gstr9: null,
+            gstr9c: null,
+            due_date: item.due_date || ''
+          });
+        }
+        const entry = groupedMap.get(key);
+        const rType = (item.return_type || '').toUpperCase();
+        if (rType.includes('9C') || rType === 'GSTR-9C') {
+          entry.gstr9c = item;
+        } else {
+          entry.gstr9 = item;
+        }
+        if (item.due_date && !entry.due_date) {
+          entry.due_date = item.due_date;
+        }
+      });
+
+      const groupedRows = Array.from(groupedMap.values());
+
+      const filtered = groupedRows.filter(row => {
+        if (selectedAccount && row.account_id.toLowerCase() !== selectedAccount) return false;
+        if (selectedStatus === 'filed') {
+          const g9Filed = (row.gstr9?.status || '').toLowerCase() === 'filed';
+          const g9cFiled = (row.gstr9c?.status || '').toLowerCase() === 'filed';
+          if (!g9Filed && !g9cFiled) return false;
+        } else if (selectedStatus === 'not filed') {
+          const g9Pending = (row.gstr9?.status || '').toLowerCase() !== 'filed';
+          const g9cPending = (row.gstr9c?.status || '').toLowerCase() !== 'filed';
+          if (!g9Pending && !g9cPending) return false;
+        }
         if (searchQuery) {
-          const text = `${item.financial_year || ''} ${item.account_id || ''} ${item.return_type || ''} ${item.status || ''} ${item.due_date || ''}`.toLowerCase();
+          const text = `${row.financial_year} ${row.account_id} ${row.due_date} ${row.gstr9?.status || ''} ${row.gstr9c?.status || ''}`.toLowerCase();
           if (!text.includes(searchQuery)) return false;
         }
         return true;
@@ -4758,16 +4794,18 @@
       if (accountTotalEl) accountTotalEl.textContent = accountLabel;
 
       const yearsSet = new Set(filtered.map(r => r.financial_year).filter(Boolean));
-      const filedCount = filtered.filter(r => (r.status || '').toLowerCase() === 'filed').length;
-      const pendingCount = filtered.filter(r => (r.status || '').toLowerCase() !== 'filed').length;
-      const pdfCount = filtered.filter(r => Boolean(r.pdf_path)).length;
+      const gstr9FiledCount = filtered.filter(r => (r.gstr9?.status || '').toLowerCase() === 'filed').length;
+      const gstr9cFiledCount = filtered.filter(r => (r.gstr9c?.status || '').toLowerCase() === 'filed').length;
+      const pdfCount = filtered.reduce((total, r) => {
+        return total + (r.gstr9?.pdf_path ? 1 : 0) + (r.gstr9c?.pdf_path ? 1 : 0);
+      }, 0);
 
       const yearsTotalEl = document.getElementById('annualReturnYearsTotal');
       if (yearsTotalEl) yearsTotalEl.textContent = yearsSet.size || filtered.length;
-      const filedTotalEl = document.getElementById('annualReturnFiledTotal');
-      if (filedTotalEl) filedTotalEl.textContent = filedCount;
-      const pendingTotalEl = document.getElementById('annualReturnPendingTotal');
-      if (pendingTotalEl) pendingTotalEl.textContent = pendingCount;
+      const g9FiledTotalEl = document.getElementById('annualReturnGstr9FiledTotal');
+      if (g9FiledTotalEl) g9FiledTotalEl.textContent = gstr9FiledCount;
+      const g9cFiledTotalEl = document.getElementById('annualReturnGstr9cFiledTotal');
+      if (g9cFiledTotalEl) g9cFiledTotalEl.textContent = gstr9cFiledCount;
       const pdfTotalEl = document.getElementById('annualReturnPdfTotal');
       if (pdfTotalEl) pdfTotalEl.textContent = pdfCount;
 
@@ -4775,38 +4813,51 @@
       if (!filtered.length) {
         tbody.innerHTML = `
           <tr>
-            <td colspan="6" class="archive-empty">
-              No Annual Return (GSTR-9) records found. Run portal check or sync to load GSTR-9 filings.
+            <td colspan="5" class="archive-empty">
+              No Annual Return (GSTR-9) or Reconciliation Statement (GSTR-9C) records found yet.
             </td>
           </tr>
         `;
         return;
       }
 
-      tbody.innerHTML = filtered.map(row => {
-        const isFiled = (row.status || '').toLowerCase() === 'filed';
-        const statusBadge = isFiled
-          ? '<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:4px;font-size:12px;font-weight:700;background:#dcfce7;color:#15803d;border:1px solid #bbf7d0;">● Filed</span>'
-          : '<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:4px;font-size:12px;font-weight:700;background:#fef3c7;color:#92400e;border:1px solid #fde68a;">● Pending</span>';
+      function buildFormCell(formItem, formLabel, fy, acc) {
+        if (!formItem) {
+          return '<span style="color:var(--text-subtle);font-size:12px;">—</span>';
+        }
+        const isFiled = (formItem.status || '').toLowerCase() === 'filed';
+        const badge = isFiled
+          ? '<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:4px;font-size:11.5px;font-weight:700;background:#dcfce7;color:#15803d;border:1px solid #bbf7d0;">● Filed</span>'
+          : '<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:4px;font-size:11.5px;font-weight:700;background:#fef3c7;color:#92400e;border:1px solid #fde68a;">● Pending</span>';
 
-        const dueOrRemarks = row.due_date 
-          ? `<span style="font-weight:600;color:${isFiled ? 'var(--text-muted)' : 'var(--amber, #d97706)'};">Due Date: ${escapeHtml(row.due_date)}</span>`
-          : (isFiled ? '<span style="color:var(--green, #15803d);font-weight:500;">Filed on Portal</span>' : '—');
-
-        const downloadAction = (isFiled && row.pdf_path)
-          ? `<a class="download-button" href="/api/annual-return-pdf?account=${encodeURIComponent(row.account_id)}&fy=${encodeURIComponent(row.financial_year)}" target="_blank" download style="display:inline-flex;align-items:center;gap:6px;font-weight:600;">⬇ GSTR-9 PDF</a>`
+        const downloadBtn = (isFiled && formItem.pdf_path)
+          ? `<a class="download-button" href="/api/annual-return-pdf?account=${encodeURIComponent(acc)}&fy=${encodeURIComponent(fy)}&type=${encodeURIComponent(formLabel)}" target="_blank" download style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:2px 8px;height:26px;">⬇ PDF</a>`
           : (isFiled
-              ? '<span class="download-button disabled" title="PDF recorded on portal">PDF on portal</span>'
-              : '<span style="color:var(--text-subtle);font-size:12px;">Not available</span>');
+              ? '<span style="color:var(--text-muted);font-size:11px;">PDF on portal</span>'
+              : '');
+
+        return `
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            ${badge}
+            ${downloadBtn}
+          </div>
+        `;
+      }
+
+      tbody.innerHTML = filtered.map(row => {
+        const g9Cell = buildFormCell(row.gstr9, 'GSTR-9', row.financial_year, row.account_id);
+        const g9cCell = buildFormCell(row.gstr9c, 'GSTR-9C', row.financial_year, row.account_id);
+        const dueOrRemarks = row.due_date
+          ? `<span style="font-weight:600;color:var(--amber, #d97706);font-size:12px;">Due: ${escapeHtml(row.due_date)}</span>`
+          : '<span style="color:var(--green, #15803d);font-size:12px;font-weight:500;">Completed on Portal</span>';
 
         return `
           <tr>
             <td><strong style="font-family:ui-monospace, monospace;font-size:13.5px;color:var(--accent);">${escapeHtml(row.financial_year || '—')}</strong></td>
             <td><strong>${escapeHtml(row.account_id || '—')}</strong></td>
-            <td><span class="status-tag neutral" style="font-weight:700;">${escapeHtml(row.return_type || 'GSTR-9')}</span></td>
-            <td>${statusBadge}</td>
+            <td>${g9Cell}</td>
+            <td>${g9cCell}</td>
             <td>${dueOrRemarks}</td>
-            <td style="text-align:right;">${downloadAction}</td>
           </tr>
         `;
       }).join('');
