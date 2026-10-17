@@ -121,106 +121,153 @@ def go_to_annual_returns(page) -> None:
     if fy is not None:
         return
 
-    # 2. Check if the direct 'ANNUAL RETURN >' button is on the current page (e.g. on Welcome page)
+    # 2. Check if the direct 'ANNUAL RETURN >' button is visible on the current page (e.g. on Welcome page)
     scraper.dismiss_popups(page, max_attempts=2)
+    direct_btn = None
     try:
-        direct_btn = page.locator("button, a").filter(
-            has_text=re.compile(r"^\s*Annual\s*Return\b", re.I)
-        ).first
-        if direct_btn.is_visible(timeout=2500):
-            direct_btn.click(timeout=5000)
-            wait_for_settled(page, timeout_ms=25000)
-            if is_annual_return_page(page) or get_fy_select(page, timeout_ms=4000) is not None:
-                return
+        candidates = page.locator("button, a, input[type='button'], div.btn, [role='button']").all()
+        for cand in candidates:
+            try:
+                if cand.is_visible():
+                    txt = (cand.inner_text() or cand.get_attribute("value") or "").strip()
+                    txt_clean = " ".join(txt.split())
+                    if re.search(r"^Annual\s*Return\b", txt_clean, re.I):
+                        direct_btn = cand
+                        break
+            except Exception:
+                continue
     except Exception:
         pass
+
+    if direct_btn is not None:
+        logger.info("Found visible direct Annual Return button on page. Clicking...")
+        try:
+            direct_btn.click(timeout=5000, no_wait_after=True)
+            wait_for_settled(page, timeout_ms=25000)
+            page.wait_for_timeout(1000)
+            if is_annual_return_page(page) or get_fy_select(page, timeout_ms=15000) is not None:
+                return
+        except Exception as e:
+            logger.warning("Direct Annual Return button click attempt failed: %s", e)
 
     # If the user ended up on quicklinks or another subpage, go back to main welcome dashboard
     if "quicklinks" in page.url.lower():
         try:
             dash_link = page.locator("a").filter(has_text=re.compile(r"^\s*Dashboard\s*$", re.I)).first
             if dash_link.is_visible(timeout=2000):
-                dash_link.click(timeout=3000)
+                dash_link.click(timeout=3000, no_wait_after=True)
                 wait_for_settled(page, timeout_ms=20000)
         except Exception:
             pass
 
     # 3. Top Navbar Menu Flow:
-    # First, CLICK 'Services' (user noted clicking Services / caret)
-    services_link = page.locator("a").filter(has_text=re.compile(r"^\s*Services\s*", re.I)).first
-    try:
-        services_link.click(timeout=3000)
-    except Exception:
+    # First: Open Services dropdown
+    services_link = None
+    for link in page.locator("header a, nav a, .navbar a, a").all():
         try:
-            services_link.locator("xpath=ancestor::li[1]").hover(timeout=3000)
-        except Exception:
-            pass
-
-    page.wait_for_timeout(400)
-
-    # Move mouse on 'Returns' (hover Returns, do NOT click)
-    returns_link = page.locator("a").filter(has_text=re.compile(r"^\s*Returns\s*$", re.I)).first
-    try:
-        returns_link.hover(timeout=3000)
-    except Exception:
-        try:
-            returns_link.locator("xpath=ancestor::li[1]").hover(timeout=3000)
-        except Exception:
-            pass
-
-    try:
-        page.evaluate("""
-            () => {
-                const returnsEl = Array.from(document.querySelectorAll('a')).find(el => el.textContent.trim().toLowerCase() === 'returns');
-                if (returnsEl) {
-                    returnsEl.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-                    returnsEl.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
-                    const parentLi = returnsEl.closest('li');
-                    if (parentLi) {
-                        parentLi.classList.add('open', 'active');
-                    }
-                }
-            }
-        """)
-    except Exception:
-        pass
-
-    page.wait_for_timeout(500)
-
-    # 4. Click 'Annual Return' link inside the Returns tab panel
-    ar_found = False
-    ar_link = page.locator("a").filter(has_text=re.compile(r"^\s*Annual\s*Return\s*$", re.I)).first
-    for _ in range(4):
-        try:
-            if ar_link.is_visible(timeout=1500):
-                ar_link.click(timeout=5000, no_wait_after=True)
-                ar_found = True
+            if link.is_visible() and re.match(r"^Services\b", (link.inner_text() or "").strip(), re.I):
+                services_link = link
                 break
         except Exception:
+            continue
+
+    if services_link is not None:
+        try:
+            services_link.locator("xpath=ancestor::li[1]").hover(timeout=2000)
+        except Exception:
+            pass
+        page.wait_for_timeout(300)
+
+        # Check if Returns tab is visible; if not, click Services to open dropdown
+        returns_visible = False
+        for r in page.locator("a").filter(has_text=re.compile(r"^\s*Returns\s*$", re.I)).all():
+            try:
+                if r.is_visible():
+                    returns_visible = True
+                    break
+            except Exception:
+                continue
+
+        if not returns_visible:
+            try:
+                services_link.click(timeout=3000, no_wait_after=True)
+                page.wait_for_timeout(500)
+            except Exception:
+                pass
+
+    # Find the visible 'Returns' tab link inside Services dropdown
+    returns_tab = None
+    for r in page.locator("a").filter(has_text=re.compile(r"^\s*Returns\s*$", re.I)).all():
+        try:
+            if r.is_visible():
+                returns_tab = r
+                break
+        except Exception:
+            continue
+
+    if returns_tab is not None:
+        # User emphasized: "just take the mouse on return then annual return"
+        # Hover Returns (do NOT click)
+        try:
+            returns_tab.hover(timeout=3000)
+        except Exception:
+            pass
+        try:
+            returns_tab.locator("xpath=ancestor::li[1]").hover(timeout=1000)
+        except Exception:
             pass
 
-        # Keep hovering Returns
+        # Also dispatch mouseenter/mouseover in DOM so GST Angular/Bootstrap tab panel opens
         try:
-            returns_link.hover(timeout=1500)
+            page.evaluate("""
+                () => {
+                    const el = Array.from(document.querySelectorAll('a')).find(
+                        a => a.textContent.trim().toLowerCase() === 'returns' && a.offsetParent !== null
+                    );
+                    if (el) {
+                        el.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+                        el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+                        const li = el.closest('li');
+                        if (li) {
+                            li.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+                            li.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+                            li.classList.add('active');
+                        }
+                    }
+                }
+            """)
         except Exception:
             pass
         page.wait_for_timeout(500)
 
-    if not ar_found:
-        # Fallback 1: Force click with Playwright
+    # 4. Click 'Annual Return' link inside the Returns tab panel
+    ar_found = False
+    ar_link = None
+    for l in page.locator("a, button").filter(has_text=re.compile(r"^\s*Annual\s*Return\s*$", re.I)).all():
         try:
-            ar_link.click(timeout=3000, force=True, no_wait_after=True)
+            if l.is_visible():
+                ar_link = l
+                break
+        except Exception:
+            continue
+
+    if ar_link is not None:
+        try:
+            ar_link.click(timeout=5000, no_wait_after=True)
             ar_found = True
         except Exception:
             pass
 
     if not ar_found:
-        # Fallback 2: JS evaluate click on the Annual Return anchor
+        # Try JS click on any anchor/button with text 'Annual Return'
         try:
             res = page.evaluate("""
                 () => {
-                    const links = Array.from(document.querySelectorAll('a, button'));
-                    const target = links.find(el => (el.innerText || '').trim().toLowerCase().startsWith('annual return'));
+                    const allLinks = Array.from(document.querySelectorAll('a, button'));
+                    const target = allLinks.find(el => {
+                        const txt = (el.innerText || el.textContent || '').trim().toLowerCase();
+                        return txt === 'annual return';
+                    });
                     if (target) {
                         target.click();
                         return true;
@@ -247,7 +294,6 @@ def go_to_annual_returns(page) -> None:
     wait_for_settled(page, timeout_ms=25000)
     page.wait_for_timeout(1500)
     scraper.dismiss_popups(page)
-
 
 def parse_card_status(card_text: str) -> tuple[str, str]:
     """Parse filing status and statutory due date from card text.
