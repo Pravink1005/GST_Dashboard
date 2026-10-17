@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -151,6 +152,7 @@ def _run_portal_job(
     target_identity: tuple[str, str] | None = None,
     sync_mode: str = "smart",
 ) -> None:
+    start_time = time.time()
     try:
         import main as scraper
         import gst_dashboard
@@ -258,6 +260,8 @@ def _run_portal_job(
         retry_cases = int(result.get("retry_cases", 0))
         failed_cases = int(result.get("failed_cases", 0))
         processed_cases = int(result.get("processed_cases", 0))
+        new_notice_items: list[dict[str, Any]] = []
+
         if target_identity is not None and not failed_cases:
             status = "completed"
             target_label = (
@@ -266,6 +270,18 @@ def _run_portal_job(
                 else target_identity[0]
             )
             message = f"Re-extracted {target_label}."
+            try:
+                with gst_dashboard.connect_database() as connection:
+                    target_row = connection.execute(
+                        """SELECT notice_id, case_type, description, issue_date, due_date, case_status
+                           FROM notices
+                           WHERE account_id = ? AND notice_id = ?""",
+                        (account_id, target_identity[0]),
+                    ).fetchone()
+                    if target_row:
+                        new_notice_items = [dict(target_row)]
+            except Exception:
+                pass
         elif failed_cases:
             status = "completed_with_errors"
             message = _build_failed_case_message(result)
@@ -284,12 +300,73 @@ def _run_portal_job(
             message = f"Successfully {action_desc} {processed_cases} case(s) ({new_ids} new)."
             if retry_cases:
                 message += f" Re-extracted {retry_cases} case(s) with missing folders."
+            if new_ids > 0:
+                try:
+                    with gst_dashboard.connect_database() as connection:
+                        current_rows = connection.execute(
+                            """SELECT notice_id, case_type, description, issue_date, due_date, case_status
+                               FROM notices
+                               WHERE account_id = ?""",
+                            (account_id,),
+                        ).fetchall()
+                        new_notice_items = [
+                            dict(row)
+                            for row in current_rows
+                            if row["notice_id"] not in known_notice_ids
+                        ]
+                except Exception:
+                    pass
+
         _finish_job(job_id, status, message, result=result)
+
+        # Automated Email Notification (Gmail)
+        try:
+            import email_notifier
+            email_notifier.notify_job_completion(
+                account_name=account.get("name") or account_id,
+                account_id=account_id,
+                sync_mode=sync_mode,
+                status=status,
+                message=message,
+                result=result,
+                target_identity=target_identity,
+                new_notices=new_notice_items,
+                duration_seconds=time.time() - start_time,
+            )
+        except Exception:
+            pass
     except SystemExit as error:
         message = str(error) or "The scraper exited before completing the portal check."
         _finish_job(job_id, "failed", message)
+        try:
+            import email_notifier
+            email_notifier.notify_job_completion(
+                account_name=account_id,
+                account_id=account_id,
+                sync_mode=sync_mode,
+                status="failed",
+                message=message,
+                target_identity=target_identity,
+                duration_seconds=time.time() - start_time if "start_time" in locals() else None,
+            )
+        except Exception:
+            pass
     except Exception as error:
-        _finish_job(job_id, "failed", f"Portal check failed: {error}")
+        err_msg = f"Portal check failed: {error}"
+        _finish_job(job_id, "failed", err_msg)
+        try:
+            import email_notifier
+            email_notifier.notify_job_completion(
+                account_name=account_id,
+                account_id=account_id,
+                sync_mode=sync_mode,
+                status="failed",
+                message=err_msg,
+                target_identity=target_identity,
+                duration_seconds=time.time() - start_time if "start_time" in locals() else None,
+            )
+        except Exception:
+            pass
     finally:
         _job_lock.release()
 

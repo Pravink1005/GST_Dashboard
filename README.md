@@ -44,6 +44,9 @@ The **GST Extractor & Legal Proceedings Intelligence Platform** is a local, priv
   - Automatically downloads all PDFs across all case tabs (`NOTICES`, `REPLIES`, `INTIMATIONS`, `ORDERS`) into structured local folders.
 - **⬇️ 1-Click Dossier ZIP Download:**
   - Generates on-the-fly ZIP packages of all PDFs belonging to any notice or case folder directly from the UI.
+- **📧 Automated Gmail Compliance Alerts:**
+  - Automatically dispatches responsive HTML email notifications upon completion of **⚡ Check portal**, **🔄 Deep Sync**, and **🔍 Quick Lookup**.
+  - Sends high-priority alert tables with statutory deadlines when new notices or orders are found, and all-clear summaries when no new notices are issued.
 - **🌐 Offline Web Dashboard:**
   - Local FastAPI web application (`http://127.0.0.1:8765`) running 100% offline with zero external CDN scripts, fonts, or tracking.
 
@@ -59,6 +62,8 @@ flowchart TD
     Srv -->|Index / Read| Storage["Local File Storage<br/>(downloads/)"]
     Srv -->|Background Jobs| Worker["Portal Worker (gst_portal_worker.py)"]
     Worker -->|Execute Process| Scraper["Crawler Engine (main.py)"]
+    Worker -->|Send Alerts| Mailer["Email Notifier (email_notifier.py)"]
+    Mailer -->|TLS Port 587| Gmail["Gmail SMTP (smtp.gmail.com)"]
     Scraper -->|Playwright Headed| Browser["Chromium Browser<br/>(.chrome_profile)"]
     Browser <-->|HTTP / TLS| Portal["GST Portal<br/>(services.gst.gov.in)"]
 ```
@@ -68,7 +73,8 @@ flowchart TD
 2. **Backend Server (`gst_dashboard.py`):** FastAPI application serving APIs on `http://127.0.0.1:8765`, querying SQLite, calculating statutory badges, and generating ZIP downloads.
 3. **Worker & Concurrency Guard (`gst_portal_worker.py`):** Background job manager enforcing a strict process lock (`_portal_job_lock`) so that multiple browser sessions never collide on the same IP.
 4. **Scraper Engine (`main.py`):** Headed Playwright automation script handling portal login, CAPTCHA solving, pagination, case folder tab navigation, and file downloads.
-5. **Storage Layer (`Data/` & `downloads/`):** Persistent local SQLite database and organized local PDF directory structure.
+5. **Email Notifier (`email_notifier.py`):** Dedicated notification service formatting responsive HTML legal reports and dispatching automated Gmail alerts.
+6. **Storage Layer (`Data/` & `downloads/`):** Persistent local SQLite database and organized local PDF directory structure.
 
 ---
 
@@ -394,6 +400,40 @@ GST_DASHBOARD_PORT=8765
 HEADLESS=false
 ```
 
+### 4. `config/notifications.json` (Automated Gmail Alerts)
+
+Automated email alerts are triggered upon completion of **`⚡ Check portal`**, **`🔄 Deep Sync`**, and **`🔍 Quick Lookup`**. Configure your Gmail settings in `config/notifications.json` (git-ignored and private):
+
+```json
+{
+  "enabled": true,
+  "smtp_host": "smtp.gmail.com",
+  "smtp_port": 587,
+  "use_tls": true,
+  "sender_email": "[YOUR_GMAIL_ADDRESS@gmail.com]",
+  "sender_password": "[16_CHARACTER_GOOGLE_APP_PASSWORD]",
+  "sender_name": "GST Legal Intelligence",
+  "recipient_emails": [
+    "[RECIPIENT_EMAIL@gmail.com]"
+  ],
+  "notify_on_new_notices": true,
+  "notify_on_new_orders": true,
+  "notify_on_status_change": true,
+  "notify_on_routine_checks": true,
+  "dashboard_url": "http://127.0.0.1:8765"
+}
+```
+
+#### How to Generate the 16-Character Google App Password:
+1. Log in to your Google Account and visit: [Google Account App Passwords](https://myaccount.google.com/apppasswords).
+2. Ensure 2-Step Verification is turned ON.
+3. Under *App name*, enter `"GST Extractor"` and click **Create**.
+4. Copy the generated 16-character code (e.g. `abcd efgh ijkl mnop`) and paste it into `"sender_password"`.
+5. Run the test command to verify delivery:
+   ```powershell
+   python email_notifier.py --test
+   ```
+
 ---
 
 ## 10. How to Run
@@ -403,6 +443,7 @@ HEADLESS=false
 | Action | Command | Safe Usage Note |
 | :--- | :--- | :--- |
 | **Start Dashboard** | `python gst_dashboard.py` | Access at `http://127.0.0.1:8765`. Safe, offline, zero portal traffic. |
+| **Verify Email Alerts** | `python email_notifier.py --test` | Sends a sample test email to verify Gmail SMTP authentication and inbox delivery. |
 | **Fast Incremental Check** | `python main.py --account [SAMPLE_ACCOUNT]` | **Read-only**. Exits in ~15s if unchanged. Run one account at a time. |
 | **Deep Sync Audit** | `python main.py --account [SAMPLE_ACCOUNT] --deep-sync` | **Read-only**. Audits open cases for new tabs. Concluded cases are skipped. |
 | **Single Case Lookup** | `python main.py [NOTICE_ID] "[CASE_TYPE]" --account [SAMPLE_ACCOUNT]` | **Read-only**. Checks local storage first; extracts only if missing. |
@@ -468,7 +509,8 @@ All client data, credentials, and downloaded notices live strictly on your local
 d:\GST_Extract\
 ├── .chrome_profile/                 # Persistent Chromium profile with portal session cookies (git-ignored)
 ├── config/                          # Local client account credentials (git-ignored)
-│   └── accounts.json                # Account credentials and GSTIN roster
+│   ├── accounts.json                # Account credentials and GSTIN roster
+│   └── notifications.json           # Gmail SMTP alert credentials (git-ignored)
 ├── Data/                            # Local database and cache (git-ignored)
 │   ├── dashboard.sqlite3            # Primary SQLite database
 │   └── archives/                    # Cached ZIP packages
@@ -482,6 +524,7 @@ d:\GST_Extract\
 ├── .env                             # Optional single-account credentials (git-ignored)
 ├── .gitignore                       # Git exclusion rules
 ├── dashboard.html                   # Single-page web dashboard frontend
+├── email_notifier.py                # Gmail notification engine for portal checks & lookups
 ├── gst_dashboard.py                 # FastAPI backend server and API endpoints
 ├── gst_portal_worker.py             # Crawler job manager and single-worker mutex lock
 ├── main.py                          # Core Playwright crawler and extraction engine

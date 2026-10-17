@@ -2,6 +2,8 @@
 dashboard-preview.png
 .venv/
 config/
+config/notifications.json
+notifications.json
 down/
 downloads/
 downloads_2/
