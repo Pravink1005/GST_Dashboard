@@ -1572,9 +1572,10 @@ def api_save_submission(payload: SubmissionPayload) -> dict[str, Any]:
 
 def sync_annual_returns_from_disk(connection: sqlite3.Connection, account_filter: str = "") -> None:
     """Scan downloads/<account>/Annual_Return for existing GSTR-9/9C PDFs and index them."""
-    if not DOWNLOADS_DIR.exists():
+    downloads_path = Path(DOWNLOADS_DIR)
+    if not downloads_path.exists():
         return
-    accounts = [p for p in DOWNLOADS_DIR.iterdir() if p.is_dir() and not p.name.startswith(".")]
+    accounts = [p for p in downloads_path.iterdir() if p.is_dir() and not p.name.startswith(".")]
     for acc_dir in accounts:
         acc_name = acc_dir.name
         if account_filter and acc_name.lower() != account_filter.lower():

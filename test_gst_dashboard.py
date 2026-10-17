@@ -1388,6 +1388,7 @@ def test_annual_returns_api_and_db_persistence(tmp_path, monkeypatch):
     from gst_dashboard import app, connect_database, initialize_database
     test_db = tmp_path / "dashboard.sqlite3"
     monkeypatch.setattr("gst_dashboard.DATABASE_PATH", test_db)
+    monkeypatch.setattr("gst_dashboard.DOWNLOADS_DIR", tmp_path / "downloads")
     initialize_database(test_db)
 
     with connect_database(test_db) as conn:
