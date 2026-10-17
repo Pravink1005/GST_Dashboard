@@ -121,110 +121,77 @@ def go_to_annual_returns(page) -> None:
     if fy is not None:
         return
 
-    # 2. Hover and click 'Services'
+    # If the user ended up on quicklinks or another subpage, go back to main welcome dashboard
+    if "quicklinks" in page.url.lower():
+        try:
+            dash_link = page.locator("a").filter(has_text=re.compile(r"^\s*Dashboard\s*$", re.I)).first
+            if dash_link.is_visible(timeout=2000):
+                dash_link.click(timeout=3000)
+                wait_for_settled(page, timeout_ms=20000)
+        except Exception:
+            pass
+
+    # 2. Hover 'Services' to reveal the dropdown mega-menu
     scraper.dismiss_popups(page, max_attempts=2)
-    services_found = False
-    for attempt in range(4):
-        wait_for_settled(page, timeout_ms=15000)
+    services_link = page.locator("a").filter(has_text=re.compile(r"^\s*Services\s*$", re.I)).first
+    try:
+        services_link.locator("xpath=ancestor::li[1]").hover(timeout=3000)
+    except Exception:
         try:
-            services_links = page.locator("a").filter(
-                has_text=re.compile(r"^\s*Services\s*$", re.I)
-            )
-            for i in range(services_links.count()):
-                s_link = services_links.nth(i)
-                if s_link.is_visible():
-                    try:
-                        s_link.locator("xpath=ancestor::li[1]").hover(timeout=2000)
-                    except Exception:
-                        pass
-                    s_link.click(timeout=3000, no_wait_after=True)
-                    services_found = True
-                    break
-            if services_found:
-                break
-        except Exception:
-            page.wait_for_timeout(800)
-
-    if not services_found:
-        # Fallback via DOM evaluation
-        try:
-            services_found = page.evaluate("""
-                () => {
-                    const links = Array.from(document.querySelectorAll('a'));
-                    const target = links.find(el => (el.innerText || '').trim().toLowerCase() === 'services');
-                    if (target) { target.click(); return true; }
-                    return false;
-                }
-            """)
+            services_link.hover(timeout=3000)
         except Exception:
             pass
 
-    wait_for_settled(page, timeout_ms=15000)
-    page.wait_for_timeout(600)
+    page.wait_for_timeout(400)
 
-    # 3. Hover and click 'Returns' tab inside the Services menu
-    returns_found = False
-    for attempt in range(4):
-        wait_for_settled(page, timeout_ms=15000)
+    # 3. HOVER 'Returns' (DO NOT CLICK! Clicking navigates to quicklinks which does NOT contain Annual Return)
+    returns_link = page.locator("a").filter(has_text=re.compile(r"^\s*Returns\s*$", re.I)).first
+    try:
+        returns_link.locator("xpath=ancestor::li[1]").hover(timeout=3000)
+    except Exception:
         try:
-            returns_links = page.locator("a").filter(
-                has_text=re.compile(r"^\s*Returns\s*$", re.I)
-            )
-            for i in range(returns_links.count()):
-                r_link = returns_links.nth(i)
-                if r_link.is_visible():
-                    try:
-                        r_link.locator("xpath=ancestor::li[1]").hover(timeout=2000)
-                    except Exception:
-                        pass
-                    r_link.click(timeout=3000, no_wait_after=True)
-                    returns_found = True
-                    break
-            if returns_found:
-                break
-        except Exception:
-            page.wait_for_timeout(800)
-
-    if not returns_found:
-        # Fallback via DOM evaluation
-        try:
-            returns_found = page.evaluate("""
-                () => {
-                    const links = Array.from(document.querySelectorAll('a'));
-                    const target = links.find(el => (el.innerText || '').trim().toLowerCase() === 'returns');
-                    if (target) { target.click(); return true; }
-                    return false;
-                }
-            """)
+            returns_link.hover(timeout=3000)
         except Exception:
             pass
 
-    wait_for_settled(page, timeout_ms=15000)
-    page.wait_for_timeout(600)
+    # Dispatch mouseover and tab show on Returns tab via JavaScript
+    page.evaluate("""
+        () => {
+            const returnsEl = Array.from(document.querySelectorAll('a')).find(el => el.textContent.trim().toLowerCase() === 'returns');
+            if (returnsEl) {
+                returnsEl.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+                returnsEl.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+                if (window.jQuery && window.jQuery(returnsEl).tab) {
+                    window.jQuery(returnsEl).tab('show');
+                }
+            }
+        }
+    """)
 
-    # 4. Click 'Annual Return' link inside Returns
+    page.wait_for_timeout(500)
+
+    # 4. Click 'Annual Return' link inside the Returns tab panel
     ar_found = False
-    start_time = time.time()
-    while time.time() - start_time < 20:
-        wait_for_settled(page, timeout_ms=15000)
+    ar_link = page.locator("a").filter(has_text=re.compile(r"^\s*Annual\s*Return\s*$", re.I)).first
+    try:
+        if ar_link.is_visible(timeout=2500):
+            ar_link.click(timeout=5000, no_wait_after=True)
+            ar_found = True
+    except Exception:
+        pass
+
+    if not ar_found:
+        # Fallback 1: Force click with Playwright
         try:
-            ar_links = page.locator("a").filter(
-                has_text=re.compile(r"^\s*Annual\s*Return\s*$", re.I)
-            )
-            for i in range(ar_links.count()):
-                ar_link = ar_links.nth(i)
-                if ar_link.is_visible():
-                    ar_link.click(timeout=5000, no_wait_after=True)
-                    ar_found = True
-                    break
-            if ar_found:
-                break
+            ar_link.click(timeout=3000, force=True, no_wait_after=True)
+            ar_found = True
         except Exception:
             pass
 
-        # Fallback via DOM evaluation
+    if not ar_found:
+        # Fallback 2: JS evaluate click on the Annual Return anchor
         try:
-            clicked = page.evaluate("""
+            ar_found = page.evaluate("""
                 () => {
                     const links = Array.from(document.querySelectorAll('a'));
                     const target = links.find(el => (el.innerText || '').trim().toLowerCase() === 'annual return');
@@ -235,13 +202,8 @@ def go_to_annual_returns(page) -> None:
                     return false;
                 }
             """)
-            if clicked:
-                ar_found = True
-                break
         except Exception:
             pass
-
-        page.wait_for_timeout(1000)
 
     if not ar_found:
         debug_path = os.path.join(os.getcwd(), "annual_return_nav_debug.png")
@@ -250,7 +212,7 @@ def go_to_annual_returns(page) -> None:
         except Exception:
             pass
         raise TimeoutError(
-            "Could not find or click 'Annual Return' in the Returns menu. "
+            "Could not find or click 'Annual Return' in the Services > Returns dropdown menu. "
             f"Saved debug screenshot to {debug_path}."
         )
 
