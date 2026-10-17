@@ -440,6 +440,10 @@ def crawl_annual_returns(
                     scraper.wait_for_portal_settled(page)
                     page.wait_for_timeout(1200)
                     scraper.dismiss_popups(page)
+                    try:
+                        page.screenshot(path=os.path.join(os.getcwd(), f"annual_return_fy_{fy}.png"), full_page=True)
+                    except Exception:
+                        pass
 
                 # Extract both card texts accurately
                 cards_data = page.evaluate("""
