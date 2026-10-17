@@ -113,13 +113,27 @@ def wait_for_settled(page, timeout_ms: int = 25000) -> None:
 
 
 def go_to_annual_returns(page) -> None:
-    """Navigate to the Annual Return page via Services > Returns > Annual Return."""
+    """Navigate to the Annual Return page via direct dashboard button or Services > Returns > Annual Return."""
     wait_for_settled(page, timeout_ms=25000)
 
     # 1. If we are already on the page with FY select visible, don't re-navigate
     fy = get_fy_select(page, timeout_ms=1500)
     if fy is not None:
         return
+
+    # 2. Check if the direct 'ANNUAL RETURN >' button is on the current page (e.g. on Welcome page)
+    scraper.dismiss_popups(page, max_attempts=2)
+    try:
+        direct_btn = page.locator("button, a").filter(
+            has_text=re.compile(r"^\s*Annual\s*Return\b", re.I)
+        ).first
+        if direct_btn.is_visible(timeout=2500):
+            direct_btn.click(timeout=5000)
+            wait_for_settled(page, timeout_ms=25000)
+            if is_annual_return_page(page) or get_fy_select(page, timeout_ms=4000) is not None:
+                return
+    except Exception:
+        pass
 
     # If the user ended up on quicklinks or another subpage, go back to main welcome dashboard
     if "quicklinks" in page.url.lower():
@@ -131,30 +145,29 @@ def go_to_annual_returns(page) -> None:
         except Exception:
             pass
 
-    # 2. Hover 'Services' to reveal the dropdown mega-menu
-    scraper.dismiss_popups(page, max_attempts=2)
-    services_link = page.locator("a").filter(has_text=re.compile(r"^\s*Services\s*$", re.I)).first
+    # 3. Top Navbar Menu Flow:
+    # First, CLICK 'Services' (user noted clicking Services / caret)
+    services_link = page.locator("a").filter(has_text=re.compile(r"^\s*Services\s*", re.I)).first
     try:
-        services_link.locator("xpath=ancestor::li[1]").hover(timeout=3000)
+        services_link.click(timeout=3000)
     except Exception:
         try:
-            services_link.hover(timeout=3000)
+            services_link.locator("xpath=ancestor::li[1]").hover(timeout=3000)
         except Exception:
             pass
 
     page.wait_for_timeout(400)
 
-    # 3. HOVER 'Returns' (DO NOT CLICK! Clicking navigates to quicklinks which does NOT contain Annual Return)
+    # Move mouse on 'Returns' (hover Returns, do NOT click)
     returns_link = page.locator("a").filter(has_text=re.compile(r"^\s*Returns\s*$", re.I)).first
     try:
-        returns_link.locator("xpath=ancestor::li[1]").hover(timeout=3000)
+        returns_link.hover(timeout=3000)
     except Exception:
         try:
-            returns_link.hover(timeout=3000)
+            returns_link.locator("xpath=ancestor::li[1]").hover(timeout=3000)
         except Exception:
             pass
 
-    # Dispatch mouseover and mouseenter on Returns tab via JavaScript safely
     try:
         page.evaluate("""
             () => {
@@ -164,8 +177,7 @@ def go_to_annual_returns(page) -> None:
                     returnsEl.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
                     const parentLi = returnsEl.closest('li');
                     if (parentLi) {
-                        parentLi.classList.add('open');
-                        parentLi.classList.add('active');
+                        parentLi.classList.add('open', 'active');
                     }
                 }
             }
@@ -187,9 +199,9 @@ def go_to_annual_returns(page) -> None:
         except Exception:
             pass
 
-        # Keep hovering Returns parent li
+        # Keep hovering Returns
         try:
-            returns_link.locator("xpath=ancestor::li[1]").hover(timeout=1500)
+            returns_link.hover(timeout=1500)
         except Exception:
             pass
         page.wait_for_timeout(500)
@@ -207,8 +219,8 @@ def go_to_annual_returns(page) -> None:
         try:
             res = page.evaluate("""
                 () => {
-                    const links = Array.from(document.querySelectorAll('a'));
-                    const target = links.find(el => (el.innerText || '').trim().toLowerCase() === 'annual return');
+                    const links = Array.from(document.querySelectorAll('a, button'));
+                    const target = links.find(el => (el.innerText || '').trim().toLowerCase().startsWith('annual return'));
                     if (target) {
                         target.click();
                         return true;
