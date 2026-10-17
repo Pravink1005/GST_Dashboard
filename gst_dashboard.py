@@ -178,16 +178,18 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def connect_database(path: Path = DATABASE_PATH) -> sqlite3.Connection:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(path)
+def connect_database(path: Path | None = None) -> sqlite3.Connection:
+    target_path = DATABASE_PATH if path is None else path
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(target_path)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
 
 
-def initialize_database(path: Path = DATABASE_PATH) -> None:
-    with connect_database(path) as connection:
+def initialize_database(path: Path | None = None) -> None:
+    target_path = DATABASE_PATH if path is None else path
+    with connect_database(target_path) as connection:
         connection.executescript(SCHEMA)
         job_columns = {
             row["name"]
@@ -1761,6 +1763,13 @@ def api_start_portal_check(account: str, mode: str = "smart") -> dict[str, str]:
     from gst_portal_worker import start_portal_job
 
     return start_portal_job(account.strip(), sync_mode=mode.strip().lower())
+
+
+@app.post("/api/check-annual-returns")
+def api_start_annual_return_check(account: str = "") -> dict[str, str]:
+    from gst_portal_worker import start_annual_return_job
+
+    return start_annual_return_job(account.strip())
 
 
 @app.post("/api/portal-retry")

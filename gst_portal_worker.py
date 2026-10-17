@@ -442,3 +442,115 @@ def start_portal_job(
     except Exception:
         _job_lock.release()
         raise
+
+
+def _run_annual_return_job(
+    job_id: str,
+    account_id: str,
+) -> None:
+    try:
+        import gst_dashboard
+        import annual_return_crawler
+
+        _write_job(
+            job_id,
+            status="navigating",
+            phase="starting",
+            message="Launching browser for Annual Returns (GSTR-9 / GSTR-9C)...",
+        )
+
+        result = annual_return_crawler.crawl_annual_returns(
+            account_id=account_id,
+            progress_callback=lambda event: _report_progress(job_id, event),
+        )
+
+        years_checked = int(result.get("years_checked", 0))
+        pdfs_downloaded = int(result.get("pdfs_downloaded", 0))
+        gstr9_filed = int(result.get("gstr9_filed", 0))
+        gstr9c_filed = int(result.get("gstr9c_filed", 0))
+
+        message = (
+            f"Annual Returns check complete: {years_checked} financial year(s) evaluated; "
+            f"GSTR-9 Filed: {gstr9_filed}, GSTR-9C Filed: {gstr9c_filed}; "
+            f"{pdfs_downloaded} new PDF(s) archived."
+        )
+        _finish_job(
+            job_id,
+            status="completed",
+            message=message,
+            result={
+                "total_cases": years_checked,
+                "processed_cases": years_checked,
+                "new_ids": pdfs_downloaded,
+            },
+        )
+    except SystemExit as error:
+        message = str(error) or "The crawler exited before completing."
+        _finish_job(job_id, "failed", message)
+    except Exception as error:
+        err_msg = f"Annual Return check failed: {error}"
+        _finish_job(job_id, "failed", err_msg)
+    finally:
+        _job_lock.release()
+
+
+def start_annual_return_job(account_id: str = "") -> dict[str, str]:
+    """Initiate a dedicated background job to crawl Annual Returns (GSTR-9 / GSTR-9C)."""
+    import main as scraper
+    import gst_dashboard
+
+    accounts = scraper.resolve_accounts()
+    if not accounts:
+        raise HTTPException(
+            status_code=400,
+            detail="No GST accounts configured in config/accounts.json.",
+        )
+
+    clean_id = account_id.strip()
+    if not clean_id or clean_id.lower() in ("all", "all accounts"):
+        clean_id = scraper.sanitize_account_name(accounts[0].get("username") or "")
+
+    known_account = any(
+        scraper.sanitize_account_name(configured.get("username") or "") == clean_id
+        for configured in accounts
+    )
+    if not known_account:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Account '{clean_id}' is not configured in config/accounts.json.",
+        )
+
+    if not _job_lock.acquire(blocking=False):
+        raise HTTPException(
+            status_code=409,
+            detail="A portal task is already running. Please wait for it to finish.",
+        )
+
+    try:
+        job_id = str(uuid.uuid4())
+        now = gst_dashboard.utc_now()
+        with gst_dashboard.connect_database() as connection:
+            connection.execute(
+                """INSERT INTO portal_jobs(
+                    job_id, account_id, status, phase, message, started_at, updated_at
+                ) VALUES (?, ?, 'queued', 'queued', ?, ?, ?)""",
+                (
+                    job_id,
+                    clean_id,
+                    f"Annual Return check queued for {clean_id}.",
+                    now,
+                    now,
+                ),
+            )
+
+        thread = threading.Thread(
+            target=_run_annual_return_job,
+            args=(job_id, clean_id),
+            name=f"gst-annual-return-{clean_id}",
+            daemon=True,
+        )
+        thread.start()
+        return {"job_id": job_id, "status": "queued", "account_id": clean_id}
+    except Exception:
+        _job_lock.release()
+        raise

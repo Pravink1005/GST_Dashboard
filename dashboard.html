@@ -1578,6 +1578,22 @@
           <button class="secondary" id="refreshAnnualReturnBtn" type="button" style="min-height:36px; display:inline-flex; align-items:center; gap:6px;">
             <span>🔄</span> Refresh
           </button>
+          <button class="primary" id="annualReturnCheckBtn" type="button" style="min-height:36px; display:inline-flex; align-items:center; gap:6px; font-weight:600;">
+            <span>⚡</span> Check Annual Returns
+          </button>
+        </div>
+
+        <div id="annualReturnJobBanner" class="portal-job-banner" style="display:none; margin-bottom:16px; padding:12px 16px; border-radius:8px; border:1px solid var(--border); background:var(--card-bg, #fff);">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <span id="annualReturnJobIcon" style="font-size:18px;">⚡</span>
+              <div>
+                <strong id="annualReturnJobPhase" style="text-transform:capitalize; font-size:14px; color:var(--text, #1e293b);">Running Check</strong>
+                <div id="annualReturnJobMsg" style="font-size:13px; color:var(--text-muted, #64748b); margin-top:2px;">Checking Annual Returns...</div>
+              </div>
+            </div>
+            <div id="annualReturnJobStats" style="font-size:12px; font-weight:600; color:var(--accent, #2563eb);"></div>
+          </div>
         </div>
 
         <div class="table-wrap">
@@ -4880,7 +4896,119 @@
     }
     const refAnnRetBtn = document.getElementById('refreshAnnualReturnBtn');
     if (refAnnRetBtn) {
-      refAnnRetBtn.addEventListener('click', () => loadAnnualReturns().catch(error => showToast(error.message)));
+      refAnnRetBtn.addEventListener('click', () => {
+        loadAnnualReturns()
+          .then(() => showToast('Annual Returns refreshed.'))
+          .catch(error => showToast(error.message));
+      });
+    }
+
+    let activeAnnualReturnJobId = null;
+    const annRetCheckBtn = document.getElementById('annualReturnCheckBtn');
+    if (annRetCheckBtn) {
+      annRetCheckBtn.addEventListener('click', async () => {
+        const accountFilter = document.getElementById('annualReturnAccountFilter');
+        let account = accountFilter ? accountFilter.value.trim() : '';
+        if (!account) {
+          account = (portalAccount && portalAccount.value) || (state.accounts && state.accounts[0]?.account_id) || '';
+        }
+
+        if (!account) {
+          showToast('Please select or configure a GST account first.');
+          return;
+        }
+
+        annRetCheckBtn.disabled = true;
+        annRetCheckBtn.innerHTML = '<span>⏳</span> Checking Returns...';
+
+        const banner = document.getElementById('annualReturnJobBanner');
+        const jobPhase = document.getElementById('annualReturnJobPhase');
+        const jobMsg = document.getElementById('annualReturnJobMsg');
+        const jobStats = document.getElementById('annualReturnJobStats');
+        const jobIcon = document.getElementById('annualReturnJobIcon');
+
+        if (banner) {
+          banner.style.display = 'block';
+          if (jobPhase) jobPhase.textContent = 'Queued';
+          if (jobMsg) jobMsg.textContent = `Starting Annual Returns check for ${account}...`;
+          if (jobStats) jobStats.textContent = '';
+          if (jobIcon) jobIcon.textContent = '⚡';
+        }
+
+        try {
+          const resp = await fetch(`/api/check-annual-returns?account=${encodeURIComponent(account)}`, {
+            method: 'POST'
+          });
+          const result = await resp.json();
+          if (!resp.ok) {
+            throw new Error(result.detail || 'Could not start Annual Returns check.');
+          }
+
+          activeAnnualReturnJobId = result.job_id;
+          showToast(`Annual Returns check started for ${account}. Complete CAPTCHA in browser if prompted.`);
+          pollAnnualReturnJob(result.job_id, account);
+        } catch (err) {
+          annRetCheckBtn.disabled = false;
+          annRetCheckBtn.innerHTML = '<span>⚡</span> Check Annual Returns';
+          if (banner) banner.style.display = 'none';
+          showToast(err.message);
+        }
+      });
+    }
+
+    async function pollAnnualReturnJob(jobId, account) {
+      if (activeAnnualReturnJobId !== jobId) return;
+      const banner = document.getElementById('annualReturnJobBanner');
+      const jobPhase = document.getElementById('annualReturnJobPhase');
+      const jobMsg = document.getElementById('annualReturnJobMsg');
+      const jobStats = document.getElementById('annualReturnJobStats');
+      const jobIcon = document.getElementById('annualReturnJobIcon');
+      const checkBtn = document.getElementById('annualReturnCheckBtn');
+
+      try {
+        const resp = await fetch(`/api/portal-jobs/${encodeURIComponent(jobId)}`, {
+          cache: 'no-store',
+          headers: {
+            'Cache-Control': 'no-cache, no-store, must-revalidate',
+            'Pragma': 'no-cache',
+            'Expires': '0'
+          }
+        });
+        const job = await resp.json();
+        if (!resp.ok) throw new Error(job.detail || 'Could not read job status.');
+
+        if (banner) banner.style.display = 'block';
+        if (jobPhase) jobPhase.textContent = (job.phase || job.status || '').replaceAll('_', ' ');
+        if (jobMsg) jobMsg.textContent = job.message || 'Processing Annual Returns...';
+        if (jobStats && job.total_cases > 0) {
+          jobStats.textContent = `${job.processed_cases || 0} / ${job.total_cases} Years`;
+        }
+
+        if (terminalJobStatuses.has(job.status)) {
+          if (checkBtn) {
+            checkBtn.disabled = false;
+            checkBtn.innerHTML = '<span>⚡</span> Check Annual Returns';
+          }
+          if (job.status === 'completed') {
+            if (jobIcon) jobIcon.textContent = '✅';
+            await loadAnnualReturns();
+            showToast(job.message || 'Annual Returns check completed successfully!');
+            setTimeout(() => {
+              if (banner && activeAnnualReturnJobId === jobId) {
+                banner.style.display = 'none';
+              }
+            }, 8000);
+          } else {
+            if (jobIcon) jobIcon.textContent = '❌';
+            showToast(job.message || 'Annual Returns check finished with error.');
+          }
+          return;
+        }
+
+        setTimeout(() => pollAnnualReturnJob(jobId, account), 1200);
+      } catch (err) {
+        setTimeout(() => pollAnnualReturnJob(jobId, account), 2500);
+      }
     }
 
     const initialView = location.hash.slice(1);

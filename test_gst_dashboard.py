@@ -1452,6 +1452,78 @@ def test_annual_return_pdf_download_and_sync(tmp_path, monkeypatch):
     assert not_found.status_code == 404
 
 
+def test_check_annual_returns_api_and_worker_start(tmp_path, monkeypatch):
+    from unittest.mock import MagicMock
+    from fastapi.testclient import TestClient
+    from gst_dashboard import app, initialize_database, connect_database
+    import gst_portal_worker
+
+    test_db = tmp_path / "dashboard.sqlite3"
+    monkeypatch.setattr("gst_dashboard.DATABASE_PATH", test_db)
+    monkeypatch.setattr("gst_dashboard.BASE_DIR", tmp_path)
+    initialize_database(test_db)
+
+    # Mock accounts resolution
+    monkeypatch.setattr(
+        "main.resolve_accounts",
+        lambda: [{"username": "SRS_Imp17", "password": "mock_password"}],
+    )
+
+    # Mock Thread so background crawler doesn't execute during test
+    mock_thread = MagicMock()
+    monkeypatch.setattr("threading.Thread", lambda **kwargs: mock_thread)
+
+    client = TestClient(app)
+
+    # 1. Trigger annual return check
+    res = client.post("/api/check-annual-returns?account=SRS_Imp17")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["status"] == "queued"
+    assert data["account_id"] == "SRS_Imp17"
+    assert "job_id" in data
+    job_id = data["job_id"]
+
+    # 2. Verify job recorded in database
+    with connect_database(test_db) as conn:
+        job = conn.execute("SELECT * FROM portal_jobs WHERE job_id = ?", (job_id,)).fetchone()
+        assert job is not None
+        assert job["account_id"] == "SRS_Imp17"
+        assert job["status"] == "queued"
+
+    # 3. Test polling the job
+    job_res = client.get(f"/api/portal-jobs/{job_id}")
+    assert job_res.status_code == 200
+    assert job_res.json()["job_id"] == job_id
+
+    # 4. Clean up job lock
+    try:
+        gst_portal_worker._job_lock.release()
+    except RuntimeError:
+        pass
+
+
+def test_annual_return_crawler_parsing():
+    import annual_return_crawler
+
+    # Test Filed card text
+    filed_text = "Annual Return\nGSTR-9\nStatus - Filed\nVIEW GSTR-9 DOWNLOAD GSTR-9"
+    status, due_date = annual_return_crawler.parse_card_status(filed_text)
+    assert status == "Filed"
+    assert due_date == ""
+
+    # Test Due Date card text
+    pending_text = "Reconciliation Statement\nGSTR-9C\nDue Date - 31/12/2026\nINITIATE-FILING PREPARE OFFLINE"
+    status, due_date = annual_return_crawler.parse_card_status(pending_text)
+    assert status == "Not Filed"
+    assert due_date == "31/12/2026"
+
+    # Test empty text
+    status, due_date = annual_return_crawler.parse_card_status("")
+    assert status == "Not Filed"
+    assert due_date == ""
+
+
 
 
 
