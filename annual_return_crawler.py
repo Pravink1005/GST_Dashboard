@@ -154,31 +154,45 @@ def go_to_annual_returns(page) -> None:
         except Exception:
             pass
 
-    # Dispatch mouseover and tab show on Returns tab via JavaScript
-    page.evaluate("""
-        () => {
-            const returnsEl = Array.from(document.querySelectorAll('a')).find(el => el.textContent.trim().toLowerCase() === 'returns');
-            if (returnsEl) {
-                returnsEl.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-                returnsEl.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
-                if (window.jQuery && window.jQuery(returnsEl).tab) {
-                    window.jQuery(returnsEl).tab('show');
+    # Dispatch mouseover and mouseenter on Returns tab via JavaScript safely
+    try:
+        page.evaluate("""
+            () => {
+                const returnsEl = Array.from(document.querySelectorAll('a')).find(el => el.textContent.trim().toLowerCase() === 'returns');
+                if (returnsEl) {
+                    returnsEl.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+                    returnsEl.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+                    const parentLi = returnsEl.closest('li');
+                    if (parentLi) {
+                        parentLi.classList.add('open');
+                        parentLi.classList.add('active');
+                    }
                 }
             }
-        }
-    """)
+        """)
+    except Exception:
+        pass
 
     page.wait_for_timeout(500)
 
     # 4. Click 'Annual Return' link inside the Returns tab panel
     ar_found = False
     ar_link = page.locator("a").filter(has_text=re.compile(r"^\s*Annual\s*Return\s*$", re.I)).first
-    try:
-        if ar_link.is_visible(timeout=2500):
-            ar_link.click(timeout=5000, no_wait_after=True)
-            ar_found = True
-    except Exception:
-        pass
+    for _ in range(4):
+        try:
+            if ar_link.is_visible(timeout=1500):
+                ar_link.click(timeout=5000, no_wait_after=True)
+                ar_found = True
+                break
+        except Exception:
+            pass
+
+        # Keep hovering Returns parent li
+        try:
+            returns_link.locator("xpath=ancestor::li[1]").hover(timeout=1500)
+        except Exception:
+            pass
+        page.wait_for_timeout(500)
 
     if not ar_found:
         # Fallback 1: Force click with Playwright
@@ -191,7 +205,7 @@ def go_to_annual_returns(page) -> None:
     if not ar_found:
         # Fallback 2: JS evaluate click on the Annual Return anchor
         try:
-            ar_found = page.evaluate("""
+            res = page.evaluate("""
                 () => {
                     const links = Array.from(document.querySelectorAll('a'));
                     const target = links.find(el => (el.innerText || '').trim().toLowerCase() === 'annual return');
@@ -202,6 +216,8 @@ def go_to_annual_returns(page) -> None:
                     return false;
                 }
             """)
+            if res:
+                ar_found = True
         except Exception:
             pass
 
