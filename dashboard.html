@@ -4910,7 +4910,10 @@
         const accountFilter = document.getElementById('annualReturnAccountFilter');
         let account = accountFilter ? accountFilter.value.trim() : '';
         if (!account) {
-          account = (portalAccount && portalAccount.value) || (state.accounts && state.accounts[0]?.account_id) || '';
+          account = (accountFilter && accountFilter.options && accountFilter.options[1]?.value)
+            || (portalAccount && portalAccount.value)
+            || (state.accounts && state.accounts[0]?.account_id)
+            || 'SRS_Imp17';
         }
 
         if (!account) {
@@ -5000,6 +5003,8 @@
             }, 8000);
           } else {
             if (jobIcon) jobIcon.textContent = '❌';
+            if (jobPhase) jobPhase.textContent = 'Failed';
+            if (jobMsg) jobMsg.textContent = job.message || 'Annual Returns check finished with error.';
             showToast(job.message || 'Annual Returns check finished with error.');
           }
           return;

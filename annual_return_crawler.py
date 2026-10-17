@@ -153,7 +153,8 @@ def crawl_annual_returns(
         raise RuntimeError(f"Account '{account_id}' not found in configuration.")
 
     scraper.set_active_account(account_config)
-    annual_return_dir = Path(scraper.OUTPUT_DIR) / clean_account / "Annual_Return"
+    downloads_root = getattr(scraper, "PDF_ROOT", None) or getattr(gst_dashboard, "DOWNLOADS_DIR", "downloads")
+    annual_return_dir = Path(downloads_root) / clean_account / "Annual_Return"
     annual_return_dir.mkdir(parents=True, exist_ok=True)
 
     summary = {

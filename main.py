@@ -85,6 +85,7 @@ def resolve_download_root():
 
 
 PDF_ROOT = resolve_download_root()
+OUTPUT_DIR = PDF_ROOT
 
 
 def sanitize_account_name(value):
