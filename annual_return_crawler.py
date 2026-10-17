@@ -642,7 +642,9 @@ def crawl_annual_returns(
                 processed_cases=total_years,
                 message="Finalizing local disk sync for Annual Returns...",
             )
-            gst_dashboard.sync_annual_returns_from_disk(clean_account)
+            with gst_dashboard.connect_database() as conn:
+                gst_dashboard.sync_annual_returns_from_disk(conn, clean_account)
+                conn.commit()
 
         finally:
             try:

@@ -1570,8 +1570,21 @@ def api_save_submission(payload: SubmissionPayload) -> dict[str, Any]:
     return {"status": "saved", "submission": submission}
 
 
-def sync_annual_returns_from_disk(connection: sqlite3.Connection, account_filter: str = "") -> None:
+def sync_annual_returns_from_disk(
+    connection: sqlite3.Connection | str | None = None,
+    account_filter: str = "",
+) -> None:
     """Scan downloads/<account>/Annual_Return for existing GSTR-9/9C PDFs and index them."""
+    if isinstance(connection, str):
+        account_filter = connection
+        connection = None
+
+    if connection is None:
+        with connect_database() as conn:
+            sync_annual_returns_from_disk(conn, account_filter)
+            conn.commit()
+        return
+
     downloads_path = Path(DOWNLOADS_DIR)
     if not downloads_path.exists():
         return
