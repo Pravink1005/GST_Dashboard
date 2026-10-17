@@ -38,73 +38,172 @@ def emit_progress(
 def is_annual_return_page(page) -> bool:
     """Check if the current page is the File Annual Returns search page."""
     try:
-        url = page.url.lower()
-        if "annual-return" in url:
+        content = page.content().lower()
+        if "file annual returns" in content:
             return True
-        content = page.content()
-        return "file annual returns" in content.lower()
+        if "annual return" in content and "financial year" in content:
+            return True
     except Exception:
-        return False
+        pass
+    return False
 
 
-def get_fy_select(page):
-    """Find the Financial Year dropdown select element."""
+def get_fy_select(page, timeout_ms: int = 15000):
+    """Find the Financial Year dropdown select element with retries."""
     selectors = [
         "select[ng-model*='year']",
         "select[name*='year']",
         "select#fin_year",
         "select#year",
+        "label:has-text('Financial Year') ~ select",
+        "div:has(> label:has-text('Financial Year')) select",
         "select:has(option)",
         "select",
     ]
+    start_time = time.time()
+    while (time.time() - start_time) * 1000 < timeout_ms:
+        scraper.dismiss_popups(page)
+        for selector in selectors:
+            try:
+                candidates = page.locator(selector)
+                for i in range(candidates.count()):
+                    cand = candidates.nth(i)
+                    if cand.is_visible():
+                        opts = cand.locator("option").all_inner_texts()
+                        if opts and any("20" in opt for opt in opts):
+                            return cand
+            except Exception:
+                continue
+        page.wait_for_timeout(800)
+
+    # Fallback check: return any visible select
     for selector in selectors:
-        loc = page.locator(selector).first
         try:
-            if loc.is_visible(timeout=1500):
-                return loc
+            candidates = page.locator(selector)
+            for i in range(candidates.count()):
+                cand = candidates.nth(i)
+                if cand.is_visible():
+                    return cand
         except Exception:
             continue
+
+    # Debug screenshot on failure
+    debug_path = os.path.join(os.getcwd(), "annual_return_fy_debug.png")
+    try:
+        page.screenshot(path=debug_path, full_page=True)
+    except Exception:
+        pass
     return None
 
 
 def go_to_annual_returns(page) -> None:
-    """Navigate to the Annual Return page via direct URL or menu navigation."""
+    """Navigate to the Annual Return page via Services > Returns > Annual Return."""
     scraper.dismiss_popups(page)
 
-    # 1. Try direct navigation if already logged in
-    try:
-        page.goto("https://return.gst.gov.in/returns/auth/annual-return", timeout=12000)
-        scraper.wait_for_portal_settled(page)
-        scraper.dismiss_popups(page)
-    except Exception:
-        pass
-
-    if is_annual_return_page(page):
+    # 1. If we are already on the page with FY select visible, don't re-navigate
+    fy = get_fy_select(page, timeout_ms=1500)
+    if fy is not None:
         return
 
-    # 2. Fallback to portal menu navigation: Services -> Returns -> Annual Return
-    scraper.dismiss_popups(page)
-    for _ in range(4):
+    # 2. Hover and click 'Services'
+    scraper.dismiss_popups(page, max_attempts=2)
+    services_found = False
+    for attempt in range(4):
         try:
-            scraper._click_portal_link(page, "Services", timeout_ms=3000)
-            break
+            services_links = page.locator("a").filter(
+                has_text=re.compile(r"^\s*Services\s*$", re.I)
+            )
+            for i in range(services_links.count()):
+                s_link = services_links.nth(i)
+                if s_link.is_visible():
+                    try:
+                        s_link.locator("xpath=ancestor::li[1]").hover(timeout=2000)
+                    except Exception:
+                        pass
+                    s_link.click(timeout=3000, no_wait_after=True)
+                    services_found = True
+                    break
+            if services_found:
+                break
         except Exception:
             scraper.dismiss_popups(page, max_attempts=2)
             page.wait_for_timeout(1000)
 
-    try:
-        page.wait_for_load_state("networkidle", timeout=4000)
-    except Exception:
-        pass
+    if not services_found:
+        debug_path = os.path.join(os.getcwd(), "annual_return_nav_debug.png")
+        try:
+            page.screenshot(path=debug_path, full_page=True)
+        except Exception:
+            pass
+        raise TimeoutError("Could not click Services on the navigation bar.")
 
-    scraper._click_portal_link(page, "Returns", timeout_ms=4000)
-    try:
-        page.wait_for_load_state("networkidle", timeout=4000)
-    except Exception:
-        pass
+    page.wait_for_timeout(600)
+    scraper.dismiss_popups(page)
 
-    scraper._click_portal_link(page, "Annual Return", timeout_ms=5000)
+    # 3. Hover and click 'Returns' tab inside the Services menu
+    returns_found = False
+    for attempt in range(4):
+        try:
+            returns_links = page.locator("a").filter(
+                has_text=re.compile(r"^\s*Returns\s*$", re.I)
+            )
+            for i in range(returns_links.count()):
+                r_link = returns_links.nth(i)
+                if r_link.is_visible():
+                    try:
+                        r_link.locator("xpath=ancestor::li[1]").hover(timeout=2000)
+                    except Exception:
+                        pass
+                    r_link.click(timeout=3000, no_wait_after=True)
+                    returns_found = True
+                    break
+            if returns_found:
+                break
+        except Exception:
+            page.wait_for_timeout(800)
+
+    if not returns_found:
+        debug_path = os.path.join(os.getcwd(), "annual_return_nav_debug.png")
+        try:
+            page.screenshot(path=debug_path, full_page=True)
+        except Exception:
+            pass
+        raise TimeoutError("Could not click Returns inside the Services menu.")
+
+    page.wait_for_timeout(600)
+    scraper.dismiss_popups(page)
+
+    # 4. Click 'Annual Return' link inside Returns
+    ar_found = False
+    for attempt in range(4):
+        try:
+            ar_links = page.locator("a").filter(
+                has_text=re.compile(r"^\s*Annual\s*Return\s*$", re.I)
+            )
+            for i in range(ar_links.count()):
+                ar_link = ar_links.nth(i)
+                if ar_link.is_visible():
+                    ar_link.click(timeout=5000, no_wait_after=True)
+                    ar_found = True
+                    break
+            if ar_found:
+                break
+        except Exception:
+            page.wait_for_timeout(800)
+
+    if not ar_found:
+        debug_path = os.path.join(os.getcwd(), "annual_return_nav_debug.png")
+        try:
+            page.screenshot(path=debug_path, full_page=True)
+        except Exception:
+            pass
+        raise TimeoutError(
+            "Could not find or click 'Annual Return' in the Returns menu. "
+            f"Saved debug screenshot to {debug_path}."
+        )
+
     scraper.wait_for_portal_settled(page)
+    page.wait_for_timeout(2000)
     scraper.dismiss_popups(page)
 
 
