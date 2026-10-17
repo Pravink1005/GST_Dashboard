@@ -452,6 +452,32 @@
     .notice-card-actions { display: flex; align-items: center; justify-content: flex-start; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--surface-subtle); }
     .archive-empty { grid-column: 1 / -1; padding: 36px 16px; border: 1px dashed var(--line); border-radius: var(--radius-md); color: var(--text-muted); text-align: center; }
     
+    /* Archive Back Navigation Button */
+    .archive-back {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 36px;
+      padding: 0 16px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #334155;
+      background: #ffffff;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      margin-top: 6px;
+      margin-bottom: 20px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    }
+    .archive-back:hover {
+      background: var(--surface-subtle);
+      border-color: var(--line-strong);
+      color: var(--accent);
+      transform: translateX(-2px);
+    }
+    
     /* Table & Card Actions */
     .table-action {
       display: inline-flex; align-items: center; justify-content: center; gap: 5px;
@@ -1455,10 +1481,6 @@
           <h1>Accounts</h1>
           <p>Accounts, case categories, and notice records.</p>
         </section>
-        <div class="section-head archive-heading">
-          <h2>Choose an account</h2>
-          <button class="secondary" id="addAccountButton" type="button" aria-expanded="false">⚙️ Manage GST Accounts</button>
-        </div>
         <form class="account-entry" id="gstAccountForm" hidden>
           <label class="account-entry-field" for="gstUsername">GST username
             <input id="gstUsername" name="username" type="text" maxlength="120" autocomplete="username" required>
@@ -1473,16 +1495,20 @@
         </form>
         <section class="archive-browser" aria-label="Browse saved notice files">
           <div class="archive-level" id="archiveAccountsLevel">
+            <div class="section-head archive-heading" style="margin-bottom: 16px;">
+              <h2>Choose an account</h2>
+              <button class="secondary" id="addAccountButton" type="button" aria-expanded="false">⚙️ Manage GST Accounts</button>
+            </div>
             <div class="archive-grid" id="archiveAccountGrid"></div>
           </div>
           <div class="archive-level" id="archiveCategoriesLevel" hidden>
             <button class="secondary archive-back" type="button" data-archive-back="accounts">← All accounts</button>
-            <div class="section-head archive-heading"><h2 id="archiveAccountTitle">Case categories</h2></div>
+            <div class="section-head archive-heading" style="margin-bottom: 18px;"><h2 id="archiveAccountTitle">Case categories</h2></div>
             <div class="archive-grid" id="archiveCategoryGrid"></div>
           </div>
           <div class="archive-level" id="archiveFilesLevel" hidden>
             <button class="secondary archive-back" type="button" data-archive-back="categories">← Categories</button>
-            <div class="section-head archive-heading"><h2 id="archiveFilesTitle">Notice files</h2><span class="run-summary" id="archiveFileCount"></span></div>
+            <div class="section-head archive-heading" style="margin-bottom: 18px;"><h2 id="archiveFilesTitle">Notice files</h2><span class="run-summary" id="archiveFileCount"></span></div>
             <div class="archive-grid" id="archiveNoticeGrid"></div>
           </div>
         </section>
