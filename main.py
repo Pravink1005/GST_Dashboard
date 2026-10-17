@@ -3326,6 +3326,7 @@ def run_single_account(
         if target_identity is not None:
             retry_identities.update(notice_identity(row) for row in main_rows)
         print(f"Total rows collected: {len(portal_rows)}")
+        initial_est_seconds = int(len(main_rows) * 15) if main_rows else 0
         emit_progress(
             progress_callback,
             phase="comparison_complete",
@@ -3333,6 +3334,7 @@ def run_single_account(
             new_ids=len(new_notice_ids),
             retry_cases=len(retry_identities),
             total_cases=len(main_rows),
+            est_seconds_left=initial_est_seconds,
             message=(
                 f"Target case verified: {notice_identity_text(main_rows[0])}."
                 if target_identity is not None
@@ -3358,6 +3360,7 @@ def run_single_account(
                 phase="complete",
                 processed=0,
                 failed=0,
+                est_seconds_left=0,
                 message=no_cases_msg,
             )
             return {
@@ -3390,11 +3393,15 @@ def run_single_account(
         write_date_details_csv(enriched_rows, path=DATE_OUTPUT_CSV)
         print(f"Date details checkpoint saved to {DATE_OUTPUT_CSV}")
 
+        case_durations = []
         for index, row in enumerate(main_rows, start=1):
             saved_case_row = enriched_rows[row_output_indices[id(row)]]
             saved_artifacts_complete = has_complete_saved_case_artifacts(
                 saved_case_row
             )
+            avg_duration = (sum(case_durations) / len(case_durations)) if case_durations else 15.0
+            remaining_cases = len(main_rows) - (index - 1)
+            est_seconds_left = max(5, int(round(remaining_cases * avg_duration)))
             emit_progress(
                 progress_callback,
                 phase="processing",
@@ -3402,6 +3409,7 @@ def run_single_account(
                 total_cases=len(main_rows),
                 current_notice_id=row["Notice_Demand_Order_Id"],
                 failed=len(unresolved_notice_ids),
+                est_seconds_left=est_seconds_left,
                 message=f"Processing new case {index} of {len(main_rows)}",
             )
             print(
@@ -3802,6 +3810,11 @@ def run_single_account(
                             f"  (!) Could not return to notices list after "
                             f"{notice_identity_text(row)}: {return_error}"
                         )
+                duration = time.perf_counter() - notice_started
+                case_durations.append(duration)
+                avg_duration = sum(case_durations) / len(case_durations)
+                remaining_cases = len(main_rows) - index
+                est_seconds_left = max(0, int(round(remaining_cases * avg_duration)))
                 emit_progress(
                     progress_callback,
                     phase="processing",
@@ -3809,6 +3822,7 @@ def run_single_account(
                     total_cases=len(main_rows),
                     current_notice_id=row["Notice_Demand_Order_Id"],
                     failed=len(unresolved_notice_ids),
+                    est_seconds_left=est_seconds_left,
                     message=f"Finished case {index} of {len(main_rows)}",
                 )
         browser.close()
@@ -3835,6 +3849,7 @@ def run_single_account(
         processed=len(main_rows),
         total_cases=len(main_rows),
         failed=len(unresolved_notice_ids),
+        est_seconds_left=0,
         message="Portal check and new-case extraction finished.",
     )
     return {

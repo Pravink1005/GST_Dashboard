@@ -78,6 +78,7 @@ def _write_job(
         "pages_read",
         "notices_seen",
         "current_notice_id",
+        "est_seconds_left",
         "finished_at",
     }
     updates = {key: value for key, value in values.items() if key in allowed}
@@ -130,6 +131,7 @@ def _finish_job(
         "phase": "complete" if status != "failed" else "failed",
         "message": message,
         "finished_at": gst_dashboard.utc_now(),
+        "est_seconds_left": 0,
     }
     if result is not None:
         processed_cases = int(result.get("processed_cases", 0))

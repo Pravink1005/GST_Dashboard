@@ -373,3 +373,4 @@ def test_initialize_adds_retry_counter_to_existing_job_table(tmp_path):
         }
 
     assert "retry_cases" in columns
+    assert "est_seconds_left" in columns

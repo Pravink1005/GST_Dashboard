@@ -132,6 +132,7 @@ CREATE TABLE IF NOT EXISTS portal_jobs (
     pages_read INTEGER NOT NULL DEFAULT 0,
     notices_seen INTEGER NOT NULL DEFAULT 0,
     current_notice_id TEXT NOT NULL DEFAULT '',
+    est_seconds_left INTEGER NOT NULL DEFAULT 0,
     started_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     finished_at TEXT NOT NULL DEFAULT ''
@@ -180,6 +181,10 @@ def initialize_database(path: Path = DATABASE_PATH) -> None:
         if "retry_cases" not in job_columns:
             connection.execute(
                 "ALTER TABLE portal_jobs ADD COLUMN retry_cases INTEGER NOT NULL DEFAULT 0"
+            )
+        if "est_seconds_left" not in job_columns:
+            connection.execute(
+                "ALTER TABLE portal_jobs ADD COLUMN est_seconds_left INTEGER NOT NULL DEFAULT 0"
             )
         notice_columns = {
             row["name"]

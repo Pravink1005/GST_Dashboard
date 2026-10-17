@@ -169,6 +169,51 @@
       padding: 4px 10px; border-radius: 999px; background: var(--surface-subtle); color: var(--text-muted);
       font-size: 11px; font-weight: 600; text-align: right; border: 1px solid var(--line);
     }
+    .portal-time-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      border: 1px solid var(--line);
+      background: var(--surface-subtle);
+      color: var(--text-muted);
+      transition: all 0.2s ease;
+      white-space: nowrap;
+    }
+    .portal-time-badge.is-waiting {
+      background: rgba(245, 158, 11, 0.12);
+      color: #d97706;
+      border-color: rgba(245, 158, 11, 0.35);
+    }
+    .portal-time-badge.is-scanning {
+      background: rgba(59, 130, 246, 0.12);
+      color: #2563eb;
+      border-color: rgba(59, 130, 246, 0.35);
+    }
+    .portal-time-badge.is-running {
+      background: rgba(99, 102, 241, 0.12);
+      color: #4f46e5;
+      border-color: rgba(99, 102, 241, 0.35);
+      animation: pulse-badge 2s infinite ease-in-out;
+    }
+    .portal-time-badge.is-complete {
+      background: rgba(16, 185, 129, 0.12);
+      color: #059669;
+      border-color: rgba(16, 185, 129, 0.35);
+    }
+    .portal-time-badge.is-failed {
+      background: rgba(239, 68, 68, 0.12);
+      color: #dc2626;
+      border-color: rgba(239, 68, 68, 0.35);
+    }
+    @keyframes pulse-badge {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.85; }
+    }
     .progress-track { height: 5px; margin-top: 10px; overflow: hidden; background: #e2e8f0; border-radius: 999px; }
     .progress-fill { width: 0; height: 100%; background: linear-gradient(90deg, #2563eb, #3b82f6); border-radius: 999px; transition: width .35s ease; }
     .portal-progress[data-status="failed"], .portal-progress[data-status="completed_with_errors"] { border-left-color: var(--red); }
@@ -1373,7 +1418,10 @@
                 <div style="font-size:11px;color:var(--text-muted);font-weight:500;">Live crawler engine & progress monitor</div>
               </div>
             </div>
-            <span id="portalCounts">No portal check run yet</span>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end;">
+              <span id="portalTimeBadge" class="portal-time-badge" style="display:none;">⏱️ 0s</span>
+              <span id="portalCounts">No portal check run yet</span>
+            </div>
           </div>
           <div class="progress-track"><div class="progress-fill" id="portalProgressFill"></div></div>
           <p class="portal-message" id="portalMessage">Choose an account above to check for new notices or updates.</p>
@@ -2747,8 +2795,23 @@
       submissionForm.elements.notes.value = record.notes;
     }
 
+    let lastRenderedPortalJob = null;
+    let portalLiveTicker = null;
+
+    function formatTimeDuration(seconds) {
+      if (seconds == null || isNaN(seconds) || seconds < 0) return '0s';
+      const sec = Math.round(seconds);
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      if (m > 0) {
+        return s > 0 ? `${m}m ${s}s` : `${m}m`;
+      }
+      return `${s}s`;
+    }
+
     function renderPortalJob(job) {
       if (!job) return;
+      lastRenderedPortalJob = job;
       const reviewCount = manualReviewCases.length;
       const reviewResolved = job.status === 'completed_with_errors'
         && Number(job.failed_cases || 0) > 0
@@ -2786,6 +2849,88 @@
         ? Math.round((job.processed_cases / job.total_cases) * 100)
         : (terminalJobStatuses.has(job.status) ? 100 : 8);
       document.getElementById('portalProgressFill').style.width = `${percent}%`;
+
+      // Live Time Measure & Estimated Countdown Handling
+      const timeBadge = document.getElementById('portalTimeBadge');
+      if (timeBadge) {
+        if (job.status === 'idle') {
+          timeBadge.style.display = 'none';
+        } else {
+          timeBadge.style.display = 'inline-flex';
+          let elapsedSec = 0;
+          if (job.started_at) {
+            const startMs = new Date(job.started_at).getTime();
+            const endMs = job.finished_at ? new Date(job.finished_at).getTime() : Date.now();
+            if (!isNaN(startMs) && !isNaN(endMs)) {
+              elapsedSec = Math.max(0, Math.floor((endMs - startMs) / 1000));
+            }
+          }
+
+          if (reviewResolved) {
+            timeBadge.className = 'portal-time-badge is-complete';
+            timeBadge.textContent = '⏱️ Review Complete';
+          } else if (job.phase === 'queued' || job.status === 'queued') {
+            timeBadge.className = 'portal-time-badge is-scanning';
+            timeBadge.textContent = '⏱️ Starting...';
+          } else if (job.phase === 'waiting_login') {
+            timeBadge.className = 'portal-time-badge is-waiting';
+            timeBadge.textContent = `⏱️ Waiting for login & CAPTCHA [${formatTimeDuration(elapsedSec)}]`;
+          } else if (job.phase === 'navigating' || job.phase === 'scanning' || job.phase === 'preparing') {
+            timeBadge.className = 'portal-time-badge is-scanning';
+            timeBadge.textContent = `⏱️ Scanning notices... (~8s) [${formatTimeDuration(elapsedSec)}]`;
+          } else if (job.phase === 'comparison_complete' && (!job.total_cases || job.total_cases === 0)) {
+            timeBadge.className = 'portal-time-badge is-complete';
+            timeBadge.textContent = `⏱️ Up to date (${formatTimeDuration(elapsedSec)})`;
+          } else if (job.phase === 'processing' || (!terminalJobStatuses.has(job.status) && job.total_cases > 0)) {
+            timeBadge.className = 'portal-time-badge is-running';
+            const processed = Number(job.processed_cases || 0);
+            const total = Number(job.total_cases || 0);
+            const remaining = Math.max(0, total - processed);
+            const secLeft = (job.est_seconds_left != null && job.est_seconds_left > 0)
+              ? Number(job.est_seconds_left)
+              : Math.max(5, remaining * 15);
+            if (secLeft > 0 && remaining > 0) {
+              timeBadge.textContent = `⏱️ ~${formatTimeDuration(secLeft)} left (${processed}/${total})`;
+            } else {
+              timeBadge.textContent = `⏱️ Wrapping up (${processed}/${total})...`;
+            }
+          } else if (terminalJobStatuses.has(job.status)) {
+            if (job.status === 'failed') {
+              timeBadge.className = 'portal-time-badge is-failed';
+              timeBadge.textContent = `⏱️ Stopped (${formatTimeDuration(elapsedSec)})`;
+            } else {
+              timeBadge.className = 'portal-time-badge is-complete';
+              timeBadge.textContent = `⏱️ Finished in ${formatTimeDuration(elapsedSec)}`;
+            }
+          } else {
+            timeBadge.className = 'portal-time-badge';
+            timeBadge.textContent = `⏱️ ${job.phase || job.status}`;
+          }
+        }
+      }
+
+      // Live 1-second interval ticker for smooth countdown and elapsed timer
+      if (!terminalJobStatuses.has(job.status) && job.status !== 'idle') {
+        if (!portalLiveTicker) {
+          portalLiveTicker = setInterval(() => {
+            if (!activePortalJobId || !lastRenderedPortalJob || terminalJobStatuses.has(lastRenderedPortalJob.status)) {
+              clearInterval(portalLiveTicker);
+              portalLiveTicker = null;
+              return;
+            }
+            if (lastRenderedPortalJob.phase === 'processing' && lastRenderedPortalJob.est_seconds_left > 2) {
+              lastRenderedPortalJob.est_seconds_left -= 1;
+            }
+            renderPortalJob(lastRenderedPortalJob);
+          }, 1000);
+        }
+      } else {
+        if (portalLiveTicker) {
+          clearInterval(portalLiveTicker);
+          portalLiveTicker = null;
+        }
+      }
+
       const jobIsActive = !terminalJobStatuses.has(job.status) && job.status !== 'idle';
       portalCheckButton.disabled = jobIsActive;
       if (portalDeepSyncButton) portalDeepSyncButton.disabled = jobIsActive;
