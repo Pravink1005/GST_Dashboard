@@ -449,8 +449,10 @@ def _run_annual_return_job(
     account_id: str,
 ) -> None:
     try:
+        import importlib
         import gst_dashboard
         import annual_return_crawler
+        annual_return_crawler = importlib.reload(annual_return_crawler)
 
         _write_job(
             job_id,
