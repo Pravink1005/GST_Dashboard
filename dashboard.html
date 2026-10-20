@@ -1578,7 +1578,7 @@
             <option value="">All accounts</option>
           </select>
           <select id="annualReturnFyScopeFilter" style="min-width:180px;">
-            <option value="last3" selected>Last 3 Statutory Years</option>
+            <option value="last3" selected>Last 3 Years (2025-26, 2024-25, 2023-24)</option>
             <option value="all">All Available Years</option>
           </select>
           <select id="annualReturnStatusFilter" style="min-width:150px;">
@@ -3181,6 +3181,7 @@
         const curAnnAcc = annualReturnAccountFilter.value;
         annualReturnAccountFilter.innerHTML = '<option value="">All accounts</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)}</option>`).join('');
         annualReturnAccountFilter.value = state.accounts.some(account => account.account_id === curAnnAcc) ? curAnnAcc : '';
+        if (typeof updateAnnualReturnCheckBtnLabel === 'function') updateAnnualReturnCheckBtnLabel();
       }
       const selectedPortalAccount = portalAccount.value;
       portalAccount.innerHTML = '<option value="">Choose account</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)}</option>`).join('');
@@ -4803,8 +4804,9 @@
 
       let scopedRows = groupedRows;
       if (selectedFyScope === 'last3') {
-        const completedYears = Array.from(new Set(groupedRows.map(r => r.financial_year).filter(y => y <= '2024-25'))).slice(0, 3);
-        const targetYears = completedYears.length ? completedYears : ['2024-25', '2023-24', '2022-23'];
+        const allYears = Array.from(new Set(groupedRows.map(r => r.financial_year).filter(Boolean)));
+        allYears.sort((a, b) => b.localeCompare(a));
+        const targetYears = allYears.length >= 3 ? allYears.slice(0, 3) : ['2025-26', '2024-25', '2023-24'];
         scopedRows = groupedRows.filter(r => targetYears.includes(r.financial_year));
       }
 
@@ -4904,11 +4906,30 @@
           </tr>
         `;
       }).join('');
+      if (typeof updateAnnualReturnCheckBtnLabel === 'function') updateAnnualReturnCheckBtnLabel();
+    }
+
+    function updateAnnualReturnCheckBtnLabel() {
+      const filter = document.getElementById('annualReturnAccountFilter');
+      const btn = document.getElementById('annualReturnCheckBtn');
+      if (!btn) return;
+      const selected = filter ? filter.value.trim() : '';
+      if (selected) {
+        btn.innerHTML = `<span>⚡</span> Check Annual Returns (<strong>${escapeHtml(selected)}</strong>)`;
+        btn.title = `Run Annual Returns check for ${escapeHtml(selected)}`;
+      } else {
+        const defAcc = (filter && filter.options && filter.options[1]?.value) || (state.accounts && state.accounts[0]?.account_id) || 'SRS_Imp17';
+        btn.innerHTML = `<span>⚡</span> Check Annual Returns (<strong>${escapeHtml(defAcc)}</strong>)`;
+        btn.title = `Run Annual Returns check for ${escapeHtml(defAcc)} (Select a different account in the dropdown above to switch)`;
+      }
     }
 
     const annRetAccFilter = document.getElementById('annualReturnAccountFilter');
     if (annRetAccFilter) {
-      annRetAccFilter.addEventListener('change', () => loadAnnualReturns().catch(error => showToast(error.message)));
+      annRetAccFilter.addEventListener('change', () => {
+        updateAnnualReturnCheckBtnLabel();
+        loadAnnualReturns().catch(error => showToast(error.message));
+      });
     }
     const annRetFyScopeFilter = document.getElementById('annualReturnFyScopeFilter');
     if (annRetFyScopeFilter) {
