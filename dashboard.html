@@ -1522,6 +1522,14 @@
           <p>Financial year filing status, statutory due dates, and offline GSTR-9 and GSTR-9C PDF archive.</p>
         </section>
 
+        <div class="statutory-notice-banner" style="display:flex; align-items:flex-start; gap:10px; padding:12px 16px; background:rgba(37,99,235,0.06); border:1px solid rgba(37,99,235,0.2); border-radius:8px; margin-bottom:18px; font-size:13px; line-height:1.5;">
+          <span style="font-size:18px; line-height:1;">ℹ️</span>
+          <div>
+            <strong style="color:var(--accent, #2563eb);">Statutory Filing Guidelines:</strong>
+            Form <strong>GSTR-9</strong> (Annual Return) is mandatory for regular taxpayers. Form <strong>GSTR-9C</strong> (Reconciliation Statement) is only required if aggregate annual turnover exceeds <strong>₹5 Crore</strong>; taxpayers below ₹5 Cr are statutory exempt.
+          </div>
+        </div>
+
         <section class="metrics" aria-label="Annual Return totals" style="margin-bottom:20px;">
           <div class="metric">
             <div class="metric-top">
@@ -1568,6 +1576,10 @@
         <div class="filters" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:16px;">
           <select id="annualReturnAccountFilter" style="min-width:180px;">
             <option value="">All accounts</option>
+          </select>
+          <select id="annualReturnFyScopeFilter" style="min-width:180px;">
+            <option value="last3" selected>Last 3 Statutory Years</option>
+            <option value="all">All Available Years</option>
           </select>
           <select id="annualReturnStatusFilter" style="min-width:150px;">
             <option value="">All Statuses</option>
@@ -4753,7 +4765,9 @@
       const searchInput = document.getElementById('annualReturnSearchInput');
       const tbody = document.getElementById('annualReturnTableBody');
 
+      const fyScopeFilter = document.getElementById('annualReturnFyScopeFilter');
       const selectedAccount = accountFilter ? accountFilter.value.trim().toLowerCase() : '';
+      const selectedFyScope = fyScopeFilter ? fyScopeFilter.value : 'last3';
       const selectedStatus = statusFilter ? statusFilter.value.trim().toLowerCase() : '';
       const searchQuery = searchInput ? searchInput.value.trim().toLowerCase() : '';
 
@@ -4785,8 +4799,16 @@
       });
 
       const groupedRows = Array.from(groupedMap.values());
+      groupedRows.sort((a, b) => (b.financial_year || '').localeCompare(a.financial_year || ''));
 
-      const filtered = groupedRows.filter(row => {
+      let scopedRows = groupedRows;
+      if (selectedFyScope === 'last3') {
+        const completedYears = Array.from(new Set(groupedRows.map(r => r.financial_year).filter(y => y <= '2024-25'))).slice(0, 3);
+        const targetYears = completedYears.length ? completedYears : ['2024-25', '2023-24', '2022-23'];
+        scopedRows = groupedRows.filter(r => targetYears.includes(r.financial_year));
+      }
+
+      const filtered = scopedRows.filter(row => {
         if (selectedAccount && row.account_id.toLowerCase() !== selectedAccount) return false;
         if (selectedStatus === 'filed') {
           const g9Filed = (row.gstr9?.status || '').toLowerCase() === 'filed';
@@ -4852,10 +4874,15 @@
               ? '<span style="color:var(--text-muted);font-size:11px;">PDF on portal</span>'
               : '');
 
+        const exemptHint = (formLabel === 'GSTR-9C' && !isFiled)
+          ? '<span style="font-size:10.5px;color:var(--text-muted,#64748b);background:rgba(100,116,139,0.08);padding:1px 6px;border-radius:3px;border:1px solid rgba(100,116,139,0.2);">Exempt if &lt; ₹5 Cr</span>'
+          : '';
+
         return `
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             ${badge}
             ${downloadBtn}
+            ${exemptHint}
           </div>
         `;
       }
@@ -4882,6 +4909,10 @@
     const annRetAccFilter = document.getElementById('annualReturnAccountFilter');
     if (annRetAccFilter) {
       annRetAccFilter.addEventListener('change', () => loadAnnualReturns().catch(error => showToast(error.message)));
+    }
+    const annRetFyScopeFilter = document.getElementById('annualReturnFyScopeFilter');
+    if (annRetFyScopeFilter) {
+      annRetFyScopeFilter.addEventListener('change', renderAnnualReturns);
     }
     const annRetStatusFilter = document.getElementById('annualReturnStatusFilter');
     if (annRetStatusFilter) {
