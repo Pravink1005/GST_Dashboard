@@ -294,8 +294,9 @@ def collect_extra_banner_columns(rows):
                 ordered.append(key)
     return ordered
 
+# Account credentials are resolved dynamically via config/accounts.json or .env
 if not USERNAME or not PASSWORD:
-    sys.exit("ERROR: GST_USERNAME / GST_PASSWORD not found in .env")
+    pass
 
 
 def safe_write_csv(path, fieldnames, rows, encoding="utf-8-sig"):
@@ -518,6 +519,80 @@ def read_login_error(page) -> str | None:
     return None
 
 
+def is_request_rejected(page) -> bool:
+    """Check if the GST portal WAF / F5 BIG-IP has rejected the request."""
+    try:
+        title = (page.title() or "").lower()
+        if "rejected" in title or "request rejected" in title:
+            return True
+        content = (page.content() or "").lower()
+        if "the requested url was rejected" in content or "your support id is" in content:
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def open_login_page(page, max_retries: int = 3, wait_seconds: int = 5) -> bool:
+    """
+    Open the GST portal login page with automatic WAF 'Request Rejected' recovery.
+    Enters via the public home page (https://www.gst.gov.in) to establish valid
+    firewall handshake cookies. On later attempts (retries), waits and clears
+    cookies before re-attempting.
+    """
+    for attempt in range(1, max_retries + 1):
+        try:
+            if attempt > 1:
+                print(f"  [WAF Recovery] Retrying login page (attempt {attempt}/{max_retries}). Clearing cookies and waiting {wait_seconds}s...")
+                try:
+                    page.context.clear_cookies()
+                except Exception:
+                    pass
+                page.wait_for_timeout(wait_seconds * 1000)
+
+            # Step 1: Navigate to public home page first to receive F5 BIG-IP handshake cookies
+            print(f"  Navigating to GST Portal homepage (attempt {attempt}/{max_retries})...")
+            page.goto("https://www.gst.gov.in", timeout=25000, wait_until="domcontentloaded")
+            page.wait_for_timeout(1000)
+
+            if is_request_rejected(page):
+                print(f"  [WAF Rejected] Homepage rejected on attempt {attempt}.")
+                continue
+
+            # Step 2: Navigate to or click login
+            login_link = page.locator("a[href*='/services/login'], a:has-text('Login')").first
+            if login_link.is_visible(timeout=3000):
+                login_link.click()
+            else:
+                page.goto(LOGIN_URL, timeout=25000, wait_until="domcontentloaded")
+
+            page.wait_for_timeout(1500)
+
+            if is_request_rejected(page):
+                print(f"  [WAF Rejected] Login URL was rejected by portal firewall on attempt {attempt}.")
+                go_back = page.locator("a:has-text('Go Back')").first
+                if go_back.is_visible(timeout=1500):
+                    go_back.click()
+                    page.wait_for_timeout(2000)
+                continue
+
+            page.wait_for_selector("#username", timeout=8000)
+            print("  [OK] GST Portal login page loaded successfully.")
+            return True
+
+        except Exception as err:
+            print(f"  [!] open_login_page attempt {attempt} error: {err}")
+            page.wait_for_timeout(2000)
+
+    # Fallback direct navigation
+    try:
+        page.goto(LOGIN_URL, timeout=25000)
+        page.wait_for_timeout(1000)
+        return not is_request_rejected(page)
+    except Exception:
+        return False
+
+
 def wait_for_manual_login(page, timeout_seconds=180, progress_callback=None):
     """
     Automated CAPTCHA solver and login sequence using ddddocr with fallback to manual entry.
@@ -525,6 +600,9 @@ def wait_for_manual_login(page, timeout_seconds=180, progress_callback=None):
     """
     target_user = USERNAME or ""
     target_pass = PASSWORD or ""
+
+    if is_request_rejected(page):
+        open_login_page(page)
 
     try:
         page.fill("#username", target_user, timeout=5000)
@@ -1307,7 +1385,7 @@ def return_to_notices_list(page, list_url=None):
        page.get_by_text("session is expired", exact=False).count() > 0 or \
        page.get_by_text("permission to access", exact=False).count() > 0:
         print("  ⚠ Session expired, logging back in...")
-        page.goto(LOGIN_URL)
+        open_login_page(page)
         page.wait_for_timeout(1000)
         wait_for_manual_login(page)
         dismiss_popups(page)
@@ -2091,7 +2169,7 @@ def reopen_notice_detail(page, row, notice_label, context, list_url=None):
             page = open_pages[-1]
         else:
             page = context.new_page()
-            page.goto(LOGIN_URL)
+            open_login_page(page)
             wait_for_manual_login(page)
             go_to_notices_and_orders(page)
     else:
@@ -3282,7 +3360,7 @@ def run_single_account(
         context = browser.new_context(accept_downloads=True)
         page = context.new_page()
 
-        page.goto(LOGIN_URL)
+        open_login_page(page)
         emit_progress(
             progress_callback,
             phase="waiting_login",
