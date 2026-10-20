@@ -536,13 +536,17 @@ def is_request_rejected(page) -> bool:
 def open_login_page(page, max_retries: int = 3, wait_seconds: int = 5) -> bool:
     """
     Open the GST portal login page with automatic WAF 'Request Rejected' recovery.
-    Enters via the public home page (https://www.gst.gov.in) to establish valid
-    firewall handshake cookies. On later attempts (retries), waits and clears
-    cookies before re-attempting.
+    Tries direct login URL first. If rejected by WAF, enters via the public home
+    page (https://www.gst.gov.in), clears cookies on later tries, and waits.
     """
     for attempt in range(1, max_retries + 1):
         try:
-            if attempt > 1:
+            if attempt == 1:
+                # Direct navigation to login page
+                page.goto(LOGIN_URL, timeout=25000, wait_until="domcontentloaded")
+                page.wait_for_timeout(1000)
+            else:
+                # WAF recovery: wait, clear cookies, route through public home page
                 print(f"  [WAF Recovery] Retrying login page (attempt {attempt}/{max_retries}). Clearing cookies and waiting {wait_seconds}s...")
                 try:
                     page.context.clear_cookies()
@@ -550,30 +554,26 @@ def open_login_page(page, max_retries: int = 3, wait_seconds: int = 5) -> bool:
                     pass
                 page.wait_for_timeout(wait_seconds * 1000)
 
-            # Step 1: Navigate to public home page first to receive F5 BIG-IP handshake cookies
-            print(f"  Navigating to GST Portal homepage (attempt {attempt}/{max_retries})...")
-            page.goto("https://www.gst.gov.in", timeout=25000, wait_until="domcontentloaded")
-            page.wait_for_timeout(1000)
+                print(f"  Navigating via GST Portal homepage (attempt {attempt}/{max_retries})...")
+                page.goto("https://www.gst.gov.in", timeout=25000, wait_until="domcontentloaded")
+                page.wait_for_timeout(1000)
 
-            if is_request_rejected(page):
-                print(f"  [WAF Rejected] Homepage rejected on attempt {attempt}.")
-                continue
+                # Dismiss announcement popup if present
+                for popup_close_sel in ["#lbnrPopup .close", ".lbnr-popup .close", ".lbnr-popup button", "button[aria-label='Close']"]:
+                    try:
+                        btn = page.locator(popup_close_sel).first
+                        if btn.is_visible(timeout=1000):
+                            btn.click()
+                            page.wait_for_timeout(500)
+                            break
+                    except Exception:
+                        pass
 
-            # Step 2: Navigate to or click login
-            login_link = page.locator("a[href*='/services/login'], a:has-text('Login')").first
-            if login_link.is_visible(timeout=3000):
-                login_link.click()
-            else:
                 page.goto(LOGIN_URL, timeout=25000, wait_until="domcontentloaded")
-
-            page.wait_for_timeout(1500)
+                page.wait_for_timeout(1500)
 
             if is_request_rejected(page):
                 print(f"  [WAF Rejected] Login URL was rejected by portal firewall on attempt {attempt}.")
-                go_back = page.locator("a:has-text('Go Back')").first
-                if go_back.is_visible(timeout=1500):
-                    go_back.click()
-                    page.wait_for_timeout(2000)
                 continue
 
             page.wait_for_selector("#username", timeout=8000)
@@ -582,11 +582,10 @@ def open_login_page(page, max_retries: int = 3, wait_seconds: int = 5) -> bool:
 
         except Exception as err:
             print(f"  [!] open_login_page attempt {attempt} error: {err}")
-            page.wait_for_timeout(2000)
+            page.wait_for_timeout(1500)
 
-    # Fallback direct navigation
     try:
-        page.goto(LOGIN_URL, timeout=25000)
+        page.goto(LOGIN_URL, timeout=20000)
         page.wait_for_timeout(1000)
         return not is_request_rejected(page)
     except Exception:
