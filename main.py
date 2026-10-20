@@ -501,6 +501,12 @@ def fill_and_submit_login_captcha(page, digits: str):
 
 def read_login_error(page) -> str | None:
     """Check if an error banner is visible."""
+    try:
+        content_lower = (page.content() or "").lower()
+        if "the requested url was rejected" in content_lower or "request rejected" in page.title().lower():
+            return "Firewall rejected the request (WAF block). Click [Go Back] or refresh."
+    except Exception:
+        pass
     for sel in [
         ".alert-danger",
         ".error-msg",
@@ -592,6 +598,19 @@ def wait_for_manual_login(page, timeout_seconds=180, progress_callback=None):
                 print(f"[OK] Automated login successful on attempt {submission_attempt} (scan #{scan_count})!")
                 break
             except PWTimeout:
+                try:
+                    content_lower = (page.content() or "").lower()
+                    if "the requested url was rejected" in content_lower or "request rejected" in page.title().lower():
+                        print("  [!] Portal WAF rejected request. Clicking [Go Back] to restore login form...")
+                        go_back = page.locator("a:has-text('Go Back')").first
+                        if go_back.is_visible(timeout=1500):
+                            go_back.click()
+                            page.wait_for_timeout(2000)
+                        else:
+                            page.goto(LOGIN_URL, timeout=15000)
+                            page.wait_for_timeout(1000)
+                except Exception:
+                    pass
                 err_msg = read_login_error(page)
                 if err_msg:
                     print(f"  [-] Login rejected: {err_msg}")
@@ -3278,8 +3297,22 @@ def run_single_account(
     unresolved_notice_ids = []
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=False, slow_mo=100)
-        context = browser.new_context(accept_downloads=True)
+        browser = p.chromium.launch(
+            headless=False,
+            slow_mo=100,
+            args=[
+                "--disable-blink-features=AutomationControlled",
+                "--no-sandbox",
+                "--disable-infobars",
+                "--disable-dev-shm-usage",
+            ],
+        )
+        context = browser.new_context(
+            accept_downloads=True,
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            viewport={"width": 1366, "height": 768},
+        )
+        context.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
         page = context.new_page()
 
         page.goto(LOGIN_URL)
