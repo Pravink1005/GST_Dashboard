@@ -393,12 +393,13 @@ def crawl_annual_returns(
             ]
             fy_list = sorted(set(fy_list), reverse=True)
 
-            if not fy_list:
-                # Default standard financial years as fallback
+            # User requirement: Last 3 completed statutory financial years (2024-25, 2023-24, 2022-23)
+            # Exclude ongoing un-due fiscal years (such as 2025-26) so all 3 evaluated years are completed compliance periods
+            completed_years = [y for y in fy_list if y <= "2024-25"]
+            if completed_years:
+                fy_list = completed_years[:3]
+            else:
                 fy_list = ["2024-25", "2023-24", "2022-23"]
-
-            # User requirement: last 3 financial years is enough
-            fy_list = fy_list[:3]
 
             total_years = len(fy_list)
             summary["years_checked"] = total_years
