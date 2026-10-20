@@ -354,22 +354,8 @@ def crawl_annual_returns(
     }
 
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(
-            headless=False,
-            slow_mo=100,
-            args=[
-                "--disable-blink-features=AutomationControlled",
-                "--no-sandbox",
-                "--disable-infobars",
-                "--disable-dev-shm-usage",
-            ],
-        )
-        context = browser.new_context(
-            accept_downloads=True,
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-            viewport={"width": 1366, "height": 768},
-        )
-        context.add_init_script("Object.defineProperty(navigator, 'webdriver', {get: () => undefined})")
+        browser = playwright.chromium.launch(headless=False, slow_mo=100)
+        context = browser.new_context(accept_downloads=True)
         page = context.new_page()
 
         try:
@@ -380,15 +366,6 @@ def crawl_annual_returns(
                 message="Complete CAPTCHA and login in the opened GST browser.",
             )
             page.goto(scraper.LOGIN_URL)
-            if "rejected" in page.title().lower() or "the requested url was rejected" in (page.content() or "").lower():
-                go_back = page.locator("a:has-text('Go Back')").first
-                if go_back.is_visible(timeout=1500):
-                    go_back.click()
-                    page.wait_for_timeout(1500)
-                else:
-                    page.goto("https://www.gst.gov.in", timeout=15000)
-                    page.wait_for_timeout(1000)
-                    page.goto(scraper.LOGIN_URL)
             scraper.wait_for_manual_login(page, progress_callback=progress_callback)
             page.wait_for_timeout(1500)
             scraper.dismiss_popups(page)
