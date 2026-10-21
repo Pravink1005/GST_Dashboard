@@ -1743,37 +1743,91 @@
     .metric-value { font-family: "Bahnschrift", "Aptos Display", "Segoe UI", sans-serif; font-size: 29px; letter-spacing: 0; }
     .section-head { margin-bottom: 14px; }
     .filters { padding: 12px 14px; border-radius: 7px 7px 0 0; box-shadow: none; }
-    th { background: #f2f5f1; color: #52635b; letter-spacing: .08em; }
-    td { color: #34443c; }
-    tbody tr.notice-row-main:hover { background: #f5f8f4; }
-    tbody tr.expanded { background: #edf5f0; }
-    .status-pill, .status-tag, .status-badge, .tag { border-radius: 4px; }
-    .status-pill.warning, .status-tag.submitted, .status-badge.warning { color: #875817; }
-    .action-btn-timeline, .table-action[data-view-journey] {
-      background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border);
+    /* Proper theme-variable styling for Legend, Journey Cards, and Table Headers */
+    .table-legend-bar {
+      display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 10px 14px;
+      background: var(--surface); border: 1px solid var(--line); border-bottom: 0;
+      border-radius: var(--radius-md) var(--radius-md) 0 0; font-size: 11.5px; color: var(--text-muted);
     }
-    .action-btn-timeline:hover, .table-action[data-view-journey]:hover { background: #d8edf0; }
-    .table-legend-bar { background: #f4f7fa; }
-    .notice-detail-row { background: #f4f7fa; }
+    .notice-detail-row { background: var(--surface-subtle); }
     .detail-card { border-radius: 5px; }
     .view-intro { padding-top: 28px; }
-    .archive-account, .category-card, .notice-card { padding: 17px; }
-    .archive-account:hover, .category-card:hover, .notice-card:hover,
-    .case-card:hover { box-shadow: var(--shadow-md); border-color: var(--line-strong); }
-    .account-name, .category-name { font-weight: 750; }
-    .case-card-header, .journey-table-header, .journey-card-header { background: #f1f5f8; }
-    .case-id-badge { color: var(--accent); letter-spacing: 0; }
-    .journey-category-card { border-width: 1px; }
-    .journey-category-card.active { border-color: var(--accent); background: #f0f7f8; box-shadow: none; }
+    .case-card-header, .journey-table-header, .journey-card-header {
+      background: var(--surface-subtle);
+      border-bottom: 1px solid var(--line);
+    }
+    .journey-category-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      color: var(--text);
+    }
+    .journey-category-card.active {
+      border-color: var(--accent);
+      background: linear-gradient(180deg, var(--surface) 0%, var(--surface-subtle) 100%);
+      box-shadow: 0 4px 16px rgba(37, 99, 235, 0.12);
+    }
     .journey-category-card:hover { transform: none; box-shadow: var(--shadow-md); }
-    .journey-stage-badge.stage0 { background: #e7f3f5; color: #0e7c88; border-color: #b8dbe0; }
-    .journey-stage-badge.stage1 { background: #eaf1f8; color: #315f83; border-color: #c7d8e7; }
-    .journey-stage-badge.stage2 { background: var(--amber-soft); color: #875817; border-color: #ead8b6; }
+    .journey-stage-badge.stage0 { background: rgba(109, 40, 217, 0.12); color: #7c3aed; border: 1px solid rgba(109, 40, 217, 0.25); }
+    .journey-stage-badge.stage1 { background: rgba(37, 99, 235, 0.12); color: #2563eb; border: 1px solid rgba(37, 99, 235, 0.25); }
+    .journey-stage-badge.stage2 { background: rgba(217, 119, 6, 0.12); color: #d97706; border: 1px solid rgba(217, 119, 6, 0.25); }
     .toast { background: var(--primary); border-radius: 6px; }
-    .modal-backdrop { background: rgba(18, 42, 62, .62) !important; }
-    .modal-box { border-radius: 8px; }
-    .modal-header { background: var(--surface); }
-    .modal-account-row { border-radius: 5px; }
+
+    /* Dark Mode Overrides for Legend Bar, Table Headers, and Journey Stage Cards */
+    html[data-theme="dark"] .table-legend-bar {
+      background: #111827 !important;
+      border-color: #1f2937 !important;
+      color: #9ca3af !important;
+    }
+    html[data-theme="dark"] .journey-table-header,
+    html[data-theme="dark"] .case-card-header,
+    html[data-theme="dark"] .journey-card-header {
+      background: #162032 !important;
+      border-bottom-color: #1f2937 !important;
+      color: #f9fafb !important;
+    }
+    html[data-theme="dark"] .journey-category-card {
+      background: #111827 !important;
+      border-color: #1f2937 !important;
+      color: #f9fafb !important;
+    }
+    html[data-theme="dark"] .journey-category-card:hover {
+      border-color: #374151 !important;
+      background: #162032 !important;
+    }
+    html[data-theme="dark"] .journey-category-card.active {
+      background: #18253b !important;
+      border-color: #3b82f6 !important;
+      box-shadow: 0 4px 16px rgba(59, 130, 246, 0.25) !important;
+    }
+    html[data-theme="dark"] .journey-category-card .category-title {
+      color: #f9fafb !important;
+    }
+    html[data-theme="dark"] .journey-category-card .category-desc {
+      color: #9ca3af !important;
+    }
+    html[data-theme="dark"] .journey-category-card .category-stats-row {
+      background: #0b0f19 !important;
+      border-color: #1f2937 !important;
+    }
+    html[data-theme="dark"] .journey-table-card {
+      background: #111827 !important;
+      border-color: #1f2937 !important;
+    }
+    html[data-theme="dark"] .journey-stage-badge.stage0 {
+      background: rgba(109, 40, 217, 0.25) !important;
+      color: #c4b5fd !important;
+      border-color: rgba(109, 40, 217, 0.45) !important;
+    }
+    html[data-theme="dark"] .journey-stage-badge.stage1 {
+      background: rgba(59, 130, 246, 0.25) !important;
+      color: #93c5fd !important;
+      border-color: rgba(59, 130, 246, 0.45) !important;
+    }
+    html[data-theme="dark"] .journey-stage-badge.stage2 {
+      background: rgba(245, 158, 11, 0.25) !important;
+      color: #fde68a !important;
+      border-color: rgba(245, 158, 11, 0.45) !important;
+    }
     @media (max-width: 900px) {
       .shell { padding-right: 22px; padding-left: 22px; }
       header > div { flex-wrap: wrap; gap: 10px !important; }
@@ -3674,6 +3728,70 @@
       }
     }
 
+    let latestDashboardState = null;
+
+    function renderDashboardMetrics() {
+      if (!latestDashboardState) return;
+      const state = latestDashboardState;
+      const selectedAccount = (portalAccount && portalAccount.value) ? portalAccount.value.trim() : '';
+
+      const accountTotalEl = document.getElementById('accountTotal');
+      const caseTotalEl = document.getElementById('caseTotal');
+      const noticeTotalEl = document.getElementById('noticeTotal');
+      const pdfTotalEl = document.getElementById('pdfTotal');
+      const newIdsLastDayEl = document.getElementById('newIdsLastDay');
+
+      const metricsList = document.querySelectorAll('.metrics .metric');
+      const hint0 = metricsList[0]?.querySelector('.metric-hint');
+      const hint1 = metricsList[1]?.querySelector('.metric-hint');
+      const hint2 = metricsList[2]?.querySelector('.metric-hint');
+      const hint3 = metricsList[3]?.querySelector('.metric-hint');
+      const hint4 = metricsList[4]?.querySelector('.metric-hint');
+
+      if (!selectedAccount) {
+        // Show global totals for all accounts
+        if (accountTotalEl) accountTotalEl.textContent = state.totals.accounts;
+        if (caseTotalEl) caseTotalEl.textContent = state.totals.cases || (state.cases ? state.cases.length : 0);
+        if (noticeTotalEl) noticeTotalEl.textContent = state.totals.notices;
+        if (pdfTotalEl) pdfTotalEl.textContent = state.totals.pdfs;
+        if (newIdsLastDayEl) newIdsLastDayEl.textContent = state.totals.new_ids_last_24h;
+
+        if (hint0) hint0.textContent = 'Configured GSTINs';
+        if (hint1) hint1.textContent = 'Multi-stage Case IDs';
+        if (hint2) hint2.textContent = 'Indexed legal items';
+        if (hint3) hint3.textContent = 'Local PDF files';
+        if (hint4) hint4.textContent = 'Recent portal notices';
+      } else {
+        // Filter specifically for the selected account in ⚡ Portal Operations
+        const accObj = (state.accounts || []).find(a => a.account_id === selectedAccount);
+        const accCases = (state.cases || []).filter(c => c.account_id === selectedAccount);
+        const accNotices = (state.notices || []).filter(n => n.account_id === selectedAccount);
+        const accPdfs = accObj ? accObj.document_count : accCases.reduce((sum, c) => sum + (c.total_pdfs || 0), 0);
+        const accNoticeCount = accObj ? accObj.notice_count : accNotices.length;
+
+        // Calculate 24h new notices for this account
+        const cutoff24h = Date.now() - 24 * 60 * 60 * 1000;
+        const accNew24h = accNotices.filter(n => {
+          if (!n.first_seen_at) return false;
+          const t = new Date(n.first_seen_at).getTime();
+          return !isNaN(t) && t >= cutoff24h;
+        }).length;
+
+        if (accountTotalEl) accountTotalEl.textContent = '1';
+        if (caseTotalEl) caseTotalEl.textContent = accCases.length;
+        if (noticeTotalEl) noticeTotalEl.textContent = accNoticeCount;
+        if (pdfTotalEl) pdfTotalEl.textContent = accPdfs;
+        if (newIdsLastDayEl) newIdsLastDayEl.textContent = accNew24h || (accNoticeCount === state.totals.notices ? state.totals.new_ids_last_24h : 0);
+
+        const displayName = accObj ? accObj.display_name : selectedAccount;
+        if (hint0) hint0.textContent = `${displayName} (Active)`;
+        if (hint1) hint1.textContent = `${displayName} Cases`;
+        if (hint2) hint2.textContent = `${displayName} Notices`;
+        if (hint3) hint3.textContent = `${displayName} PDFs`;
+        if (hint4) hint4.textContent = `${displayName} New in 24h`;
+      }
+    }
+
     async function loadState() {
       const params = new URLSearchParams();
       if (searchInput.value.trim()) params.set('q', searchInput.value.trim());
@@ -3689,15 +3807,8 @@
       });
       if (!response.ok) throw new Error('Could not load local archive state.');
       const state = await response.json();
-      document.getElementById('accountTotal').textContent = state.totals.accounts;
-      if (document.getElementById('caseTotal')) {
-        document.getElementById('caseTotal').textContent = state.totals.cases || (state.cases ? state.cases.length : 0);
-      }
-      document.getElementById('noticeTotal').textContent = state.totals.notices;
-      if (document.getElementById('pdfTotal')) {
-        document.getElementById('pdfTotal').textContent = state.totals.pdfs;
-      }
-      document.getElementById('newIdsLastDay').textContent = state.totals.new_ids_last_24h;
+      latestDashboardState = state;
+      renderDashboardMetrics();
       const currentAccount = accountFilter.value;
       accountFilter.innerHTML = '<option value="">All accounts</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)} (${account.notice_count})</option>`).join('');
       accountFilter.value = state.accounts.some(account => account.account_id === currentAccount) ? currentAccount : '';
@@ -4658,6 +4769,21 @@
     }
 
     portalCheckButton.addEventListener('click', () => triggerPortalCheck('smart'));
+    if (portalAccount) {
+      portalAccount.addEventListener('change', () => {
+        renderDashboardMetrics();
+        const selectedAcc = portalAccount.value.trim();
+        // Keep other view filters in sync so navigating to Notice or Case ID focuses that account
+        if (accountFilter && accountFilter.value !== selectedAcc) {
+          accountFilter.value = selectedAcc;
+          loadState().catch(error => showToast(error.message));
+        }
+        if (selectedAcc) {
+          currentCaseAccountId = selectedAcc;
+        }
+      });
+    }
+
     if (portalDeepSyncButton) {
       portalDeepSyncButton.addEventListener('click', () => triggerPortalCheck('deep_sync'));
     }
