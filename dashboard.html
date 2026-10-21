@@ -1530,6 +1530,19 @@
           </div>
         </div>
 
+        <div class="control-deck-card" style="margin-bottom: 20px;">
+          <div class="control-deck-label">⚡ Annual Return Portal Extraction</div>
+          <div class="control-deck-row portal-command" style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+            <select id="annualReturnExtractAccount" aria-label="GST account to extract Annual Returns" style="min-width:220px;">
+              <option value="">Choose account to extract</option>
+            </select>
+            <button class="primary" id="annualReturnCheckBtn" type="button" style="min-height:36px; display:inline-flex; align-items:center; gap:6px; font-weight:600;">
+              <span>⚡</span> Check Annual Returns
+            </button>
+            <span style="font-size:12px; color:var(--text-muted, #64748b);">Extracts GSTR-9 and GSTR-9C filing compliance &amp; archives offline PDFs.</span>
+          </div>
+        </div>
+
         <section class="metrics" aria-label="Annual Return totals" style="margin-bottom:20px;">
           <div class="metric">
             <div class="metric-top">
@@ -1589,9 +1602,6 @@
           <input id="annualReturnSearchInput" type="search" placeholder="Search Financial Year (e.g. 2024-25), Account, Status..." style="flex:1; min-width:200px;">
           <button class="secondary" id="refreshAnnualReturnBtn" type="button" style="min-height:36px; display:inline-flex; align-items:center; gap:6px;">
             <span>🔄</span> Refresh
-          </button>
-          <button class="primary" id="annualReturnCheckBtn" type="button" style="min-height:36px; display:inline-flex; align-items:center; gap:6px; font-weight:600;">
-            <span>⚡</span> Check Annual Returns
           </button>
         </div>
 
@@ -3181,6 +3191,14 @@
         const curAnnAcc = annualReturnAccountFilter.value;
         annualReturnAccountFilter.innerHTML = '<option value="">All accounts</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)}</option>`).join('');
         annualReturnAccountFilter.value = state.accounts.some(account => account.account_id === curAnnAcc) ? curAnnAcc : '';
+      }
+      const annualReturnExtractAccount = document.getElementById('annualReturnExtractAccount');
+      if (annualReturnExtractAccount) {
+        const curExtAcc = annualReturnExtractAccount.value;
+        annualReturnExtractAccount.innerHTML = '<option value="">Choose account to extract</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)}</option>`).join('');
+        annualReturnExtractAccount.value = state.accounts.some(account => account.account_id === curExtAcc)
+          ? curExtAcc
+          : (state.accounts.length === 1 ? state.accounts[0].account_id : (state.accounts[0]?.account_id || ''));
         if (typeof updateAnnualReturnCheckBtnLabel === 'function') updateAnnualReturnCheckBtnLabel();
       }
       const selectedPortalAccount = portalAccount.value;
@@ -4910,24 +4928,27 @@
     }
 
     function updateAnnualReturnCheckBtnLabel() {
-      const filter = document.getElementById('annualReturnAccountFilter');
+      const extractSelect = document.getElementById('annualReturnExtractAccount');
       const btn = document.getElementById('annualReturnCheckBtn');
       if (!btn) return;
-      const selected = filter ? filter.value.trim() : '';
+      const selected = extractSelect ? extractSelect.value.trim() : '';
       if (selected) {
         btn.innerHTML = `<span>⚡</span> Check Annual Returns (<strong>${escapeHtml(selected)}</strong>)`;
-        btn.title = `Run Annual Returns check for ${escapeHtml(selected)}`;
+        btn.title = `Run Annual Returns check specifically for ${escapeHtml(selected)}`;
       } else {
-        const defAcc = (filter && filter.options && filter.options[1]?.value) || (state.accounts && state.accounts[0]?.account_id) || 'SRS_Imp17';
-        btn.innerHTML = `<span>⚡</span> Check Annual Returns (<strong>${escapeHtml(defAcc)}</strong>)`;
-        btn.title = `Run Annual Returns check for ${escapeHtml(defAcc)} (Select a different account in the dropdown above to switch)`;
+        btn.innerHTML = `<span>⚡</span> Check Annual Returns`;
+        btn.title = `Please choose an account to extract`;
       }
+    }
+
+    const annRetExtAcc = document.getElementById('annualReturnExtractAccount');
+    if (annRetExtAcc) {
+      annRetExtAcc.addEventListener('change', updateAnnualReturnCheckBtnLabel);
     }
 
     const annRetAccFilter = document.getElementById('annualReturnAccountFilter');
     if (annRetAccFilter) {
       annRetAccFilter.addEventListener('change', () => {
-        updateAnnualReturnCheckBtnLabel();
         loadAnnualReturns().catch(error => showToast(error.message));
       });
     }
@@ -4959,17 +4980,11 @@
     const annRetCheckBtn = document.getElementById('annualReturnCheckBtn');
     if (annRetCheckBtn) {
       annRetCheckBtn.addEventListener('click', async () => {
-        const accountFilter = document.getElementById('annualReturnAccountFilter');
-        let account = accountFilter ? accountFilter.value.trim() : '';
+        const extractSelect = document.getElementById('annualReturnExtractAccount');
+        let account = extractSelect ? extractSelect.value.trim() : '';
         if (!account) {
-          account = (accountFilter && accountFilter.options && accountFilter.options[1]?.value)
-            || (portalAccount && portalAccount.value)
-            || (state.accounts && state.accounts[0]?.account_id)
-            || 'SRS_Imp17';
-        }
-
-        if (!account) {
-          showToast('Please select or configure a GST account first.');
+          showToast('Please choose an account to extract from the dropdown.');
+          if (extractSelect) extractSelect.focus();
           return;
         }
 
