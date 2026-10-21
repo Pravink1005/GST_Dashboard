@@ -88,7 +88,9 @@ def get_fy_select(page, timeout_ms: int = 15000):
             continue
 
     # Debug screenshot on failure
-    debug_path = os.path.join(os.getcwd(), "annual_return_fy_debug.png")
+    debug_dir = os.path.join(os.getcwd(), "debug_screenshots")
+    os.makedirs(debug_dir, exist_ok=True)
+    debug_path = os.path.join(debug_dir, "annual_return_fy_debug.png")
     try:
         page.screenshot(path=debug_path, full_page=True)
     except Exception:
@@ -281,7 +283,9 @@ def go_to_annual_returns(page) -> None:
             pass
 
     if not ar_found:
-        debug_path = os.path.join(os.getcwd(), "annual_return_nav_debug.png")
+        debug_dir = os.path.join(os.getcwd(), "debug_screenshots")
+        os.makedirs(debug_dir, exist_ok=True)
+        debug_path = os.path.join(debug_dir, "annual_return_nav_debug.png")
         try:
             page.screenshot(path=debug_path, full_page=True)
         except Exception:
@@ -440,10 +444,6 @@ def crawl_annual_returns(
                     scraper.wait_for_portal_settled(page)
                     page.wait_for_timeout(1200)
                     scraper.dismiss_popups(page)
-                    try:
-                        page.screenshot(path=os.path.join(os.getcwd(), f"annual_return_fy_{fy}.png"), full_page=True)
-                    except Exception:
-                        pass
 
                 # Extract both card texts accurately
                 cards_data = page.evaluate("""
