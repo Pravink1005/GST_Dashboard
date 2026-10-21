@@ -1590,9 +1590,11 @@
           <select id="annualReturnAccountFilter" style="min-width:180px;">
             <option value="">All accounts</option>
           </select>
-          <select id="annualReturnFyScopeFilter" style="min-width:180px;">
-            <option value="last3" selected>Last 3 Years (2025-26, 2024-25, 2023-24)</option>
-            <option value="all">All Available Years</option>
+          <select id="annualReturnFyScopeFilter" style="min-width:200px;">
+            <option value="last3" selected>Last 3 Years (All Available)</option>
+            <option value="2025-26">FY 2025-26</option>
+            <option value="2024-25">FY 2024-25</option>
+            <option value="2023-24">FY 2023-24</option>
           </select>
           <select id="annualReturnStatusFilter" style="min-width:150px;">
             <option value="">All Statuses</option>
@@ -4736,6 +4738,9 @@
         searchInput.value = caseId;
       }
       renderCaseIdView();
+      if (location.hash === '#annualReturnView' && rawAnnualReturnsData.length > 0) {
+        renderAnnualReturns();
+      }
     }
 
     if (journeyAccountFilter) {
@@ -4818,14 +4823,19 @@
       });
 
       const groupedRows = Array.from(groupedMap.values());
-      groupedRows.sort((a, b) => (b.financial_year || '').localeCompare(a.financial_year || ''));
+      groupedRows.sort((a, b) => {
+        const fyCmp = (b.financial_year || '').localeCompare(a.financial_year || '');
+        if (fyCmp !== 0) return fyCmp;
+        return (a.account_id || '').localeCompare(b.account_id || '');
+      });
 
-      let scopedRows = groupedRows;
-      if (selectedFyScope === 'last3') {
-        const allYears = Array.from(new Set(groupedRows.map(r => r.financial_year).filter(Boolean)));
-        allYears.sort((a, b) => b.localeCompare(a));
-        const targetYears = allYears.length >= 3 ? allYears.slice(0, 3) : ['2025-26', '2024-25', '2023-24'];
-        scopedRows = groupedRows.filter(r => targetYears.includes(r.financial_year));
+      // User requirement: "All Available Years meaning last 3 year only is enough"
+      // Restrict view scope strictly to the last 3 financial years (2025-26, 2024-25, 2023-24)
+      const LAST_3_YEARS = ['2025-26', '2024-25', '2023-24'];
+      let scopedRows = groupedRows.filter(r => LAST_3_YEARS.includes(r.financial_year));
+
+      if (selectedFyScope && selectedFyScope !== 'last3' && selectedFyScope !== 'all') {
+        scopedRows = scopedRows.filter(r => r.financial_year === selectedFyScope);
       }
 
       const filtered = scopedRows.filter(row => {
@@ -4846,8 +4856,11 @@
         return true;
       });
 
-      // Update metrics
-      const accountLabel = selectedAccount ? selectedAccount : (state.accounts?.length ? `${state.accounts.length} Accounts` : 'All');
+      // Update metrics safely without ReferenceError
+      const totalAccountsCount = allAccountsData.length || new Set(filtered.map(r => r.account_id)).size;
+      const accountLabel = selectedAccount
+        ? (allAccountsData.find(a => a.account_id.toLowerCase() === selectedAccount)?.display_name || selectedAccount)
+        : (totalAccountsCount > 1 ? `All Accounts (${totalAccountsCount})` : 'All Accounts');
       const accountTotalEl = document.getElementById('annualReturnAccountTotal');
       if (accountTotalEl) accountTotalEl.textContent = accountLabel;
 
