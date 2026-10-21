@@ -1,0 +1,490 @@
+"""Email notification service for GST extraction jobs.
+
+Sends automated summary alerts via Gmail SMTP upon completion of:
+1. ⚡ Check portal (Routine incremental checks)
+2. 🔄 Deep Sync (Comprehensive lifecycle audits)
+3. 🔍 Quick Lookup (Targeted single-case extracts)
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import smtplib
+import ssl
+from datetime import datetime
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from pathlib import Path
+from typing import Any
+
+logger = logging.getLogger("email_notifier")
+
+BASE_DIR = Path(__file__).resolve().parent
+CONFIG_PATH = BASE_DIR / "config" / "notifications.json"
+
+
+def load_notification_config() -> dict[str, Any]:
+    """Load email configuration from config/notifications.json with env fallbacks."""
+    config: dict[str, Any] = {
+        "enabled": False,
+        "smtp_host": os.getenv("SMTP_HOST", "smtp.gmail.com"),
+        "smtp_port": int(os.getenv("SMTP_PORT", "587")),
+        "use_tls": True,
+        "sender_email": os.getenv("GMAIL_SENDER", ""),
+        "sender_password": os.getenv("GMAIL_APP_PASSWORD", ""),
+        "sender_name": "GST Legal Intelligence",
+        "recipient_emails": [],
+        "notify_on_new_notices": True,
+        "notify_on_new_orders": True,
+        "notify_on_status_change": True,
+        "notify_on_routine_checks": True,
+        "dashboard_url": os.getenv("GST_DASHBOARD_URL", "http://127.0.0.1:8765"),
+    }
+
+    if CONFIG_PATH.exists():
+        try:
+            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+                user_cfg = json.load(f)
+                if isinstance(user_cfg, dict):
+                    config.update(user_cfg)
+        except Exception as exc:
+            logger.warning("Could not read %s: %s", CONFIG_PATH, exc)
+
+    recipients = config.get("recipient_emails")
+    if isinstance(recipients, str):
+        config["recipient_emails"] = [
+            r.strip() for r in recipients.split(",") if r.strip()
+        ]
+    elif not isinstance(recipients, list):
+        config["recipient_emails"] = []
+
+    pwd = str(config.get("sender_password") or "").replace(" ", "").strip()
+    config["sender_password"] = pwd
+
+    sender = str(config.get("sender_email") or "").strip()
+    if not sender or not pwd or not config["recipient_emails"]:
+        config["enabled"] = False
+    elif "enabled" not in config:
+        config["enabled"] = True
+
+    return config
+
+
+def calculate_statutory_badge(issue_date_str: str, case_status: str) -> str:
+    """Return a plain-language deadline badge for email reporting."""
+    status_lower = (case_status or "").lower()
+    if not issue_date_str:
+        return "Date to be confirmed"
+
+    try:
+        parts = [int(p) for p in issue_date_str.split("/") if p.isdigit()]
+        if len(parts) == 3:
+            dt = datetime(parts[2], parts[1], parts[0])
+            today = datetime.now()
+            days_since = (today - dt).days
+
+            if any(term in status_lower for term in ("order", "demand", "drc-07")):
+                days_left = 90 - days_since
+                if days_left > 0:
+                    return f"⚖️ Appeal: {days_left}d left (Sec 107)"
+                return f"⚠️ Appeal: Expired {abs(days_left)}d ago (Sec 107)"
+            if any(term in status_lower for term in ("drop", "closed", "withdrawn")):
+                return "✓ Concluded (Proceedings dropped)"
+
+            days_left = 30 - days_since
+            if days_left > 0:
+                return f"⏳ Reply due: {days_left}d left (30d statutory)"
+            return f"🔴 Reply overdue by {abs(days_left)}d"
+    except Exception:
+        pass
+    return "Statutory timeline active"
+
+
+def build_email_html(
+    account_name: str,
+    operation_title: str,
+    headline: str,
+    status_summary: str,
+    items: list[dict[str, Any]],
+    duration_str: str,
+    dashboard_url: str,
+    is_alert: bool = False,
+    is_error: bool = False,
+) -> str:
+    """Construct a clean, professional responsive HTML email."""
+    header_color = "#dc2626" if is_error else ("#1e3a8a" if not is_alert else "#b91c1c")
+    badge_bg = "#fee2e2" if is_alert or is_error else "#eff6ff"
+    badge_text = "#991b1b" if is_alert or is_error else "#1e40af"
+
+    rows_html = ""
+    if items:
+        rows_tr = []
+        for itm in items:
+            nid = itm.get("notice_id", "-")
+            ctype = itm.get("case_type", "-")
+            idate = itm.get("issue_date", "-")
+            cstat = itm.get("case_status", "-")
+            badge = calculate_statutory_badge(idate, cstat)
+            rows_tr.append(f"""
+            <tr style="border-bottom: 1px solid #e2e8f0; font-size: 13px;">
+              <td style="padding: 10px 12px; font-weight: bold; font-family: monospace; color: #0f172a;">{nid}</td>
+              <td style="padding: 10px 12px; color: #334155;">{ctype}</td>
+              <td style="padding: 10px 12px; color: #475569;">{idate}</td>
+              <td style="padding: 10px 12px; color: #0f172a; font-weight: 500;">{cstat}</td>
+              <td style="padding: 10px 12px; font-weight: 600; color: #1e3a8a;">{badge}</td>
+            </tr>
+            """)
+        rows_html = f"""
+        <div style="margin-top: 20px; overflow-x: auto;">
+          <table style="width: 100%; border-collapse: collapse; text-align: left; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px;">
+            <thead>
+              <tr style="background: #f8fafc; border-bottom: 2px solid #cbd5e1; font-size: 12px; color: #475569; text-transform: uppercase;">
+                <th style="padding: 10px 12px;">Notice / Order ID</th>
+                <th style="padding: 10px 12px;">Category</th>
+                <th style="padding: 10px 12px;">Issued</th>
+                <th style="padding: 10px 12px;">Portal Status</th>
+                <th style="padding: 10px 12px;">Statutory Deadline</th>
+              </tr>
+            </thead>
+            <tbody>
+              {''.join(rows_tr)}
+            </tbody>
+          </table>
+        </div>
+        """
+
+    now_str = datetime.now().strftime("%d-%b-%Y %H:%M:%S")
+
+    html = f"""<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f1f5f9; margin: 0; padding: 24px; color: #1e293b;">
+  <div style="max-width: 680px; margin: 0 auto; background: #ffffff; border-radius: 8px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);">
+    
+    <!-- Top Header Banner -->
+    <div style="background: {header_color}; padding: 18px 24px; color: #ffffff;">
+      <div style="font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.9;">GST Legal Proceedings Intelligence</div>
+      <div style="font-size: 20px; font-weight: 700; margin-top: 4px;">{operation_title}</div>
+    </div>
+
+    <!-- Main Content Area -->
+    <div style="padding: 24px;">
+      
+      <div style="display: inline-block; background: {badge_bg}; color: {badge_text}; padding: 4px 10px; border-radius: 4px; font-size: 12px; font-weight: 700; margin-bottom: 14px;">
+        {account_name}
+      </div>
+
+      <h2 style="margin: 0 0 10px 0; font-size: 17px; color: #0f172a;">{headline}</h2>
+      <p style="margin: 0 0 16px 0; font-size: 14px; line-height: 1.5; color: #334155;">{status_summary}</p>
+
+      {rows_html}
+
+      <!-- Metadata Box -->
+      <div style="margin-top: 24px; padding: 12px 16px; background: #f8fafc; border-radius: 6px; border: 1px solid #e2e8f0; font-size: 12.5px; color: #64748b;">
+        <div><strong>Checked at:</strong> {now_str} &nbsp;|&nbsp; <strong>Duration:</strong> {duration_str}</div>
+      </div>
+
+      <!-- Action Button -->
+      <div style="margin-top: 24px; text-align: center;">
+        <a href="{dashboard_url}" style="display: inline-block; background: #1e40af; color: #ffffff; text-decoration: none; padding: 11px 24px; font-size: 14px; font-weight: 600; border-radius: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
+          Open Local Dashboard
+        </a>
+      </div>
+
+    </div>
+
+    <!-- Footer -->
+    <div style="background: #f8fafc; border-top: 1px solid #e2e8f0; padding: 14px 24px; font-size: 11.5px; color: #94a3b8; text-align: center;">
+      This is an automated legal compliance alert from your local GST Extractor system.<br>
+      Confidential Taxpayer Data — For internal professional use only.
+    </div>
+  </div>
+</body>
+</html>"""
+    return html
+
+
+def build_email_text(
+    account_name: str,
+    operation_title: str,
+    headline: str,
+    status_summary: str,
+    items: list[dict[str, Any]],
+    duration_str: str,
+    dashboard_url: str,
+) -> str:
+    """Construct clean plain text fallback."""
+    now_str = datetime.now().strftime("%d-%b-%Y %H:%M:%S")
+    lines = [
+        f"GST Legal Proceedings Intelligence — {operation_title}",
+        "=" * 60,
+        f"Account:  {account_name}",
+        f"Checked:  {now_str} ({duration_str})",
+        f"Status:   {headline}",
+        f"Details:  {status_summary}",
+        "",
+    ]
+    if items:
+        lines.append("Detected Documents / Cases:")
+        lines.append("-" * 60)
+        for itm in items:
+            nid = itm.get("notice_id", "-")
+            ctype = itm.get("case_type", "-")
+            idate = itm.get("issue_date", "-")
+            cstat = itm.get("case_status", "-")
+            badge = calculate_statutory_badge(idate, cstat)
+            lines.append(f"• ID:       {nid}")
+            lines.append(f"  Type:     {ctype}")
+            lines.append(f"  Issued:   {idate}")
+            lines.append(f"  Status:   {cstat}")
+            lines.append(f"  Deadline: {badge}")
+            lines.append("")
+    lines.append(f"Open Dashboard: {dashboard_url}")
+    return "\n".join(lines)
+
+
+def send_email(
+    subject: str,
+    html_content: str,
+    text_content: str,
+    config: dict[str, Any] | None = None,
+) -> bool:
+    """Send an email using SMTP credentials from config."""
+    cfg = config or load_notification_config()
+    if not cfg.get("enabled"):
+        logger.info("Email notifications disabled in config.")
+        return False
+
+    sender = cfg["sender_email"]
+    password = cfg["sender_password"]
+    recipients = cfg["recipient_emails"]
+    host = cfg.get("smtp_host", "smtp.gmail.com")
+    port = int(cfg.get("smtp_port", 587))
+    sender_name = cfg.get("sender_name", "GST Legal Intelligence")
+
+    if not sender or not password or not recipients:
+        logger.warning("Missing email credentials or recipients.")
+        return False
+
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = subject
+    msg["From"] = f"{sender_name} <{sender}>"
+    msg["To"] = ", ".join(recipients)
+
+    msg.attach(MIMEText(text_content, "plain", "utf-8"))
+    msg.attach(MIMEText(html_content, "html", "utf-8"))
+
+    try:
+        context = ssl.create_default_context()
+        with smtplib.SMTP(host, port, timeout=20) as server:
+            if cfg.get("use_tls", True):
+                server.starttls(context=context)
+            server.login(sender, password)
+            server.sendmail(sender, recipients, msg.as_string())
+        logger.info("Successfully sent email alert to %s", recipients)
+        return True
+    except Exception as exc:
+        logger.error("Failed to send email alert: %s", exc)
+        return False
+
+
+def notify_job_completion(
+    account_name: str,
+    account_id: str,
+    sync_mode: str,
+    status: str,
+    message: str,
+    result: dict[str, Any] | None = None,
+    target_identity: tuple[str, str] | None = None,
+    new_notices: list[dict[str, Any]] | None = None,
+    duration_seconds: float | None = None,
+) -> bool:
+    """High-level dispatcher invoked by gst_portal_worker upon job completion."""
+    cfg = load_notification_config()
+    if not cfg.get("enabled"):
+        return False
+
+    res = result or {}
+    new_ids = int(res.get("new_ids", 0))
+    failed_cases = int(res.get("failed_cases", 0))
+    processed = int(res.get("processed_cases", 0))
+
+    duration_str = f"{int(duration_seconds)}s" if duration_seconds is not None else "Completed"
+    dash_url = cfg.get("dashboard_url", "http://127.0.0.1:8765")
+    items = new_notices or []
+
+    # 1. Quick Lookup Mode
+    if target_identity is not None:
+        target_nid, target_type = target_identity
+        op_title = "🔍 Quick Lookup Report"
+        if status == "completed":
+            headline = f"Successfully Extracted Notice: {target_nid}"
+            subject = f"🔍 [GST Quick Lookup] Extracted {target_nid} — {account_name}"
+            is_alert = False
+            is_error = False
+        else:
+            headline = f"Lookup Warning for {target_nid}"
+            subject = f"⚠️ [GST Quick Lookup] Attention Required: {target_nid} — {account_name}"
+            is_alert = True
+            is_error = (status == "failed")
+        return send_email(
+            subject=subject,
+            html_content=build_email_html(
+                account_name=account_name,
+                operation_title=op_title,
+                headline=headline,
+                status_summary=message,
+                items=items,
+                duration_str=duration_str,
+                dashboard_url=dash_url,
+                is_alert=is_alert,
+                is_error=is_error,
+            ),
+            text_content=build_email_text(
+                account_name=account_name,
+                operation_title=op_title,
+                headline=headline,
+                status_summary=message,
+                items=items,
+                duration_str=duration_str,
+                dashboard_url=dash_url,
+            ),
+            config=cfg,
+        )
+
+    # 2. Deep Sync Mode
+    if sync_mode == "deep_sync":
+        op_title = "🔄 Deep Sync Report"
+        if status == "no_new_ids" or (new_ids == 0 and failed_cases == 0):
+            if not cfg.get("notify_on_routine_checks", True):
+                return False
+            headline = "All Active Cases Are Up to Date"
+            subject = f"✅ [GST Deep Sync] All Cases Up to Date — {account_name}"
+            is_alert = False
+            is_error = False
+        elif failed_cases > 0:
+            headline = f"Deep Sync Completed with {failed_cases} Item(s) Needing Review"
+            subject = f"⚠️ [GST Deep Sync] Manual Review Needed — {account_name}"
+            is_alert = True
+            is_error = False
+        else:
+            headline = f"Deep Sync Successfully Processed {processed} Case(s)"
+            subject = f"🔄 [GST Deep Sync] {new_ids} New / Updated Document(s) — {account_name}"
+            is_alert = (new_ids > 0)
+            is_error = False
+
+        return send_email(
+            subject=subject,
+            html_content=build_email_html(
+                account_name=account_name,
+                operation_title=op_title,
+                headline=headline,
+                status_summary=message,
+                items=items,
+                duration_str=duration_str,
+                dashboard_url=dash_url,
+                is_alert=is_alert,
+                is_error=is_error,
+            ),
+            text_content=build_email_text(
+                account_name=account_name,
+                operation_title=op_title,
+                headline=headline,
+                status_summary=message,
+                items=items,
+                duration_str=duration_str,
+                dashboard_url=dash_url,
+            ),
+            config=cfg,
+        )
+
+    # 3. Smart Portal Check (⚡ Check portal)
+    op_title = "⚡ Portal Check Report"
+    if status == "no_new_ids" or (new_ids == 0 and failed_cases == 0 and status != "failed"):
+        if not cfg.get("notify_on_routine_checks", True):
+            return False
+        headline = "All Clear — No New Notices or Orders Issued"
+        subject = f"✅ [GST All-Clear] No New Notices — {account_name}"
+        is_alert = False
+        is_error = False
+    elif status == "failed":
+        headline = "Portal Check Could Not Complete"
+        subject = f"🚨 [GST Error] Portal Check Interrupted — {account_name}"
+        is_alert = True
+        is_error = True
+    else:
+        headline = f"Action Required: {new_ids} New Statutory Document(s) Detected"
+        subject = f"🚨 [GST Alert] {new_ids} New Notice(s) Detected — {account_name}"
+        is_alert = True
+        is_error = False
+
+    return send_email(
+        subject=subject,
+        html_content=build_email_html(
+            account_name=account_name,
+            operation_title=op_title,
+            headline=headline,
+            status_summary=message,
+            items=items,
+            duration_str=duration_str,
+            dashboard_url=dash_url,
+            is_alert=is_alert,
+            is_error=is_error,
+        ),
+        text_content=build_email_text(
+            account_name=account_name,
+            operation_title=op_title,
+            headline=headline,
+            status_summary=message,
+            items=items,
+            duration_str=duration_str,
+            dashboard_url=dash_url,
+        ),
+        config=cfg,
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Test email notification delivery.")
+    parser.add_argument("--test", action="store_true", help="Send a test verification email.")
+    args = parser.parse_args()
+
+    cfg = load_notification_config()
+    print("Email Notifier Status:")
+    print(f"  Configuration File: {CONFIG_PATH} (exists: {CONFIG_PATH.exists()})")
+    print(f"  Enabled:            {cfg.get('enabled')}")
+    print(f"  Sender:             {cfg.get('sender_email')}")
+    print(f"  Recipients:         {cfg.get('recipient_emails')}")
+    print(f"  SMTP Host:          {cfg.get('smtp_host')}:{cfg.get('smtp_port')}")
+
+    if args.test:
+        print("\nSending test verification email...")
+        sample_items = [
+            {
+                "notice_id": "ZD331026009999K",
+                "case_type": "Determination Of Tax MFY",
+                "issue_date": "16/10/2026",
+                "case_status": "Order for creation of demand issued",
+            }
+        ]
+        success = notify_job_completion(
+            account_name="Sample Account [Test]",
+            account_id="sample_acc",
+            sync_mode="smart",
+            status="completed",
+            message="Test verification run executed via CLI.",
+            result={"new_ids": 1, "processed_cases": 1, "failed_cases": 0},
+            new_notices=sample_items,
+            duration_seconds=15.2,
+        )
+        if success:
+            print(">>> SUCCESS: Test email delivered successfully!")
+        else:
+            print(">>> FAILURE: Could not deliver test email. Check credentials or network.")
+

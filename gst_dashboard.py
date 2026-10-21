@@ -132,6 +132,7 @@ CREATE TABLE IF NOT EXISTS portal_jobs (
     pages_read INTEGER NOT NULL DEFAULT 0,
     notices_seen INTEGER NOT NULL DEFAULT 0,
     current_notice_id TEXT NOT NULL DEFAULT '',
+    est_seconds_left INTEGER NOT NULL DEFAULT 0,
     started_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     finished_at TEXT NOT NULL DEFAULT ''
@@ -149,12 +150,27 @@ CREATE TABLE IF NOT EXISTS submissions (
     updated_at TEXT NOT NULL,
     UNIQUE (account_id, notice_id, case_type)
 );
+CREATE TABLE IF NOT EXISTS annual_returns (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL,
+    financial_year TEXT NOT NULL,
+    return_type TEXT NOT NULL DEFAULT 'GSTR-9',
+    status TEXT NOT NULL,
+    due_date TEXT NOT NULL DEFAULT '',
+    pdf_path TEXT NOT NULL DEFAULT '',
+    filename TEXT NOT NULL DEFAULT '',
+    file_size INTEGER NOT NULL DEFAULT 0,
+    checked_at TEXT NOT NULL,
+    UNIQUE (account_id, financial_year, return_type)
+);
 CREATE INDEX IF NOT EXISTS idx_notices_account_type
     ON notices(account_id, case_type);
 CREATE INDEX IF NOT EXISTS idx_documents_account_notice
     ON documents(account_id, notice_id);
 CREATE INDEX IF NOT EXISTS idx_submissions_account_status
     ON submissions(account_id, status);
+CREATE INDEX IF NOT EXISTS idx_annual_returns_acc_fy
+    ON annual_returns(account_id, financial_year);
 """
 
 
@@ -162,16 +178,18 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def connect_database(path: Path = DATABASE_PATH) -> sqlite3.Connection:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(path)
+def connect_database(path: Path | None = None) -> sqlite3.Connection:
+    target_path = DATABASE_PATH if path is None else path
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(target_path)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     return connection
 
 
-def initialize_database(path: Path = DATABASE_PATH) -> None:
-    with connect_database(path) as connection:
+def initialize_database(path: Path | None = None) -> None:
+    target_path = DATABASE_PATH if path is None else path
+    with connect_database(target_path) as connection:
         connection.executescript(SCHEMA)
         job_columns = {
             row["name"]
@@ -180,6 +198,10 @@ def initialize_database(path: Path = DATABASE_PATH) -> None:
         if "retry_cases" not in job_columns:
             connection.execute(
                 "ALTER TABLE portal_jobs ADD COLUMN retry_cases INTEGER NOT NULL DEFAULT 0"
+            )
+        if "est_seconds_left" not in job_columns:
+            connection.execute(
+                "ALTER TABLE portal_jobs ADD COLUMN est_seconds_left INTEGER NOT NULL DEFAULT 0"
             )
         notice_columns = {
             row["name"]
@@ -227,6 +249,14 @@ class ArchiveDeletePayload(BaseModel):
     account_id: str = Field(min_length=1, max_length=120)
     case_type: str = Field(max_length=180)
     notice_id: str | None = Field(default=None, max_length=180)
+
+
+class DeleteAccountDataPayload(BaseModel):
+    account_id: str = Field(min_length=1, max_length=120)
+    delete_files: bool = True
+    delete_db: bool = True
+    delete_credentials: bool = False
+    delete_browser_session: bool = False
 
 
 def list_submissions(
@@ -578,6 +608,170 @@ def delete_archive_scope(
             if notice_id is not None
             else f"Deleted category {case_type or 'Uncategorized'}."
         ),
+    }
+
+
+def delete_account_data(
+    account_id: str,
+    delete_files: bool = True,
+    delete_db: bool = True,
+    delete_credentials: bool = False,
+    delete_browser_session: bool = False,
+    *,
+    database_path: Path | None = None,
+    downloads_dir: Path | None = None,
+    base_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Delete files and/or database records for a single account or all accounts."""
+    import main as scraper
+
+    database_path = Path(database_path or DATABASE_PATH)
+    downloads_dir = Path(downloads_dir or DOWNLOADS_DIR).resolve()
+    base_dir = Path(base_dir or BASE_DIR).resolve()
+    account_id = account_id.strip()
+    initialize_database(database_path)
+
+    with connect_database(database_path) as connection:
+        active_job = connection.execute(
+            """SELECT 1 FROM portal_jobs WHERE status IN (
+                   'queued', 'waiting_login', 'navigating', 'scanning',
+                   'processing', 'comparing'
+               ) LIMIT 1"""
+        ).fetchone()
+        if active_job:
+            raise HTTPException(
+                status_code=409,
+                detail="Deletion is unavailable while a portal check is running.",
+            )
+
+    deleted_paths: list[str] = []
+    removed_records = 0
+
+    if account_id == "__ALL__":
+        if delete_db:
+            with connect_database(database_path) as connection:
+                for table in (
+                    "documents", "notices", "submissions", "accounts", "runs", "portal_jobs"
+                ):
+                    res = connection.execute(f"DELETE FROM {table}")
+                    removed_records += res.rowcount
+                connection.execute(
+                    "DELETE FROM sqlite_sequence WHERE name IN ('documents', 'runs', 'submissions')"
+                )
+                connection.commit()
+
+        if delete_files:
+            target_paths = [
+                APP_DATA_DIR / "archives",
+                downloads_dir,
+                base_dir / "needs_manual_review.txt",
+            ]
+            for pattern in ("gst_notices_orders*.csv", "gst_notices_orders_dates*.csv"):
+                for path in base_dir.glob(pattern):
+                    if path.is_file():
+                        target_paths.append(path)
+            for target in target_paths:
+                if target is not None and target.exists():
+                    _safe_remove_target(target)
+                    deleted_paths.append(
+                        str(target.relative_to(base_dir)) if target.is_relative_to(base_dir) else str(target)
+                    )
+            downloads_dir.mkdir(parents=True, exist_ok=True)
+
+        if delete_credentials:
+            config_path = ACCOUNT_CONFIG_PATH
+            if config_path.exists():
+                try:
+                    config = json.loads(config_path.read_text(encoding="utf-8"))
+                    config["accounts"] = []
+                    _save_account_config(config_path, config)
+                except Exception:
+                    pass
+
+        if delete_browser_session:
+            for p in base_dir.glob(".chrome_profile*"):
+                if p.exists():
+                    _safe_remove_target(p)
+                    deleted_paths.append(str(p.relative_to(base_dir)))
+
+        initialize_database(database_path)
+        return {
+            "status": "deleted",
+            "account_id": "__ALL__",
+            "message": "All accounts and local data reset successfully.",
+            "deleted_paths": deleted_paths,
+            "removed_records": removed_records,
+        }
+
+    # Scope: Single Account
+    with connect_database(database_path) as connection:
+        account_row = connection.execute(
+            "SELECT root_path FROM accounts WHERE account_id = ?",
+            (account_id,),
+        ).fetchone()
+
+        if delete_db:
+            for table in ("documents", "submissions", "notices", "accounts", "portal_jobs"):
+                res = connection.execute(f"DELETE FROM {table} WHERE account_id = ?", (account_id,))
+                removed_records += res.rowcount
+            connection.commit()
+
+    if delete_files:
+        account_root = (downloads_dir / account_id).resolve()
+        if account_row and account_row["root_path"]:
+            possible_root = (base_dir / account_row["root_path"]).resolve()
+            if possible_root.is_relative_to(downloads_dir):
+                account_root = possible_root
+
+        if account_root.exists() and account_root.is_relative_to(downloads_dir):
+            _safe_remove_target(account_root)
+            deleted_paths.append(
+                str(account_root.relative_to(base_dir)) if account_root.is_relative_to(base_dir) else str(account_root)
+            )
+
+        export_name = scraper.sanitize_account_name(account_id)
+        for f in (
+            downloads_dir / f"gst_notices_orders_{export_name}.csv",
+            downloads_dir / f"gst_notices_orders_dates_{export_name}.csv",
+            base_dir / f"gst_notices_orders_{export_name}.csv",
+            base_dir / f"gst_notices_orders_dates_{export_name}.csv",
+        ):
+            if f.is_file():
+                _safe_remove_target(f)
+                deleted_paths.append(str(f.relative_to(base_dir)))
+
+    if delete_credentials:
+        config_path = ACCOUNT_CONFIG_PATH
+        if config_path.exists():
+            try:
+                config = json.loads(config_path.read_text(encoding="utf-8"))
+                accounts = config.get("accounts", [])
+                filtered = []
+                for configured in accounts:
+                    if isinstance(configured, dict):
+                        configured_username = str(configured.get("username") or "").strip()
+                        configured_id = re.sub(r"[^A-Za-z0-9_.-]", "_", configured_username).strip("._")
+                        if configured_id == account_id:
+                            continue
+                    filtered.append(configured)
+                config["accounts"] = filtered
+                _save_account_config(config_path, config)
+            except Exception:
+                pass
+
+    if delete_browser_session:
+        for profile_name in (f".chrome_profile_{account_id}", f".chrome_profile_{account_id.lower()}"):
+            p = base_dir / profile_name
+            if p.exists():
+                _safe_remove_target(p)
+                deleted_paths.append(str(p.relative_to(base_dir)))
+
+    return {
+        "status": "deleted",
+        "account_id": account_id,
+        "message": f"Data for account '{account_id}' deleted successfully.",
+        "deleted_paths": deleted_paths,
+        "removed_records": removed_records,
     }
 
 
@@ -1376,6 +1570,134 @@ def api_save_submission(payload: SubmissionPayload) -> dict[str, Any]:
     return {"status": "saved", "submission": submission}
 
 
+def sync_annual_returns_from_disk(
+    connection: sqlite3.Connection | str | None = None,
+    account_filter: str = "",
+) -> None:
+    """Scan downloads/<account>/Annual_Return for existing GSTR-9/9C PDFs and index them."""
+    if isinstance(connection, str):
+        account_filter = connection
+        connection = None
+
+    if connection is None:
+        with connect_database() as conn:
+            sync_annual_returns_from_disk(conn, account_filter)
+            conn.commit()
+        return
+
+    downloads_path = Path(DOWNLOADS_DIR)
+    if not downloads_path.exists():
+        return
+    accounts = [p for p in downloads_path.iterdir() if p.is_dir() and not p.name.startswith(".")]
+    for acc_dir in accounts:
+        acc_name = acc_dir.name
+        if account_filter and acc_name.lower() != account_filter.lower():
+            continue
+        ar_dir = acc_dir / "Annual_Return"
+        if not ar_dir.is_dir():
+            continue
+        for pdf_file in ar_dir.glob("*.pdf"):
+            if not pdf_file.is_file():
+                continue
+            name_stem = pdf_file.stem
+            r_type = "GSTR-9C" if "9C" in name_stem.upper() else "GSTR-9"
+            fy_match = re.search(r"(\d{4}[-_]\d{2})", name_stem)
+            fy = fy_match.group(1).replace("_", "-") if fy_match else "Unknown"
+            rel_path = str(pdf_file.relative_to(BASE_DIR)).replace("\\", "/")
+            file_size = pdf_file.stat().st_size
+            now = utc_now()
+            connection.execute(
+                """
+                INSERT INTO annual_returns (account_id, financial_year, return_type, status, pdf_path, filename, file_size, checked_at)
+                VALUES (?, ?, ?, 'Filed', ?, ?, ?, ?)
+                ON CONFLICT(account_id, financial_year, return_type) DO UPDATE SET
+                    status = 'Filed',
+                    pdf_path = excluded.pdf_path,
+                    filename = excluded.filename,
+                    file_size = excluded.file_size
+                """,
+                (acc_name, fy, r_type, rel_path, pdf_file.name, file_size, now),
+            )
+
+
+@app.get("/api/annual-returns")
+def api_annual_returns(account: str = "") -> dict[str, Any]:
+    initialize_database(DATABASE_PATH)
+    account_filter = account.strip()
+    with connect_database(DATABASE_PATH) as connection:
+        sync_annual_returns_from_disk(connection, account_filter)
+        connection.commit()
+        if account_filter:
+            rows = connection.execute(
+                """SELECT id, account_id, financial_year, return_type, status,
+                          due_date, pdf_path, filename, file_size, checked_at
+                   FROM annual_returns
+                   WHERE lower(account_id) = lower(?)
+                   ORDER BY financial_year DESC, return_type ASC""",
+                (account_filter,),
+            ).fetchall()
+        else:
+            rows = connection.execute(
+                """SELECT id, account_id, financial_year, return_type, status,
+                          due_date, pdf_path, filename, file_size, checked_at
+                   FROM annual_returns
+                   ORDER BY financial_year DESC, return_type ASC"""
+            ).fetchall()
+
+    return {
+        "status": "ok",
+        "annual_returns": [dict(row) for row in rows],
+    }
+
+
+@app.get("/api/annual-return-pdf")
+def api_download_annual_return_pdf(
+    account: str,
+    fy: str,
+    type: str = "GSTR-9",
+    inline: bool = False,
+) -> FileResponse:
+    account_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", account.strip())
+    fy_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", fy.strip())
+    type_safe = "GSTR-9C" if "9C" in type.upper() else "GSTR-9"
+
+    initialize_database(DATABASE_PATH)
+    with connect_database(DATABASE_PATH) as connection:
+        row = connection.execute(
+            """SELECT pdf_path, filename FROM annual_returns
+               WHERE lower(account_id) = lower(?) AND financial_year = ? AND return_type = ?""",
+            (account_safe, fy_safe, type_safe),
+        ).fetchone()
+
+    file_path = None
+    if row and row["pdf_path"]:
+        candidate = (BASE_DIR / row["pdf_path"]).resolve()
+        if candidate.is_file() and candidate.is_relative_to(DOWNLOADS_DIR.resolve()):
+            file_path = candidate
+
+    if not file_path:
+        ar_dir = DOWNLOADS_DIR / account_safe / "Annual_Return"
+        for name in (
+            f"{type_safe}_{fy_safe}.pdf",
+            f"{type_safe}_{fy_safe.replace('-', '_')}.pdf",
+            f"{type_safe}_{fy_safe}.PDF",
+        ):
+            candidate = (ar_dir / name).resolve()
+            if candidate.is_file() and candidate.is_relative_to(DOWNLOADS_DIR.resolve()):
+                file_path = candidate
+                break
+
+    if not file_path:
+        raise HTTPException(status_code=404, detail="Annual Return PDF file not found.")
+
+    return FileResponse(
+        file_path,
+        media_type="application/pdf",
+        filename=file_path.name,
+        content_disposition_type="inline" if inline else "attachment",
+    )
+
+
 @app.post("/api/sync")
 def api_sync() -> dict[str, Any]:
     initialize_database()
@@ -1439,11 +1761,29 @@ def api_delete_archive_case(payload: ArchiveDeletePayload) -> dict[str, Any]:
     )
 
 
+@app.post("/api/archive/delete-account-data")
+def api_delete_account_data(payload: DeleteAccountDataPayload) -> dict[str, Any]:
+    return delete_account_data(
+        account_id=payload.account_id,
+        delete_files=payload.delete_files,
+        delete_db=payload.delete_db,
+        delete_credentials=payload.delete_credentials,
+        delete_browser_session=payload.delete_browser_session,
+    )
+
+
 @app.post("/api/portal-check")
 def api_start_portal_check(account: str, mode: str = "smart") -> dict[str, str]:
     from gst_portal_worker import start_portal_job
 
     return start_portal_job(account.strip(), sync_mode=mode.strip().lower())
+
+
+@app.post("/api/check-annual-returns")
+def api_start_annual_return_check(account: str = "") -> dict[str, str]:
+    from gst_portal_worker import start_annual_return_job
+
+    return start_annual_return_job(account.strip())
 
 
 @app.post("/api/portal-retry")
@@ -3292,8 +3632,48 @@ def api_download_case_dossier(
     )
 
 
+def _patch_uvicorn_reloader():
+    try:
+        from uvicorn.supervisors import statreload
+
+        skip_dirs = {
+            "downloads",
+            "downloads_1",
+            "down",
+            "Data",
+            ".venv",
+            ".chrome_profile",
+            "debug_screenshots",
+            ".git",
+            "__pycache__",
+        }
+
+        def _safe_iter_py_files(self):
+            for reload_dir in self.config.reload_dirs:
+                try:
+                    for entry in os.scandir(reload_dir):
+                        try:
+                            if entry.is_file() and entry.name.endswith(".py"):
+                                yield Path(entry.path).resolve()
+                            elif entry.is_dir() and entry.name not in skip_dirs:
+                                for root, dirs, files in os.walk(entry.path):
+                                    dirs[:] = [d for d in dirs if d not in skip_dirs]
+                                    for f in files:
+                                        if f.endswith(".py"):
+                                            yield Path(root, f).resolve()
+                        except OSError:
+                            continue
+                except OSError:
+                    continue
+
+        statreload.StatReload.iter_py_files = _safe_iter_py_files
+    except Exception:
+        pass
+
+
 if __name__ == "__main__":
     import uvicorn
 
+    _patch_uvicorn_reloader()
     uvicorn.run("gst_dashboard:app", host="127.0.0.1", port=8765, reload=True)
 

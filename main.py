@@ -32,6 +32,16 @@ import re
 import sys
 import time
 from datetime import datetime
+if sys.stdout and hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+if sys.stderr and hasattr(sys.stderr, "reconfigure"):
+    try:
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 from dotenv import load_dotenv
 from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
@@ -75,6 +85,7 @@ def resolve_download_root():
 
 
 PDF_ROOT = resolve_download_root()
+OUTPUT_DIR = PDF_ROOT
 
 
 def sanitize_account_name(value):
@@ -283,8 +294,9 @@ def collect_extra_banner_columns(rows):
                 ordered.append(key)
     return ordered
 
+# Account credentials are resolved dynamically via config/accounts.json or .env
 if not USERNAME or not PASSWORD:
-    sys.exit("ERROR: GST_USERNAME / GST_PASSWORD not found in .env")
+    pass
 
 
 def safe_write_csv(path, fieldnames, rows, encoding="utf-8-sig"):
@@ -507,6 +519,79 @@ def read_login_error(page) -> str | None:
     return None
 
 
+def is_request_rejected(page) -> bool:
+    """Check if the GST portal WAF / F5 BIG-IP has rejected the request."""
+    try:
+        title = (page.title() or "").lower()
+        if "rejected" in title or "request rejected" in title:
+            return True
+        content = (page.content() or "").lower()
+        if "the requested url was rejected" in content or "your support id is" in content:
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def open_login_page(page, max_retries: int = 3, wait_seconds: int = 5) -> bool:
+    """
+    Open the GST portal login page with automatic WAF 'Request Rejected' recovery.
+    Tries direct login URL first. If rejected by WAF, enters via the public home
+    page (https://www.gst.gov.in), clears cookies on later tries, and waits.
+    """
+    for attempt in range(1, max_retries + 1):
+        try:
+            if attempt == 1:
+                # Direct navigation to login page
+                page.goto(LOGIN_URL, timeout=25000, wait_until="domcontentloaded")
+                page.wait_for_timeout(1000)
+            else:
+                # WAF recovery: wait, clear cookies, route through public home page
+                print(f"  [WAF Recovery] Retrying login page (attempt {attempt}/{max_retries}). Clearing cookies and waiting {wait_seconds}s...")
+                try:
+                    page.context.clear_cookies()
+                except Exception:
+                    pass
+                page.wait_for_timeout(wait_seconds * 1000)
+
+                print(f"  Navigating via GST Portal homepage (attempt {attempt}/{max_retries})...")
+                page.goto("https://www.gst.gov.in", timeout=25000, wait_until="domcontentloaded")
+                page.wait_for_timeout(1000)
+
+                # Dismiss announcement popup if present
+                for popup_close_sel in ["#lbnrPopup .close", ".lbnr-popup .close", ".lbnr-popup button", "button[aria-label='Close']"]:
+                    try:
+                        btn = page.locator(popup_close_sel).first
+                        if btn.is_visible(timeout=1000):
+                            btn.click()
+                            page.wait_for_timeout(500)
+                            break
+                    except Exception:
+                        pass
+
+                page.goto(LOGIN_URL, timeout=25000, wait_until="domcontentloaded")
+                page.wait_for_timeout(1500)
+
+            if is_request_rejected(page):
+                print(f"  [WAF Rejected] Login URL was rejected by portal firewall on attempt {attempt}.")
+                continue
+
+            page.wait_for_selector("#username", timeout=8000)
+            print("  [OK] GST Portal login page loaded successfully.")
+            return True
+
+        except Exception as err:
+            print(f"  [!] open_login_page attempt {attempt} error: {err}")
+            page.wait_for_timeout(1500)
+
+    try:
+        page.goto(LOGIN_URL, timeout=20000)
+        page.wait_for_timeout(1000)
+        return not is_request_rejected(page)
+    except Exception:
+        return False
+
+
 def wait_for_manual_login(page, timeout_seconds=180, progress_callback=None):
     """
     Automated CAPTCHA solver and login sequence using ddddocr with fallback to manual entry.
@@ -514,6 +599,9 @@ def wait_for_manual_login(page, timeout_seconds=180, progress_callback=None):
     """
     target_user = USERNAME or ""
     target_pass = PASSWORD or ""
+
+    if is_request_rejected(page):
+        open_login_page(page)
 
     try:
         page.fill("#username", target_user, timeout=5000)
@@ -766,11 +854,26 @@ def go_to_notices_and_orders(page):
             "Services link did not become available. "
             f"Saved debug screenshot to {debug_path}."
         )
-    page.wait_for_load_state("networkidle")
+    try:
+        page.wait_for_load_state("networkidle", timeout=5000)
+    except Exception:
+        pass
     _click_portal_link(page, USER_SERVICES_LABEL)
-    page.wait_for_load_state("networkidle")
-    _click_portal_link(page, NOTICES_MENU_LABEL)
-    page.wait_for_load_state("networkidle")
+    try:
+        page.wait_for_load_state("networkidle", timeout=5000)
+    except Exception:
+        pass
+    try:
+        _click_portal_link(page, NOTICES_MENU_LABEL)
+    except Exception:
+        try:
+            _click_portal_link(page, "View Additional Notices and Orders")
+        except Exception:
+            _click_portal_link(page, "View Additional Notices/Orders")
+    try:
+        page.wait_for_load_state("networkidle", timeout=5000)
+    except Exception:
+        pass
     dismiss_popups(page)
     page.wait_for_selector("text=List of Notices & Orders", timeout=15000)
 
@@ -833,6 +936,21 @@ def set_page_size_max(page, required=False):
         raise TimeoutError(message)
     print(f"(!) {message} Continuing with current page size.")
     return False
+
+
+def get_active_page_size(page, default=100):
+    """Return the active page size limit (e.g. 10, 25, 50, 100)."""
+    try:
+        active_btn = page.locator(
+            "button[ng-click*='count'].active, .ng-table-counts button.active"
+        ).first
+        if active_btn.count() > 0:
+            txt = active_btn.inner_text().strip()
+            if txt.isdigit():
+                return int(txt)
+    except Exception:
+        pass
+    return default
 
 
 # ---------------------------------------------------------------------------
@@ -1163,6 +1281,7 @@ def collect_all_main_rows(
         )
 
         next_btn = page.get_by_text("»", exact=True).last
+        active_page_size = get_active_page_size(page, default=100)
         if next_btn.count() == 0 or not next_btn.is_visible():
             body_text = page.locator("body").inner_text()
             total_match = re.search(
@@ -1180,11 +1299,17 @@ def collect_all_main_rows(
                     "Page size could not be verified and portal pagination "
                     "controls or a total count are missing"
                 )
-            if len(rows) >= 50 and not total_match:
-                raise RuntimeError(
-                    "A full page was read but pagination controls are missing; "
-                    "cannot verify the portal list is complete"
-                )
+            if len(rows) >= active_page_size and not total_match:
+                page_buttons = page.locator(".pagination li, ul.ng-table-pagination li")
+                has_next_page_number = any(
+                    btn.inner_text().strip().isdigit() and int(btn.inner_text().strip()) > page_number
+                    for btn in [page_buttons.nth(k) for k in range(page_buttons.count())]
+                ) if page_buttons.count() > 0 else False
+                if has_next_page_number:
+                    raise RuntimeError(
+                        "A full page was read but pagination controls could not be advanced; "
+                        "the portal list may be incomplete"
+                    )
             break
 
         try:
@@ -1259,7 +1384,7 @@ def return_to_notices_list(page, list_url=None):
        page.get_by_text("session is expired", exact=False).count() > 0 or \
        page.get_by_text("permission to access", exact=False).count() > 0:
         print("  ⚠ Session expired, logging back in...")
-        page.goto(LOGIN_URL)
+        open_login_page(page)
         page.wait_for_timeout(1000)
         wait_for_manual_login(page)
         dismiss_popups(page)
@@ -1295,7 +1420,7 @@ def return_to_notices_list(page, list_url=None):
     try:
         notice_links = page.locator("a").filter(
             has_text=re.compile(
-                rf"^\s*{re.escape(NOTICES_MENU_LABEL)}\s*$",
+                r"^\s*View\s+(?:Additional\s+)?Notices\s*(?:and|/)\s*Orders\s*$",
                 re.IGNORECASE,
             )
         )
@@ -1308,7 +1433,13 @@ def return_to_notices_list(page, list_url=None):
             from urllib.parse import urljoin
             page.goto(urljoin(page.url, notice_href), wait_until="domcontentloaded", timeout=30000)
         else:
-            _click_portal_link(page, NOTICES_MENU_LABEL, timeout_ms=5000)
+            try:
+                _click_portal_link(page, NOTICES_MENU_LABEL, timeout_ms=5000)
+            except Exception:
+                try:
+                    _click_portal_link(page, "View Additional Notices and Orders", timeout_ms=5000)
+                except Exception:
+                    _click_portal_link(page, "View Additional Notices/Orders", timeout_ms=5000)
         dismiss_popups(page)
         page.wait_for_selector(
             "table:has-text('Notice/Demand Order Id') tbody", timeout=10000
@@ -1419,6 +1550,29 @@ def parse_banner(page):
             has_text=re.compile(r".+")
         ).last
     if panel.count() == 0 and not details:
+        try:
+            raw_content = page.content()
+            match = re.search(r"setConstant\('arnData',\s*'([^']+)'", raw_content)
+            if match:
+                raw_json = match.group(1).replace(r'\"', '"')
+                arn_data = json.loads(raw_json)
+                if isinstance(arn_data, dict):
+                    details = {
+                        "Case_ID": str(arn_data.get("caseId") or ""),
+                        "ARN": str(arn_data.get("arn") or ""),
+                        "GSTIN": str(arn_data.get("entityNum") or ""),
+                        "Date_of_Application": str(arn_data.get("caseCreationDate") or ""),
+                        "Status": str(arn_data.get("statusDesc") or arn_data.get("status") or ""),
+                    }
+                    values["Case_ID"] = details["Case_ID"]
+                    values["GSTIN"] = details["GSTIN"]
+                    values["Date_of_Application"] = details["Date_of_Application"]
+                    values["Status"] = details["Status"]
+                    values["Banner_Details"] = json.dumps(details, ensure_ascii=False)
+                    values["Additional_Banner_Data"] = json.dumps(arn_data, ensure_ascii=False)
+                    return values
+        except Exception:
+            pass
         return values
 
     if not details and panel.count() > 0:
@@ -1822,6 +1976,17 @@ def get_available_tabs(page):
     return []
 
 
+def wait_for_portal_settled(page, timeout_ms=3000):
+    """Wait for portal AJAX loaders, dimmers, or spinners to disappear."""
+    for selector in (".dimmer-holder", ".loading-spinner", ".spinner", ".loader", "#loading-bar"):
+        try:
+            spinner = page.locator(selector)
+            if spinner.count() > 0 and spinner.first.is_visible():
+                spinner.first.wait_for(state="hidden", timeout=timeout_ms)
+        except Exception:
+            pass
+
+
 def has_visible_no_records(page, tab_name=None):
     """Return true only when the selected tab's content says it is empty."""
     if tab_name and tab_name.strip().upper() == "REPLIES":
@@ -1880,14 +2045,25 @@ def wait_for_case_folder(page, notice_id, timeout_ms=30000):
 
 def wait_for_case_detail_page(page, timeout_ms=10000):
     """Confirm that the View click opened a case-detail page."""
+    case_detail_selectors = (
+        "yellowbar, gst-case-info, gst-case-management, "
+        "div.list-group > a[ng-click*='listClick'], "
+        "[ng-controller='refundmainctrl'], [ng-controller='refundsAppCtrl']"
+    )
     try:
         page.wait_for_selector(
-            "yellowbar, gst-case-info, gst-case-management",
+            case_detail_selectors,
             timeout=timeout_ms,
         )
-        return page.locator(
-            "yellowbar, gst-case-info, gst-case-management"
-        ).filter(has_text=re.compile(r"Case ID|GSTIN|Status", re.IGNORECASE)).count() > 0
+        if page.locator("yellowbar, gst-case-info, gst-case-management").filter(
+            has_text=re.compile(r"Case ID|GSTIN|Status", re.IGNORECASE)
+        ).count() > 0:
+            return True
+        if page.locator(
+            "div.list-group > a[ng-click*='listClick'], [ng-controller='refundmainctrl'], [ng-controller='refundsAppCtrl']"
+        ).count() > 0:
+            return True
+        return False
     except PWTimeout:
         return False
 
@@ -1919,7 +2095,7 @@ def open_case_detail(page, target_row, notice_label, context):
             if link.get_attribute("role") == "button":
                 score += 100
             if any(marker in ng_click + onclick for marker in (
-                "viewnotice", "vieworder", "viewcase", "case", "notice",
+                "viewnotice", "vieworder", "viewcase", "case", "notice", "clickview",
             )):
                 score += 50
             if is_document_view:
@@ -1937,16 +2113,21 @@ def open_case_detail(page, target_row, notice_label, context):
             before_url = page.url
             href = view_link.get_attribute("href") or ""
             try:
-                view_link.click(timeout=5000, no_wait_after=True)
+                view_link.click(timeout=5000)
             except Exception:
-                view_link.click(timeout=5000, force=True, no_wait_after=True)
+                try:
+                    view_link.click(timeout=5000, force=True)
+                except Exception:
+                    pass
             dismiss_popups(page)
             if wait_for_case_detail_page(page, timeout_ms=15000):
+                page.wait_for_timeout(2000)
                 return page
             new_pages = [item for item in context.pages if item not in before_pages]
             for candidate_page in new_pages:
                 if wait_for_case_detail_page(candidate_page, timeout_ms=5000):
                     candidate_page.bring_to_front()
+                    candidate_page.wait_for_timeout(2000)
                     return candidate_page
 
             # Some portal rows render a usable route but their Angular click
@@ -1987,7 +2168,7 @@ def reopen_notice_detail(page, row, notice_label, context, list_url=None):
             page = open_pages[-1]
         else:
             page = context.new_page()
-            page.goto(LOGIN_URL)
+            open_login_page(page)
             wait_for_manual_login(page)
             go_to_notices_and_orders(page)
     else:
@@ -2218,7 +2399,7 @@ def click_and_capture(page, candidate, context, folder, base_filename):
                             pass
                         return None
                     print(f"      Stored: {path}")
-                    return path
+                    return [path]
             except Exception:
                 pass
 
@@ -2238,9 +2419,37 @@ def click_and_capture(page, candidate, context, folder, base_filename):
         ):
             return
 
+    ng_click_attr = " ".join(filter(None, (
+        candidate.get_attribute("ng-click"),
+        candidate.get_attribute("data-ng-click"),
+    ))).lower()
+    is_popup_trigger = "getgstr3a" in ng_click_attr or candidate.get_attribute("target") == "_blank"
+
+    captured_downloads = []
+
+    def on_download(dl):
+        if dl not in captured_downloads:
+            captured_downloads.append(dl)
+
     page.on("response", capture_response)
+    page.on("download", on_download)
+    context.on("download", on_download)
+    popup_to_close = None
     try:
-        with page.expect_download(timeout=12000) as download_info:
+        if is_popup_trigger:
+            with page.expect_popup(timeout=15000) as popup_info:
+                try:
+                    candidate.scroll_into_view_if_needed(timeout=2000)
+                except Exception:
+                    pass
+                candidate.click(timeout=5000)
+            popup_to_close = popup_info.value
+            popup_to_close.on("download", on_download)
+            with popup_to_close.expect_download(timeout=15000) as download_info:
+                pass
+            if download_info.value not in captured_downloads:
+                captured_downloads.append(download_info.value)
+        else:
             try:
                 candidate.scroll_into_view_if_needed(timeout=2000)
             except Exception:
@@ -2252,55 +2461,98 @@ def click_and_capture(page, candidate, context, folder, base_filename):
                     candidate.evaluate("el => el.click()")
                 except Exception:
                     candidate.click(timeout=3000, force=True)
-        download = download_info.value
-        generic_names = ("document.pdf", "download.pdf", "attachment.pdf", "file.pdf")
-        if base_filename and (not download.suggested_filename or download.suggested_filename.lower() in generic_names):
-            filename = base_filename
-        else:
-            filename = download.suggested_filename or base_filename
 
-        safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", filename).strip("._") or "document.pdf"
-        if not safe_name.lower().endswith(".pdf"):
-            safe_name = f"{safe_name}.pdf"
+            start_wait = time.time()
+            while not captured_downloads and (time.time() - start_wait < 12.0):
+                page.wait_for_timeout(200)
 
-        target_path = os.path.join(folder, safe_name)
-        temp_name = f"_dl_{int(time.time() * 1000)}.tmp"
-        temp_path = os.path.join(folder, temp_name)
-        download.save_as(temp_path)
+            if captured_downloads:
+                last_count = len(captured_downloads)
+                quiet_start = time.time()
+                first_dl_time = time.time()
+                while (time.time() - quiet_start < 2.5) and (time.time() - first_dl_time < 8.0):
+                    page.wait_for_timeout(200)
+                    if len(captured_downloads) > last_count:
+                        last_count = len(captured_downloads)
+                        quiet_start = time.time()
 
-        if not is_valid_pdf_file(temp_path):
+        if not captured_downloads:
+            raise PWTimeout("No download captured within timeout")
+
+        generic_names = ("document.pdf", "download.pdf", "attachment.pdf", "file.pdf", "download")
+        saved_paths = []
+        for idx, download in enumerate(captured_downloads):
+            sug_name = download.suggested_filename
+            if base_filename and (not sug_name or sug_name.lower() in generic_names):
+                if idx == 0:
+                    filename = base_filename
+                else:
+                    base_stem, ext = os.path.splitext(base_filename)
+                    ext = ext or ".pdf"
+                    filename = f"{base_stem}_{idx + 1}{ext}"
+            else:
+                filename = sug_name or base_filename
+
+            safe_name = re.sub(r"[^A-Za-z0-9_.-]", "_", filename).strip("._") or f"document_{idx + 1}.pdf"
+            if not safe_name.lower().endswith(".pdf"):
+                safe_name = f"{safe_name}.pdf"
+
+            target_path = os.path.join(folder, safe_name)
+            temp_name = f"_dl_{int(time.time() * 1000)}_{idx}.tmp"
+            temp_path = os.path.join(folder, temp_name)
             try:
-                os.remove(temp_path)
-            except OSError:
-                pass
-            return None
+                download.save_as(temp_path)
+            except Exception as dl_err:
+                print(f"      (!) Download save error: {dl_err}")
+                continue
 
-        # If a file already exists at target_path, check if identical
-        if os.path.isfile(target_path) and is_valid_pdf_file(target_path):
-            if os.path.getsize(target_path) == os.path.getsize(temp_path):
+            if not is_valid_pdf_file(temp_path):
                 try:
                     os.remove(temp_path)
                 except OSError:
                     pass
-                print(f"      Stored (verified existing): {target_path}")
-                return target_path
+                continue
 
-        if os.path.exists(target_path):
-            target_path = unique_download_path(folder, safe_name, allow_reuse=False)
+            # If a file already exists at target_path, check if identical
+            if os.path.isfile(target_path) and is_valid_pdf_file(target_path):
+                if os.path.getsize(target_path) == os.path.getsize(temp_path):
+                    try:
+                        os.remove(temp_path)
+                    except OSError:
+                        pass
+                    print(f"      Stored (verified existing): {target_path}")
+                    if target_path not in saved_paths:
+                        saved_paths.append(target_path)
+                    continue
 
-        if os.path.exists(target_path):
+            if os.path.exists(target_path):
+                target_path = unique_download_path(folder, safe_name, allow_reuse=False)
+
+            if os.path.exists(target_path):
+                try:
+                    os.remove(target_path)
+                except OSError:
+                    pass
+
+            os.replace(temp_path, target_path)
+            print(f"      Stored: {target_path}")
+            if target_path not in saved_paths:
+                saved_paths.append(target_path)
+
+        if popup_to_close is not None:
             try:
-                os.remove(target_path)
-            except OSError:
+                popup_to_close.close()
+            except Exception:
                 pass
-        os.replace(temp_path, target_path)
-        print(f"      Stored: {target_path}")
-        return target_path
+
+        return saved_paths if saved_paths else None
     except PWTimeout:
         for response in reversed(captured_responses):
             saved_path = save_response_pdf(response)
             if saved_path is not None:
-                return saved_path
+                if saved_path == "NOT_FOUND_ON_PORTAL":
+                    return "NOT_FOUND_ON_PORTAL"
+                return [saved_path]
         new_pages = [item for item in context.pages if item not in before_pages]
         for p in new_pages:
             p_url = (p.url or "").lower()
@@ -2316,7 +2568,7 @@ def click_and_capture(page, candidate, context, folder, base_filename):
         except Exception:
             pass
         viewer_url = viewer.url
-        if not viewer_url or viewer_url == "about:blank":
+        if not viewer_url or not viewer_url.startswith(("http://", "https://")):
             return None
         try:
             page_text = viewer.locator("body").inner_text(timeout=3000)
@@ -2326,8 +2578,13 @@ def click_and_capture(page, candidate, context, folder, base_filename):
             if viewer is not page:
                 viewer.close()
             return "NOT_FOUND_ON_PORTAL"
-        response = context.request.get(viewer_url, timeout=15000)
-        response_body = response.body()
+        try:
+            response = context.request.get(viewer_url, timeout=15000)
+            response_body = response.body()
+        except Exception:
+            if viewer is not page:
+                viewer.close()
+            return None
         if not response.ok or (
             "pdf" not in response.headers.get("content-type", "").lower()
             and not response_body.startswith(b"%PDF")
@@ -2351,15 +2608,28 @@ def click_and_capture(page, candidate, context, folder, base_filename):
                 pass
             return None
         print(f"      Stored: {path}")
-        return path
+        return [path]
     except Exception:
         for response in reversed(captured_responses):
             saved_path = save_response_pdf(response)
             if saved_path is not None:
-                return saved_path
+                if saved_path == "NOT_FOUND_ON_PORTAL":
+                    return "NOT_FOUND_ON_PORTAL"
+                return [saved_path]
         return None
     finally:
-        page.remove_listener("response", capture_response)
+        try:
+            page.remove_listener("download", on_download)
+        except Exception:
+            pass
+        try:
+            context.remove_listener("download", on_download)
+        except Exception:
+            pass
+        try:
+            page.remove_listener("response", capture_response)
+        except Exception:
+            pass
         for p in context.pages:
             if p != page and not p.is_closed():
                 try:
@@ -2657,26 +2927,27 @@ def download_tab_pdfs(page, reference_number, tab_name, context, case_type=""):
                         fresh_cand = cand_locator.first
 
                     if fresh_cand is not None:
-                        path = click_and_capture(page, fresh_cand, context, folder, filename_hint)
-                        if path is not None:
+                        paths = click_and_capture(page, fresh_cand, context, folder, filename_hint)
+                        if paths:
                             break
                     if download_attempt == 0:
                         print(f"      (!) [{tab_name}] Retrying document: {display_label}")
 
-                if path == "NOT_FOUND_ON_PORTAL":
+                if paths == "NOT_FOUND_ON_PORTAL":
                     print(f"      ⊘ [{tab_name}] Document not found on portal: {display_label}")
                     not_found_count += 1
                     continue
-                if path is None:
-                    seen.discard(target_key)
+                if not paths:
                     print(f"      (!) [{tab_name}] Download failed: {display_label}")
                     continue
 
-                rel_path = os.path.relpath(path)
-                if rel_path not in saved:
-                    saved.append(rel_path)
-                    total_pdf_count += 1
-                    row_pdf_count += 1
+                path_list = [paths] if isinstance(paths, str) else paths
+                for p in path_list:
+                    rel_path = os.path.relpath(p)
+                    if rel_path not in saved:
+                        saved.append(rel_path)
+                        total_pdf_count += 1
+                        row_pdf_count += 1
                 page.wait_for_timeout(500)
 
             if row_pdf_count > 0:
@@ -2719,26 +2990,30 @@ def download_support_documents(page, row, notice_id, context, notice_type=""):
         if not is_support_document:
             continue
         try:
-            path = None
+            paths = None
             for download_attempt in range(2):
-                path = click_and_capture(
+                paths = click_and_capture(
                     page,
                     candidate,
                     context,
                     folder,
                     label or f"support_document_{index + 1}.pdf",
                 )
-                if path is not None:
+                if paths:
                     break
-            if path == "NOT_FOUND_ON_PORTAL":
+            if paths == "NOT_FOUND_ON_PORTAL":
                 print("      ⊘ [SUPPORT_DOCS] Document not found on portal")
                 not_found_count += 1
                 continue
-            if path is None:
+            if not paths:
                 print(f"      (!) [SUPPORT_DOCS] Download failed: {label}")
                 continue
-            saved.append(os.path.relpath(path))
-            print(f"      [SUPPORT_DOCS] Downloaded: {os.path.basename(path)}")
+            path_list = [paths] if isinstance(paths, str) else paths
+            for p in path_list:
+                rel_p = os.path.relpath(p)
+                if rel_p not in saved:
+                    saved.append(rel_p)
+                    print(f"      [SUPPORT_DOCS] Downloaded: {os.path.basename(p)}")
         except Exception as error:
             print(
                 f"      (!) [SUPPORT_DOCS] Download failed: "
@@ -2775,22 +3050,26 @@ def download_view_documents(page, row, notice_id, notice_type, context):
     for _, index in sorted(candidates):
         control = controls.nth(index)
         try:
-            path = click_and_capture(
+            paths = click_and_capture(
                 page,
                 control,
                 context,
                 folder,
                 f"{notice_id}_{notice_type}_view_{index + 1}.pdf",
             )
-            if path == "NOT_FOUND_ON_PORTAL":
+            if paths == "NOT_FOUND_ON_PORTAL":
                 not_found_count += 1
                 print("      ⊘ [VIEW_DOCUMENTS] Document not found on portal")
-            elif path:
-                saved.append(os.path.relpath(path))
-                print(
-                    f"      [VIEW_DOCUMENTS] Downloaded: "
-                    f"{os.path.basename(path)}"
-                )
+            elif paths:
+                path_list = [paths] if isinstance(paths, str) else paths
+                for p in path_list:
+                    rel_p = os.path.relpath(p)
+                    if rel_p not in saved:
+                        saved.append(rel_p)
+                        print(
+                            f"      [VIEW_DOCUMENTS] Downloaded: "
+                            f"{os.path.basename(p)}"
+                        )
         except Exception as error:
             print(
                 f"      (!) [VIEW_DOCUMENTS] Download failed: "
@@ -2898,6 +3177,7 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
             
             page.wait_for_timeout(1200)  # Increased wait after tab click
             dismiss_popups(page)
+            wait_for_portal_settled(page, timeout_ms=4000)
             if tab.strip().upper() == "REPLIES":
                 try:
                     page.locator("gst-reply-folder table").first.wait_for(
@@ -2905,11 +3185,11 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
                     )
                 except PWTimeout:
                     pass
-            
+
             # Inspect the selected tab's table before checking any empty-state
-            # message. Allow up to 3 seconds for slow Angular tables to render.
+            # message. Allow up to 4-5 seconds for slow Angular tables to render.
             table_results = []
-            for attempt_poll in range(5):
+            for attempt_poll in range(6):
                 all_tables = find_data_tables(page)
                 if all_tables:
                     current_results = []
@@ -2928,8 +3208,15 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
                         for index, (headers, rows_data) in enumerate(table_results, start=1):
                             print(f"    [{tab}] Table {index} rows detected: {len(rows_data)}")
                         break
-                if has_visible_no_records(page, tab):
-                    break
+
+                # Never break on 'No Records Found' on the first two attempts (0, 1),
+                # as slow Angular AJAX requests initially render default empty states
+                # before the table rows are populated into the DOM.
+                if attempt_poll >= 2:
+                    wait_for_portal_settled(page, timeout_ms=1000)
+                    if has_visible_no_records(page, tab):
+                        break
+
                 page.wait_for_timeout(600)
 
             if not table_results:
@@ -2937,31 +3224,23 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
                 if has_visible_no_records(page, tab):
                     print(f"    ⊘ No records in '{tab}' tab")
                 else:
-                    print(f"    ⊘ No data rows in '{tab}' tab")
-                completed_tabs.add(tab_key)
-                continue
-
-                merged_headers, merged_rows = combine_tab_tables(tab, table_results)
-                tab_csv_file = save_tab_csv(
-                    reference_number,
-                    tab,
-                    merged_headers,
-                    merged_rows,
-                    case_type=notice_type,
-                )
-                if tab_csv_file not in tab_csv_files:
-                    tab_csv_files.append(tab_csv_file)
-                tabs_data[tab] = merged_rows
-                print(f"    [{tab}] Total extracted rows across tables: {len(merged_rows)}")
-            else:
-                tabs_data[tab] = []
-                if has_visible_no_records(page, tab):
-                    print(f"    ⊘ No records in '{tab}' tab")
-                else:
                     print(f"    ⊘ No data tables in '{tab}' tab")
                 completed_tabs.add(tab_key)
                 continue
-            
+
+            merged_headers, merged_rows = combine_tab_tables(tab, table_results)
+            tab_csv_file = save_tab_csv(
+                reference_number,
+                tab,
+                merged_headers,
+                merged_rows,
+                case_type=notice_type,
+            )
+            if tab_csv_file not in tab_csv_files:
+                tab_csv_files.append(tab_csv_file)
+            tabs_data[tab] = merged_rows
+            print(f"    [{tab}] Total extracted rows across tables: {len(merged_rows)}")
+
             # Download PDFs from this tab
             tab_pdfs, tab_not_found_count = download_tab_pdfs(
                 page, reference_number, tab, context, case_type=notice_type
@@ -2969,7 +3248,7 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
             pdf_files.extend(tab_pdfs)
             not_found_count += tab_not_found_count
             if len(tab_pdfs) == 0:
-                print(f"    ✓ [{tab}] No PDFs in this tab (data exists but no files)")
+                print(f"    ⊘ [{tab}] No PDFs in this tab (data exists but no files)")
             completed_tabs.add(tab_key)
             
         except Exception as e:
@@ -3080,7 +3359,7 @@ def run_single_account(
         context = browser.new_context(accept_downloads=True)
         page = context.new_page()
 
-        page.goto(LOGIN_URL)
+        open_login_page(page)
         emit_progress(
             progress_callback,
             phase="waiting_login",
@@ -3144,6 +3423,7 @@ def run_single_account(
         if target_identity is not None:
             retry_identities.update(notice_identity(row) for row in main_rows)
         print(f"Total rows collected: {len(portal_rows)}")
+        initial_est_seconds = int(len(main_rows) * 15) if main_rows else 0
         emit_progress(
             progress_callback,
             phase="comparison_complete",
@@ -3151,6 +3431,7 @@ def run_single_account(
             new_ids=len(new_notice_ids),
             retry_cases=len(retry_identities),
             total_cases=len(main_rows),
+            est_seconds_left=initial_est_seconds,
             message=(
                 f"Target case verified: {notice_identity_text(main_rows[0])}."
                 if target_identity is not None
@@ -3176,6 +3457,7 @@ def run_single_account(
                 phase="complete",
                 processed=0,
                 failed=0,
+                est_seconds_left=0,
                 message=no_cases_msg,
             )
             return {
@@ -3208,11 +3490,15 @@ def run_single_account(
         write_date_details_csv(enriched_rows, path=DATE_OUTPUT_CSV)
         print(f"Date details checkpoint saved to {DATE_OUTPUT_CSV}")
 
+        case_durations = []
         for index, row in enumerate(main_rows, start=1):
             saved_case_row = enriched_rows[row_output_indices[id(row)]]
             saved_artifacts_complete = has_complete_saved_case_artifacts(
                 saved_case_row
             )
+            avg_duration = (sum(case_durations) / len(case_durations)) if case_durations else 15.0
+            remaining_cases = len(main_rows) - (index - 1)
+            est_seconds_left = max(5, int(round(remaining_cases * avg_duration)))
             emit_progress(
                 progress_callback,
                 phase="processing",
@@ -3220,6 +3506,7 @@ def run_single_account(
                 total_cases=len(main_rows),
                 current_notice_id=row["Notice_Demand_Order_Id"],
                 failed=len(unresolved_notice_ids),
+                est_seconds_left=est_seconds_left,
                 message=f"Processing new case {index} of {len(main_rows)}",
             )
             print(
@@ -3327,6 +3614,50 @@ def run_single_account(
                 # A support-document download can refresh the Angular row.
                 # Resolve the row again before opening the case details.
                 target_row = find_main_row(page, row)
+                is_order_case = str(row.get("Type", "")).strip().casefold() == "order"
+                has_direct_download_action = (
+                    target_row.locator("a[data-ng-click*='getGSTR3A'], a[ng-click*='getGSTR3A']").count() > 0
+                )
+                if is_order_case or has_direct_download_action:
+                    doc_kind = "Order" if is_order_case else "Direct Document"
+                    print(f"  → Direct PDF download for {doc_kind} case: {identity_label}")
+                    view_files, view_not_found_count = download_view_documents(
+                        page,
+                        target_row,
+                        row["Notice_Demand_Order_Id"],
+                        row.get("Type", ""),
+                        context,
+                    )
+                    if not view_files:
+                        fallback_files, fallback_not_found_count = download_support_documents(
+                            page,
+                            target_row,
+                            row["Notice_Demand_Order_Id"],
+                            context,
+                            row.get("Type", ""),
+                        )
+                        view_files.extend(fallback_files)
+                        view_not_found_count += fallback_not_found_count
+
+                    detail["Docs_Not_Found_On_Portal"] = str(view_not_found_count)
+                    if view_files:
+                        direct_pdf_fallback_used = True
+                        detail["PDF_Downloaded"] = "Yes"
+                        detail["PDF_Files"] = " | ".join(view_files)
+                        detail["Needs_Manual_Review"] = "No"
+                        print(
+                            f"  ✓ Direct PDF download succeeded for "
+                            f"{identity_label}"
+                        )
+                        raise RuntimeError("DIRECT_PDF_FALLBACK")
+                    elif view_not_found_count > 0:
+                        detail["Needs_Manual_Review"] = "No"
+                        print(
+                            f"  ⊘ Direct PDF confirmed document is not available on portal for "
+                            f"{identity_label}"
+                        )
+                        raise RuntimeError("DIRECT_PDF_FALLBACK")
+
                 try:
                     page = open_case_detail(
                         page, target_row, identity_label, context
@@ -3336,6 +3667,27 @@ def run_single_account(
                         f"    (!) 'View' click did not open case detail for "
                         f"{identity_label}, retrying..."
                     )
+                    # Try direct row download on existing target_row before reloading
+                    view_files, view_not_found_count = download_view_documents(
+                        page,
+                        target_row,
+                        row["Notice_Demand_Order_Id"],
+                        row.get("Type", ""),
+                        context,
+                    )
+                    if view_files:
+                        direct_pdf_fallback_used = True
+                        detail["PDF_Downloaded"] = "Yes"
+                        detail["PDF_Files"] = " | ".join(view_files)
+                        detail["Needs_Manual_Review"] = "No"
+                        detail["Docs_Not_Found_On_Portal"] = str(view_not_found_count)
+                        print(
+                            f"  ✓ View-document fallback succeeded for "
+                            f"{identity_label}"
+                        )
+                        return_to_notices_list(page, notices_list_url)
+                        raise RuntimeError("DIRECT_PDF_FALLBACK")
+
                     if page.is_closed():
                         open_pages = [candidate for candidate in context.pages if not candidate.is_closed()]
                         if not open_pages:
@@ -3350,12 +3702,15 @@ def run_single_account(
                     except PWTimeout:
                         pass
                     dismiss_popups(page)
-                    go_to_page_number(
-                        page,
-                        row["page_number"],
-                        expected_row_index=row["row_index"],
-                        list_url=notices_list_url,
-                    )
+                    try:
+                        go_to_page_number(
+                            page,
+                            row["page_number"],
+                            expected_row_index=row["row_index"],
+                            list_url=notices_list_url,
+                        )
+                    except Exception:
+                        page = return_to_notices_list(page, notices_list_url)
                     retry_row = find_main_row(page, row)
                     try:
                         page = open_case_detail(
@@ -3544,7 +3899,7 @@ def run_single_account(
                 }
                 write_summary_csv(enriched_rows, path=OUTPUT_CSV)
                 write_date_details_csv(enriched_rows, path=DATE_OUTPUT_CSV)
-                if opened_detail:
+                if opened_detail and index < len(main_rows):
                     try:
                         return_to_notices_list(page, notices_list_url)
                     except Exception as return_error:
@@ -3552,6 +3907,11 @@ def run_single_account(
                             f"  (!) Could not return to notices list after "
                             f"{notice_identity_text(row)}: {return_error}"
                         )
+                duration = time.perf_counter() - notice_started
+                case_durations.append(duration)
+                avg_duration = sum(case_durations) / len(case_durations)
+                remaining_cases = len(main_rows) - index
+                est_seconds_left = max(0, int(round(remaining_cases * avg_duration)))
                 emit_progress(
                     progress_callback,
                     phase="processing",
@@ -3559,6 +3919,7 @@ def run_single_account(
                     total_cases=len(main_rows),
                     current_notice_id=row["Notice_Demand_Order_Id"],
                     failed=len(unresolved_notice_ids),
+                    est_seconds_left=est_seconds_left,
                     message=f"Finished case {index} of {len(main_rows)}",
                 )
         browser.close()
@@ -3585,6 +3946,7 @@ def run_single_account(
         processed=len(main_rows),
         total_cases=len(main_rows),
         failed=len(unresolved_notice_ids),
+        est_seconds_left=0,
         message="Portal check and new-case extraction finished.",
     )
     return {
@@ -3621,7 +3983,44 @@ def main():
             continue
         set_active_account(account)
         print(f"\n=== Processing account: {USERNAME} ===")
-        run_single_account(target_identity=target_identity)
+
+        known_ids = None
+        known_identities = None
+        known_status = None
+        missing_identities = set()
+        if not target_identity and os.path.isfile(OUTPUT_CSV):
+            try:
+                with open(OUTPUT_CSV, newline="", encoding="utf-8-sig") as source:
+                    existing_rows = list(csv.DictReader(source))
+                    known_ids = {
+                        r.get("Notice_Demand_Order_Id", "").strip()
+                        for r in existing_rows
+                        if r.get("Notice_Demand_Order_Id", "").strip()
+                    }
+                    known_identities = {
+                        (r.get("Notice_Demand_Order_Id", "").strip(), r.get("Type", "").strip())
+                        for r in existing_rows
+                        if r.get("Notice_Demand_Order_Id", "").strip()
+                    }
+                    known_status = {
+                        (r.get("Notice_Demand_Order_Id", "").strip(), r.get("Type", "").strip()): (r.get("Status") or "").strip()
+                        for r in existing_rows
+                        if r.get("Notice_Demand_Order_Id", "").strip()
+                    }
+                    for nid, ntype in known_identities:
+                        folder = account_type_root(ntype, notice_folder_name(nid, ntype))
+                        if not os.path.isdir(folder):
+                            missing_identities.add((nid, ntype))
+            except Exception:
+                pass
+
+        run_single_account(
+            known_notice_ids=known_ids,
+            known_notice_identities=known_identities,
+            known_status_by_identity=known_status,
+            missing_notice_identities=missing_identities,
+            target_identity=target_identity,
+        )
 
 
 if __name__ == "__main__":

@@ -1,225 +1,562 @@
 # 🧾 GST Extractor & Legal Proceedings Intelligence Platform
 
-An enterprise-ready, local-first GST Notice & Order intelligence platform with dual-engine CAPTCHA solving, legal Case ID proceedings tracking, in-dashboard account management, and a local web dashboard.
+An enterprise-ready, local-first GST Notice & Order intelligence platform with dual-engine CAPTCHA solving, statutory compliance deadline tracking, multi-stage legal Case ID progression, in-dashboard account management, and an offline web dashboard.
 
 ---
 
-## ✨ Features & Capabilities
+## 1. Project Overview & Target Audience
 
-- **🤖 Automated Dual-Engine CAPTCHA Solver:**
-  - High-accuracy auto-login powered by `ddddocr` (digit-restricted neural OCR) with OpenCV inpainting noise-removal fallback (>85–90% benchmark pass rate).
+The **GST Extractor & Legal Proceedings Intelligence Platform** is a local, privacy-first automation system that monitors the official Government of India Goods and Services Tax portal (`services.gst.gov.in`), extracts notices and demand orders, archives every related PDF document directly to disk, computes critical statutory deadlines (including 30-day notice reply windows and 90-day Section 107 appeal limits), and provides an offline web dashboard that explains each legal proceeding at a glance.
+
+### Who It Is For
+- **Chartered Accountants (CAs) & Tax Practitioners:** Managing dozens or hundreds of client GSTINs from a single offline workstation without repetitive manual portal logins.
+- **Corporate Tax & Finance Teams:** Maintaining an unalterable, on-premise document archive and legal audit trail for internal compliance and dispute resolution.
+- **Business Owners & Compliance Officers:** Requiring a clear, plain-language view of whether any tax demand has been created, whether a statutory appeal deadline is running, or whether proceedings were dropped.
+
+---
+
+## 2. Dashboard Overview
+
+![Dashboard Overview](docs/images/dashboard_overview.png)
+*Figure 1: Redesigned Executive Operations Command featuring the aligned 2-card action toolbar (`PORTAL OPERATIONS` & `DATA & ACCOUNTS`), 5 KPI metric cards with category accents, live crawler engine progress monitor, and single-case lookup.*
+
+---
+
+## 3. Key Features (Only Features That Exist Today)
+
+- **🤖 Automated Dual-Engine CAPTCHA Recognition:**
+  - High-accuracy auto-login powered by `ddddocr` (digit-restricted neural OCR) with OpenCV noise inpainting fallback (>85–90% benchmark pass rate).
   - Completes recognition and submission in under 5 seconds with zero recurring third-party API costs.
-  - Graceful fallback pauses in visible Chrome if manual intervention is ever needed without losing session state.
-
+  - Polite 120-second visible-window fallback if manual intervention is ever required, preserving session state.
+- **⚡ 15-Second Incremental Portal Check:**
+  - Ultra-fast delta scan (~15–20 sec). Compares portal notice IDs against local records in `Data/dashboard.sqlite3` and exits immediately if no new notice IDs are found, eliminating 99% of portal requests.
+- **🔄 Deep Sync (Case Evolution Audit):**
+  - Thorough audit across all active proceedings. Re-inspects case folders for newly added tabs (`REPLIES`, `ORDERS`), personal hearing notices, and newly uploaded PDFs without downloading duplicates.
+  - Automatically skips concluded cases (`"Order for dropping proceedings issued"`, `"Withdrawn"`).
+- **🗂️ Multi-Stage Legal Case ID Progression:**
+  - Groups multi-document legal disputes under their parent Case ID from initial intimation (`DRC-01A`) to Show Cause Notice (`DRC-01`), reminders, and final adjudication orders (`DRC-07`).
+- **⚖️ Context-Aware Statutory Deadline Engine:**
+  - Computes exact statutory dates: calculates Section 107 90-day appeal windows for final orders, and 30-day reply deadlines for active notices.
+  - Intelligently marks earlier SCN stages as `(Concluded · Order passed)` to prevent misleading false alarms.
 - **⚙️ In-Dashboard Account Management Modal:**
-  - **Zero file editing required**: Add, view, and manage client GST accounts directly from the web interface.
-  - **Live Account Roster**: Inspect saved accounts with local credential badges (`● Saved locally`).
-  - **Password Updates**: 1-click **"🔑 Change Password"** editor if clients change credentials on the portal.
-  - **Safe Account Removal**: **"🗑️ Remove"** accounts from configuration while preserving downloaded PDF archives.
-  - **Live State Sync**: Adding or removing accounts immediately synchronizes portal check selectors, archive cards, and metric counts.
-
-- **⚡ Smart Auto-Check + 🔄 Deep Sync Dual-Mode Crawler:**
-  - **`⚡ Check portal` (Smart Auto-Check)**: Ultra-fast delta scan (~15–20 sec). Detects newly published notices and portal status transitions without opening unchanged cases.
-  - **`🔄 Deep Sync` (Case Evolution Audit)**: Thorough audit across all active proceedings. Re-inspects case folders for newly added tabs (`REPLIES`, `ORDERS`), personal hearing notices, and newly uploaded PDFs without downloading duplicates.
-  - **Intelligent Terminal Case Skipping**: Permanently skips concluded/closed cases (`"Order for dropping proceedings issued"`, `"Application rejected"`, `"withdrawn"`, `"disposed"`, `"dismissed"`) in both modes, saving ~70% crawler time and eliminating portal rate-limit risks.
-  - **Full technical breakdown**: See [SMART_SYNC_AND_EVOLUTION_GUIDE.md](file:///d:/GST_Extract/SMART_SYNC_AND_EVOLUTION_GUIDE.md) for complete legal, architectural, and operational details.
-
-- **📄 In-Dashboard PDF Preview Modal:**
-  - View any notice, SCN, reply, or assessment order PDF directly inside the dashboard with zero downloads required.
-  - Includes zoom, native browser PDF controls, 1-click **"↗ Open in New Tab"**, and **"⬇ Download"**.
-
-- **📁 Incremental & Resume-Safe Extraction:**
-  - Automatically scans and paginates across all portal notice and order menus:
-    - *Additional Notices and Orders*
-    - *View Notices and Orders* (Assessment, Audit, Appeal, Recovery, etc.)
-  - Detects and extracts only newly published notices without re-downloading existing records.
-  - Downloads all case PDFs, extracts tab data into structured CSVs, and stores `banner.json` metadata.
-
-- **🔍 Single Case On-Demand Extractor:**
-  - Enter any Notice or Order ID directly on the dashboard.
-  - Checks local database and file storage first; if missing, initiates targeted extraction for that specific case.
-
-- **🗂️ Case ID Master Register (Legal Timeline View):**
-  - **Account-first drilldown**: Choose an account $\rightarrow$ inspect all Case IDs $\rightarrow$ view notice details.
-  - **Chronological ordering**: Orders all proceedings under a Case ID from oldest to newest by `Date_of_Issuance`.
-  - **Numbered Legal Stages**: Tracks progression (`#01`, `#02`, `#03`...) from initial intimation to discrepancy notice, audit report, SCN, and final order.
-  - **Status Badges**: Color-coded legal status indicators (🟢 Dropped/Closed, 🟡 Pending/Awaiting, 🔴 Demand/Adverse, 🔵 Initiated/Issued).
-  - **Direct / Standalone Orders**: Dedicated view for orders issued without a parent Case ID.
-
-- **💼 Accounts & Category Archive Browser:**
-  - Hierarchical navigation: Account $\rightarrow$ Legal Categories (Audit, Appeal, etc.) $\rightarrow$ Notice dossiers.
-  - 1-Click ZIP download for each notice's complete document package.
-
-- **📋 Master Notice Register & Submission Tracker:**
-  - Instant client-side search across Case IDs, Notice IDs, Descriptions, and Dates.
-  - Manually track response filings, ARN numbers, submission dates, and CA follow-up notes.
-
-- **📊 Real-Time Metric Cards:**
-  - **GST accounts**
-  - **Case ID proceedings**
-  - **Notice / order IDs**
-  - **Total PDF files**
-  - **New notice / order IDs (24h)**
-
-- **📽️ Presentation Slide Decks & Visuals:**
-  - **PowerPoint Deck**: [`GST_Notice_Extractor_Presentation.pptx`](file:///d:/GST_Extract/GST_Notice_Extractor_Presentation.pptx) (16:9 widescreen presentation with embedded flowcharts, benchmark donut charts, and live UI captures).
-  - **Browser Presentation**: [`presentation.html`](file:///d:/GST_Extract/presentation.html) (interactive slide deck with speaker notes toggle `S`, fullscreen `F`, lightbox diagram zoom, and 1-click PPTX download).
+  - Add, inspect, and update client GST credentials directly in the web UI without editing configuration files.
+- **📄 Complete Case Folder Dossier Extraction:**
+  - Automatically downloads all PDFs across all case tabs (`NOTICES`, `REPLIES`, `INTIMATIONS`, `ORDERS`) into structured local folders.
+- **⬇️ 1-Click Dossier ZIP Download:**
+  - Generates on-the-fly ZIP packages of all PDFs belonging to any notice or case folder directly from the UI.
+- **📧 Automated Gmail Compliance Alerts:**
+  - Automatically dispatches responsive HTML email notifications upon completion of **⚡ Check portal**, **🔄 Deep Sync**, and **🔍 Quick Lookup**.
+  - Sends high-priority alert tables with statutory deadlines when new notices or orders are found, and all-clear summaries when no new notices are issued.
+- **🌐 Offline Web Dashboard:**
+  - Local FastAPI web application (`http://127.0.0.1:8765`) running 100% offline with zero external CDN scripts, fonts, or tracking.
 
 ---
 
-## 🧭 System Architecture & Ingestion Flow
+## 4. How It Works (System Architecture)
 
 ```mermaid
 flowchart TD
-    U["Tax Professional / CA / Advocate"] --> UI["Local Dashboard (FastAPI + HTML5)"]
-    UI -->|"⚙️ Manage Accounts"| ACC["In-Dashboard Account Modal (config/accounts.json)"]
-    UI -->|"Sync local files"| SYNC["Local Sync Engine"]
-    UI -->|"Check portal"| W["Portal Worker (Selenium WebDriver)"]
-    W -->|"Dual-Engine CAPTCHA"| GST["GST Portal Session"]
-    GST -->|"Scrape Pages & Tables"| W
-    W -->|"Download PDFs & Tab CSVs"| FS["Local File Archive (downloads/)"]
-    FS --> DB[("SQLite Database (dashboard.sqlite3)")]
-    SYNC --> DB
-    DB --> UI
-    UI -->|"Drill-down"| CID["Case ID Chronological Timeline (#01, #02...)"]
-    UI -->|"1-Click Download"| ZIP["Case Dossier (.zip)"]
+    User["Tax Professional / CA / User"] -->|Browser UI| Dash["Dashboard Frontend (dashboard.html)"]
+    Dash -->|REST API / JSON| Srv["FastAPI Backend (gst_dashboard.py)"]
+    Srv -->|Read / Write| DB[("SQLite Database<br/>(Data/dashboard.sqlite3)")]
+    Srv -->|Index / Read| Storage["Local File Storage<br/>(downloads/)"]
+    Srv -->|Background Jobs| Worker["Portal Worker (gst_portal_worker.py)"]
+    Worker -->|Execute Process| Scraper["Crawler Engine (main.py)"]
+    Worker -->|Send Alerts| Mailer["Email Notifier (email_notifier.py)"]
+    Mailer -->|TLS Port 587| Gmail["Gmail SMTP (smtp.gmail.com)"]
+    Scraper -->|Playwright Headed| Browser["Chromium Browser<br/>(.chrome_profile)"]
+    Browser <-->|HTTP / TLS| Portal["GST Portal<br/>(services.gst.gov.in)"]
+```
+
+### Component Breakdown
+1. **Frontend (`dashboard.html`):** Offline single-page interface with pure HTML5, CSS3, and native JavaScript. Zero CDN dependencies.
+2. **Backend Server (`gst_dashboard.py`):** FastAPI application serving APIs on `http://127.0.0.1:8765`, querying SQLite, calculating statutory badges, and generating ZIP downloads.
+3. **Worker & Concurrency Guard (`gst_portal_worker.py`):** Background job manager enforcing a strict process lock (`_portal_job_lock`) so that multiple browser sessions never collide on the same IP.
+4. **Scraper Engine (`main.py`):** Headed Playwright automation script handling portal login, CAPTCHA solving, pagination, case folder tab navigation, and file downloads.
+5. **Email Notifier (`email_notifier.py`):** Dedicated notification service formatting responsive HTML legal reports and dispatching automated Gmail alerts.
+6. **Storage Layer (`Data/` & `downloads/`):** Persistent local SQLite database and organized local PDF directory structure.
+
+---
+
+## 5. Extraction Flow (Step-by-Step Lifecycle)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User
+    participant Worker as gst_portal_worker.py
+    participant Scraper as main.py
+    participant Browser as Playwright Chromium
+    participant Portal as GST Portal (services.gst.gov.in)
+    participant Storage as File Storage (downloads/)
+    participant Srv as FastAPI (gst_dashboard.py)
+    participant DB as SQLite DB (dashboard.sqlite3)
+
+    User->>Worker: Trigger 'Check portal' (or CLI python main.py)
+    Worker->>Worker: Check local SQLite & CSV for known Notice IDs
+    Worker->>Scraper: run_single_account(known_notice_ids, ...)
+    Scraper->>Browser: Launch Chromium (headless=False, persistent profile)
+    Browser->>Portal: Navigate to services.gst.gov.in/services/login
+    Scraper->>Portal: Enter Username & Password
+    loop Automated CAPTCHA (Up to 3 Retries)
+        Scraper->>Browser: Screenshot #captcha img
+        Scraper->>Scraper: Solve via ddddocr (inpaint / raw)
+        Scraper->>Browser: Type digits & click Login
+        alt Login Succeeded
+            Browser-->>Scraper: URL changes from /login, Dashboard visible
+        else Login Rejected
+            Scraper->>Browser: Click reload captcha, pause 1s
+        end
+    end
+    opt Fallback if 3 attempts fail
+        Scraper-->>User: Prompt: Please type CAPTCHA in visible window (120s timeout)
+        Browser->>Browser: Wait for Dashboard selector
+    end
+    Scraper->>Browser: Dismiss Aadhaar / KYC popups
+    Scraper->>Browser: Navigate: User Services -> View Additional Notices and Orders
+    Scraper->>Browser: Set page size to 100, collect rows across pages
+    Scraper->>Scraper: Compare portal notice IDs against known IDs
+    alt No New IDs Detected
+        Scraper-->>Worker: "No new Notice/Demand Order IDs found" (15s fast exit)
+    else New Notice IDs Detected
+        loop For Each New Notice Row
+            Scraper->>Browser: Click 'View' button on row
+            alt Direct Download (e.g. Orders, GSTR-3A)
+                Browser->>Browser: Capture direct file download
+            else Case Detail Page (/case/folder or /case-management)
+                Browser->>Browser: Wait for controller & yellowbar to settle (2s)
+                loop For Each Tab (NOTICES, REPLIES, INTIMATIONS, ORDERS)
+                    Scraper->>Browser: Click tab, extract table rows to CSV
+                    Scraper->>Browser: Click each document link, save PDF
+                end
+                Scraper->>Browser: Return to Notices list
+            end
+            Scraper->>Storage: Save PDFs in downloads/[account]/[type]/[folder]/
+            Scraper->>Storage: Append row to master CSV
+        end
+    end
+    Scraper->>Worker: Return summary metrics
+    Worker->>Srv: sync_local_exports()
+    Srv->>DB: Upsert notices, documents, and portal_jobs
+    Worker-->>User: Update dashboard status: Completed
+```
+
+### What Happens on Portal Errors
+- **On WAF "Request Rejected":** The portal's Akamai WAF blocks connections if requests are too frequent. The scraper backs off, logs the rejection, and preserves session cookies in `.chrome_profile/`. The 15-second incremental check prevents this by avoiding repeated full scrapes.
+- **On Session Expiry:** If the portal invalidates the session cookie, the browser automatically redirects to the login page, where `main.py` detects the login form and executes the automated CAPTCHA login flow.
+
+---
+
+## 6. Dashboard Guide (What Each Screen & Column Means)
+
+### The 5 Dashboard Screens
+1. **Dashboard Home (`#dashboardView`):** Executive control deck with portal check triggers, 5 KPI cards, live crawler progress monitor, and single-case lookup.
+2. **Notices Register (`#noticeView`):** Searchable, filterable register of every legal document with color guides, copyable IDs, and expandable detail drawers.
+3. **Case IDs (`#caseIdView`):** Chronological proceeding view grouping multi-stage proceedings under their parent Case ID.
+4. **Accounts & Archive (`#archiveView`):** Local file archive organized by Account $\rightarrow$ Category Folders $\rightarrow$ Case Dossiers with 1-click ZIP downloads.
+5. **Filing Tracker (`#submissionView`):** Internal tracking ledger to record reply submission dates, ARN numbers, and notes.
+
+---
+
+### Notice Register (Annotated)
+
+![Notice Register](docs/images/notice_register_annotated.png)
+*Figure 2: Master Notice Register featuring the Status & Deadline Color Guide, copyable IDs, category chips with MFY tags, plain-language status pills, context-accurate statutory deadlines, and the expandable detail drawer.*
+
+### Column-by-Column Breakdown
+
+```
++-------------------+-------------+------------------------+---------------------------------------+-----------------------------+-------------------+
+| NOTICE / ORDER ID | ACCOUNT     | CATEGORY               | CURRENT STATUS                        | DATE & STATUTORY DEADLINE   | ACTIONS           |
++-------------------+-------------+------------------------+---------------------------------------+-----------------------------+-------------------+
+| [NOTICE-0001]     | [CLIENT_01] | Determination Of Tax   | ⚖️ Order for creation of demand issued| Issued: 16/10/2026          | [ ⏱ Timeline ]    |
+| [📋 Copy] [+Detail]              | [MFY]                  |                                       | ⚖️ Appeal: 90d left          | [ ⬇ ZIP (16) ]    |
+|                   |             |                        |                                       | Due: 14/01/2027 (Sec 107)   |                   |
++-------------------+-------------+------------------------+---------------------------------------+-----------------------------+-------------------+
+```
+
+- **NOTICE / ORDER ID:** The official reference number issued on the GST portal.
+  - `📋`: 1-click clipboard copy button.
+  - `+ Details`: Toggles the inline metadata drawer.
+- **ACCOUNT:** The taxpayer client profile name / GSTIN.
+- **CATEGORY:** The statutory legal category under the GST Act.
+  - *Note on MFY:* Portal designations such as `"Determination Of Tax MFY"` display a distinct `[MFY]` chip (*statutory portal abbreviation, meaning to be confirmed*).
+- **CURRENT STATUS:** Plain-language status pill answering *"What happened?"*:
+  - ⚖️ Soft Blue: Final adjudication order or demand created.
+  - ✓ Green: Proceedings dropped, withdrawn, or rectified.
+  - ⏳ Amber: Show Cause Notice, discrepancy notice, or reminder issued.
+  - ✕ Red: Application or refund rejected.
+- **DATE & STATUTORY DEADLINE:**
+  - **Issue Date:** When the document was issued by the adjudicating authority.
+  - **Statutory Deadline:** Context-accurate legal deadline based on statutory limitation rules.
+- **ACTIONS:**
+  - `⏱ Timeline`: Opens the multi-stage Case Journey modal.
+  - `⬇ ZIP (N)`: 1-click download of all indexed PDF documents in this case folder.
+
+---
+
+### Status & Deadline Color Guide (Confirmed Meanings from `BADGE_AUDIT.md`)
+
+| Color | Meaning & Rule | Calculation Formula | Examples in GST Proceedings |
+| :---: | :--- | :--- | :--- |
+| 🔴 **Red** | **Overdue or Urgent ($\le$30 Days):** Statutory deadline has passed or requires immediate emergency action. | `diff_r < 0` or `diff_a <= 30` | `Reply overdue (43d)`, `Appeal: 15d left!`, `Application rejected`. |
+| 🟡 **Amber** | **Approaching ($\le$60 Days):** Response window active; reply drafting or appeal preparation required. | `0 <= diff_r <= 7` or `31 <= diff_a <= 60` | `Reply: 5d left`, `Appeal: 45d left`, `Reminder notice issued`. |
+| 🔵 **Blue** | **Standard Statutory Window (>60 Days):** Order issued; Section 107 90-day appeal limitation window running. | `diff_a > 60` or `diff_r > 7` | `Appeal: 90d left`, `Order for creation of demand issued`. |
+| 🟢 **Green** | **Concluded / Dropped:** Proceeding resolved favorably or closed. | Status contains `"drop"`, `"closed"`, `"rectif"` | `Order for dropping proceedings issued`, `Proceedings dropped`. |
+
+#### Statutory Calculations:
+1. **Reply Due Badge (`reply_badge`):** Calculated from `NOTICES_Due_Date_to_Reply_PH` or `due_date`:
+   $$\text{diff\_r} = \text{reply\_due} - \text{today}$$
+2. **Appeal Limitation Badge (`appeal_badge`):** Calculated under Section 107(1) of the CGST Act (90 days / 3 months from order date):
+   $$\text{limit\_dt} = \text{order\_date} + 90\text{ days}$$
+   $$\text{diff\_a} = \text{limit\_dt} - \text{today}$$
+
+---
+
+### Case ID Proceedings View (Multi-Stage Progression)
+
+![Case Proceedings](docs/images/case_proceedings_timeline.png)
+*Figure 3: Multi-stage proceeding progression under Case ID: stages #01 to #04 SCN reminders correctly marked `(Concluded · Order passed)`, with the active Section 107 90-day appeal limitation window displayed on the final order stage.*
+
+```mermaid
+flowchart LR
+    S1["#01 SCN DRC-01<br/>(Reply: 30 Days)"] --> S2["#02 Reminder 1<br/>(DRC-01)"]
+    S2 --> S3["#03 Reminder 2<br/>(DRC-01)"]
+    S3 --> S4["#04 Reminder 3<br/>(DRC-01)"]
+    S4 --> S5["#05 Final Order DRC-07<br/>(Appeal: 90 Days Sec 107)"]
+```
+
+**Context Accuracy Rule:** When a final order is passed, the Show Cause Notice reply phase is legally closed. The dashboard displays `Due: [Date] (Concluded · Order passed)` on earlier SCN rows (#01–#04), and displays `⚖️ Appeal: 90d left · Due: [Date] (Sec 107)` on the final order (#05).
+
+---
+
+### Short Glossary of Portal Terms
+
+| Term | Meaning & Legal Context |
+| :--- | :--- |
+| **SCN** | **Show Cause Notice:** Formal notice issued under Section 73 (non-fraud) or Section 74 (fraud) requiring explanation within 30 days. |
+| **DRC-01** | Summary of Show Cause Notice detailing tax, interest, and penalty amounts. |
+| **DRC-01A** | Pre-notice intimation allowing taxpayer to accept or clarify liabilities before formal SCN. |
+| **DRC-07** | **Summary of Order:** Formal adjudication order creating a confirmed legal tax demand. |
+| **Section 107** | **Appeals to Appellate Authority:** Statutory right allowing appeal within **90 days (3 months)** of order communication. |
+| **MFY** | Portal category designation (e.g. *"Determination Of Tax MFY"*). *Meaning to be confirmed with portal authorities.* |
+| **ASMT-10** | Scrutiny notice for return discrepancies under Section 61, requiring reply in Form ASMT-11 within 30 days. |
+| **GSTR-3A** | Notice to return defaulters issued under Section 46 requiring return filing within 15 days. |
+| **ARN** | **Application Reference Number:** Official tracking receipt for replies, refunds, and appeals. |
+
+---
+
+## 7. Data Model & Storage Structure
+
+### SQLite Database Schema (`Data/dashboard.sqlite3`)
+
+```mermaid
+erDiagram
+    accounts ||--o{ notices : "has"
+    accounts ||--o{ documents : "owns"
+    accounts ||--o{ portal_jobs : "executes"
+    accounts ||--o{ runs : "records"
+    notices ||--o{ documents : "contains"
+
+    accounts {
+        TEXT account_id PK
+        TEXT display_name
+        TEXT root_path
+        TEXT created_at
+    }
+    notices {
+        TEXT account_id PK "FK"
+        TEXT notice_id PK
+        TEXT case_type PK
+        TEXT description
+        TEXT issue_date
+        TEXT due_date
+        TEXT case_status
+        TEXT first_seen_at
+        TEXT last_seen_at
+        TEXT case_id
+    }
+    documents {
+        INTEGER document_id PK
+        TEXT account_id FK
+        TEXT notice_id
+        TEXT case_type
+        TEXT filename
+        TEXT relative_path
+        INTEGER file_size
+        TEXT sha256
+        TEXT first_seen_at
+    }
+    portal_jobs {
+        TEXT job_id PK
+        TEXT account_id FK
+        TEXT status
+        TEXT phase
+        TEXT message
+        INTEGER total_cases
+        INTEGER processed_cases
+        INTEGER failed_cases
+        TEXT started_at
+        TEXT finished_at
+    }
+    runs {
+        INTEGER run_id PK
+        TEXT started_at
+        TEXT finished_at
+        TEXT status
+        TEXT message
+    }
+```
+
+### Folder Organization
+
+```
+d:\GST_Extract\
+├── config/
+│   └── accounts.json                        # Local client account credentials
+├── Data/
+│   ├── dashboard.sqlite3                    # Primary indexed SQLite database
+│   └── archives/                            # Cached ZIP files
+├── downloads/                               # Local document storage archive
+│   └── [SAMPLE_CLIENT_01]/                  # e.g., Client Account Folder
+│       ├── gst_notices_orders_[ACCOUNT].csv       # Master summary CSV
+│       ├── gst_notices_orders_dates_[ACCOUNT].csv # Statutory deadline CSV
+│       └── Determination_Of_Tax_MFY/
+│           └── [NOTICE_0001]__Order/        # Individual case dossier folder
+│               ├── NOTICES/                 # SCN and discrepancy PDFs
+│               ├── REPLIES/                 # Taxpayer response PDFs & annexures
+│               ├── INTIMATIONS/             # Pre-notice intimations (DRC-01A)
+│               ├── ORDERS/                  # Final determination orders (DRC-07)
+│               └── tab_data/                # Structured table CSVs per tab
 ```
 
 ---
 
-## 🚀 Getting Started
+## 8. Installation
 
-### Prerequisites
-- Python 3.10+ (Windows recommended)
-- Google Chrome browser installed
+### Requirements
+- **OS:** Windows 10 or Windows 11 (64-bit)
+- **Python:** Python 3.10 to 3.12 (Python 3.14+ not supported due to native binary wheels)
+- **Browser:** Google Chrome installed
 
-### 1. Installation
-In PowerShell from the repository root:
+### Setup Steps (PowerShell)
 
 ```powershell
+# 1. Create virtual environment
 python -m venv .venv
+
+# 2. Activate virtual environment
 .\.venv\Scripts\Activate.ps1
+
+# 3. Upgrade pip
 python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+
+# 4. Install dependencies
+pip install -r requirements.txt
+
+# 5. Install Playwright browser engines
+playwright install chromium
 ```
-
-### 2. Launch the Dashboard
-Start the local dashboard server:
-
-```powershell
-python gst_dashboard.py
-```
-Open your browser at: **`http://127.0.0.1:8765`**
-
-*(Auto-reload is enabled by default, so changes apply immediately without server restarts).*
-
-### 3. Add or Manage Client Accounts
-1. Click **`⚙️ Manage Accounts`** in the top navigation bar.
-2. In the modal:
-   - Enter the client **GST Username / GSTIN**.
-   - Enter the **GST Password** (use the 👁️ toggle to verify).
-   - Click **`+ Add Account`**.
-3. Credentials are saved locally in [`config/accounts.json`](file:///d:/GST_Extract/config/accounts.json).
 
 ---
 
-## 📖 Using the Dashboard
+## 9. Configuration & Adding Accounts
 
-1. **Check Portal:**
-   - Select an account from the dropdown and click **Check portal**.
-   - Selenium opens Chrome, fills credentials, solves the CAPTCHA automatically, and extracts newly published notices.
-2. **Sync Local Files:**
-   - Click **Sync local files** to index all existing downloads, PDFs, and summary CSVs into the SQLite database without contacting the portal.
-3. **Single Case Lookup:**
-   - Enter any Notice ID or Demand Order ID in the **Single case** search box to find or extract just that specific file.
-4. **Explore Case IDs & Legal Timelines:**
-   - Open the **Case ID** tab.
-   - Click **Open account** to see all legal cases grouped by Case ID with their step-by-step chronological timeline (`#01`, `#02`...).
-5. **Download Dossiers:**
-   - Click **Download (.zip)** on any notice to instantly download all associated PDFs bundled together.
+### 1. `config/accounts.json` (Multi-Account Configuration)
+Create `config/accounts.json` with your client profiles (use placeholder format):
+
+```json
+[
+  {
+    "name": "[SAMPLE_CLIENT_01]",
+    "username": "[PORTAL_USER_01]",
+    "password": "[PORTAL_PASSWORD_01]",
+    "gstin": "[33AAAAA0000A1Z5]",
+    "pan": "[AAAAA0000A]",
+    "status": "Active"
+  },
+  {
+    "name": "[SAMPLE_CLIENT_02]",
+    "username": "[PORTAL_USER_02]",
+    "password": "[PORTAL_PASSWORD_02]",
+    "gstin": "[27BBBBB0000B1Z2]",
+    "pan": "[BBBBB0000B]",
+    "status": "Active"
+  }
+]
+```
+
+### 2. Adding an Account via the Dashboard UI
+1. Click **`⚙️ Manage Accounts`** in the top navigation or command deck.
+2. Enter the Account Name, GST Username, Password, GSTIN, and PAN.
+3. Click **`Save Account`**. The account is saved locally to `config/accounts.json` and immediately syncs to dropdowns and metrics.
+
+### 3. Optional `.env` File (Single Account Override)
+
+```ini
+GST_USERNAME=[PORTAL_USER_01]
+GST_PASSWORD=[PORTAL_PASSWORD_01]
+GST_DASHBOARD_PORT=8765
+HEADLESS=false
+```
+
+### 4. `config/notifications.json` (Automated Gmail Alerts)
+
+Automated email alerts are triggered upon completion of **`⚡ Check portal`**, **`🔄 Deep Sync`**, and **`🔍 Quick Lookup`**. Configure your Gmail settings in `config/notifications.json` (git-ignored and private):
+
+```json
+{
+  "enabled": true,
+  "smtp_host": "smtp.gmail.com",
+  "smtp_port": 587,
+  "use_tls": true,
+  "sender_email": "[YOUR_GMAIL_ADDRESS@gmail.com]",
+  "sender_password": "[16_CHARACTER_GOOGLE_APP_PASSWORD]",
+  "sender_name": "GST Legal Intelligence",
+  "recipient_emails": [
+    "[RECIPIENT_EMAIL@gmail.com]"
+  ],
+  "notify_on_new_notices": true,
+  "notify_on_new_orders": true,
+  "notify_on_status_change": true,
+  "notify_on_routine_checks": true,
+  "dashboard_url": "http://127.0.0.1:8765"
+}
+```
+
+#### How to Generate the 16-Character Google App Password:
+1. Log in to your Google Account and visit: [Google Account App Passwords](https://myaccount.google.com/apppasswords).
+2. Ensure 2-Step Verification is turned ON.
+3. Under *App name*, enter `"GST Extractor"` and click **Create**.
+4. Copy the generated 16-character code (e.g. `abcd efgh ijkl mnop`) and paste it into `"sender_password"`.
+5. Run the test command to verify delivery:
+   ```powershell
+   python email_notifier.py --test
+   ```
 
 ---
 
-## 🔌 REST API Endpoints
+## 10. How to Run
 
-The FastAPI backend exposes clean, structured endpoints:
+### Command Reference
 
-| Endpoint | Method | Description |
+| Action | Command | Safe Usage Note |
 | :--- | :--- | :--- |
-| `/api/state` | `GET` | Returns aggregated metrics, accounts, notices, and runs. |
-| `/api/accounts/config` | `GET` | Lists configured accounts and status (`has_password: true`) **without exposing passwords**. |
-| `/api/accounts` | `POST` | Validates and adds a new GST account to local configuration. |
-| `/api/accounts/{account_id}` | `PUT` | Updates the password for an existing account. |
-| `/api/accounts/{account_id}` | `DELETE` | Removes an account from configuration while keeping downloaded PDF files safe. |
-| `/api/sync` | `POST` | Runs a local filesystem sync on `downloads/` to index exports into SQLite. |
-| `/api/portal-check` | `POST` | Initiates an automated incremental scraping run for an account. |
-| `/api/portal-jobs/{job_id}` | `GET` | Real-time polling endpoint for active scraping jobs. |
-| `/api/portal-extract-case` | `POST` | Finds or triggers extraction for a single Notice / Order ID. |
-| `/api/case-dossier-zip` | `GET` | Streams a complete ZIP archive containing all PDFs for a notice. |
-| `/api/submissions` | `GET` / `POST` | Lists or saves filing tracking records and ARN numbers. |
-| `/api/reset-all` | `POST` | Clears indexed SQLite records and generated download folders. |
+| **Start Dashboard** | `python gst_dashboard.py` | Access at `http://127.0.0.1:8765`. Safe, offline, zero portal traffic. |
+| **Verify Email Alerts** | `python email_notifier.py --test` | Sends a sample test email to verify Gmail SMTP authentication and inbox delivery. |
+| **Fast Incremental Check** | `python main.py --account [SAMPLE_ACCOUNT]` | **Read-only**. Exits in ~15s if unchanged. Run one account at a time. |
+| **Deep Sync Audit** | `python main.py --account [SAMPLE_ACCOUNT] --deep-sync` | **Read-only**. Audits open cases for new tabs. Concluded cases are skipped. |
+| **Single Case Lookup** | `python main.py [NOTICE_ID] "[CASE_TYPE]" --account [SAMPLE_ACCOUNT]` | **Read-only**. Checks local storage first; extracts only if missing. |
+
+### Safe-Usage Rules
+1. **Strictly Read-Only:** The crawler only reads notices and downloads PDFs. It never clicks submit, files replies, or alters data on the GST portal.
+2. **One Account at a Time:** Never run concurrent crawls on the same IP. The worker enforces a concurrency lock (`_portal_job_lock`) to protect your IP from rate limits.
+3. **Paced Execution:** Delays of 1.5–2.5 seconds between actions are built into the crawler to mimic human browsing and prevent WAF blocks.
 
 ---
 
-## 🗂️ Directory Structure
+## 11. Testing
 
-```text
-├── config/                                 # Account configuration files
-│   └── accounts.json                       # Configured client GST credentials
-├── downloads/                              # Extracted files root
-│   └── <account_id>/                       # Account folder
-│       ├── gst_notices_orders_<acc>.csv    # Master summary CSV
-│       ├── gst_notices_orders_dates_*.csv  # Date-indexed CSV
-│       └── <category>/                     # Legal categories (Audit, Appeal, etc.)
-│           └── <case_folder>/              # Case dossier folder
-│               ├── tab_data/               # Tab tables (.csv)
-│               ├── banner.json             # Case header metadata
-│               └── *.pdf                   # Downloaded notice/order PDFs
-├── Data/                                   # Local SQLite database & state
-│   └── dashboard.sqlite3                   # SQLite index & portal job log
-├── presentation_assets/                    # Visual charts, flowcharts & UI screenshots
-│   ├── chart_time_comparison.png           # Manual vs automated overhead comparison
-│   ├── chart_benchmark_success.png         # >87% CAPTCHA pass rate & test suite donut
-│   ├── diagram_architecture.png            # 4-stage technical dataflow diagram
-│   ├── diagram_captcha_pipeline.png        # Dual-engine OCR pipeline diagram
-│   ├── diagram_case_hierarchy.png          # 3-tier Case ID drilldown diagram
-│   ├── screenshot_dashboard_live.png       # Live Chrome capture of dashboard
-│   ├── screenshot_case_timeline_live.png   # Live Chrome capture of Case ID stages
-│   └── screenshot_modal_verified.png       # Live Chrome capture of Account Modal
-├── gst_dashboard.py                        # FastAPI web server, API routes & sync logic
-├── gst_portal_worker.py                    # Background scraper job execution
-├── main.py                                 # Selenium extractor & dual-engine solver
-├── dashboard.html                          # Single-page executive dashboard interface
-├── presentation.html                       # Standalone browser presentation slide deck
-├── build_presentation.py                   # PowerPoint compiler script
-├── GST_Notice_Extractor_Presentation.pptx  # 16:9 widescreen presentation deck
-├── requirements.txt                        # Python dependencies
-└── test_*.py                               # Automated pytest test suites
-```
+The repository includes an automated test suite verifying all API endpoints, database operations, statutory badge formulas, ZIP generation, and concurrency locks.
 
----
-
-## 🧪 Automated Test Suite
-
-Run the full automated test suite with pytest:
+### Running the Test Suite
 
 ```powershell
-pytest -q
+python -m pytest -q
 ```
 
-**50 / 50 tests passing (100% pass rate)** covering:
-- In-dashboard account listing, password updates, and account deletion.
-- Incremental portal sync, baseline registration, and duplicate prevention.
-- Case ID grouping, chronological date parsing, and stage numbering (`#01`, `#02`...).
-- Single case extractor cache-checking and targeted scraping triggers.
-- Streaming case dossier ZIP packaging and endpoint reliability.
-- Database integrity, foreign keys, and error recovery queues.
+### Coverage (71 Tests Total)
+- `test_gst_dashboard.py`: API responses, statutory deadline math, ZIP archive generation, database queries, and HTML template assertions.
+- `test_portal_incremental.py`: Delta detection, new notice ID comparison, and 15-second fast exit paths.
+- `test_portal_worker.py`: Concurrency mutex lock, job state transitions, and background error handling.
+- `test_table_selection.py`: Angular table parsing, pagination detection, and PDF folder structure verification.
 
 ---
 
-## 🔐 Security & Local-First Privacy
+## 12. Troubleshooting & Common Problems
 
-- **100% Local-First Architecture:** All taxpayer credentials, notice metadata, and confidential PDF files remain strictly on your local machine.
-- **Zero Third-Party APIs:** CAPTCHA recognition runs locally on CPU via `ddddocr` and OpenCV with zero external network requests.
-- **Localhost Loopback:** The web server binds strictly to `127.0.0.1` by default to prevent unauthorized local network exposure.
-- **Password Protection:** API endpoints never serialize or return plaintext passwords to the browser.
+| Problem | Root Cause | What to Do |
+| :--- | :--- | :--- |
+| **Portal "Request Rejected" (Akamai WAF)** | Portal detected high request frequency or rapid page switches. | The crawler's 15-second incremental check avoids full scrapes. If triggered, pause crawls for 15–30 minutes or change network/IP. Keep browser visible. |
+| **CAPTCHA Failures** | Portal rendered heavily distorted background lines. | Neural model retries automatically with inpainting (up to 3 times). If all fail, type the 6 digits in the visible Chrome window within 120 seconds. |
+| **Expired Login / Session Timeout** | Portal 15-minute inactivity timeout. | The scraper detects the login form redirect and automatically executes the automated CAPTCHA login flow. |
+| **Missing PDFs / Download Failures** | Portal document link was temporarily unavailable. | Retries are capped to 3 attempts without infinite loops. Re-run with Deep Sync to pick up missing files. |
+| **Windows Console Encoding Errors** | PowerShell default code page (cp1252) failing on Unicode emoji symbols. | Set environment variable: `$env:PYTHONIOENCODING="utf-8"`, or run via the web dashboard where encoding is handled natively. |
+| **Stale Portal Job Lock** | A crawl process was forcibly killed via Task Manager. | Restart `gst_dashboard.py`; the backend automatically clears stale locks if the process ID is no longer running. |
+
+---
+
+## 13. Security, Privacy & Git Rules
+
+All client data, credentials, and downloaded notices live strictly on your local machine:
+
+| Path | Contents | Git Policy |
+| :--- | :--- | :---: |
+| `config/` | `accounts.json` with client usernames and passwords | **Ignored** (Never commit) |
+| `.env` | Local environment credentials | **Ignored** (Never commit) |
+| `.chrome_profile/` | Active session cookies and local storage | **Ignored** (Never commit) |
+| `Data/` | SQLite database (`dashboard.sqlite3`) | **Ignored** (Never commit) |
+| `downloads/` | All taxpayer notice/order PDFs and CSVs | **Ignored** (Never commit) |
+| `debug_screenshots/`| Temporary debug captures during login | **Ignored** (Never commit) |
+| `ui_review/` | Local UI review screenshots | **Ignored** (Never commit) |
+| `docs/images/` | **Anonymized documentation screenshots only** | **Tracked** (Safe to commit) |
+
+---
+
+## 14. Project Structure
+
+```
+d:\GST_Extract\
+├── .chrome_profile/                 # Persistent Chromium profile with portal session cookies (git-ignored)
+├── config/                          # Local client account credentials (git-ignored)
+│   ├── accounts.json                # Account credentials and GSTIN roster
+│   └── notifications.json           # Gmail SMTP alert credentials (git-ignored)
+├── Data/                            # Local database and cache (git-ignored)
+│   ├── dashboard.sqlite3            # Primary SQLite database
+│   └── archives/                    # Cached ZIP packages
+├── docs/                            # Project documentation assets
+│   └── images/                      # Sanitized documentation screenshots (tracked in Git)
+│       ├── dashboard_overview.png   # Dashboard Home screenshot
+│       ├── notice_register_annotated.png # Master Notice Register screenshot
+│       └── case_proceedings_timeline.png # Case ID proceedings screenshot
+├── downloads/                       # Downloaded case folders and PDFs by account (git-ignored)
+├── ui_review/                       # Development before/after screenshots (git-ignored)
+├── .env                             # Optional single-account credentials (git-ignored)
+├── .gitignore                       # Git exclusion rules
+├── dashboard.html                   # Single-page web dashboard frontend
+├── email_notifier.py                # Gmail notification engine for portal checks & lookups
+├── gst_dashboard.py                 # FastAPI backend server and API endpoints
+├── gst_portal_worker.py             # Crawler job manager and single-worker mutex lock
+├── main.py                          # Core Playwright crawler and extraction engine
+├── README.md                        # Master project guide and documentation
+├── requirements.txt                 # Python dependencies list
+├── test_gst_dashboard.py            # Automated tests for dashboard APIs and templates
+├── test_portal_incremental.py       # Automated tests for incremental delta logic
+├── test_portal_worker.py            # Automated tests for worker concurrency locks
+└── test_table_selection.py          # Automated tests for table and tab extraction
+```
+
+---
+
+## 15. Known Limitations & Future Ideas
+
+### Known Limitations (Current Version)
+- **Headed Browser Required:** Due to GST portal Akamai bot detection, crawling must run in visible headed mode (`headless=False`). Running fully headless triggers HTTP 403 blocks.
+- **Manual CAPTCHA Fallback:** If the neural OCR model fails on 3 consecutive noisy CAPTCHAs, human intervention is required in the visible browser window within 120 seconds.
+- **Read-Only Operation:** The system extracts and archives records; it does not automatically draft replies or submit legal filings on the portal.
+
+### Future Ideas (Clearly Marked as Not Yet Implemented)
+- [ ] **Automated Section 107 Appeal Draft Pre-filler:** Auto-populate Form GST APL-01 with case metadata, demand amounts, and limitation dates extracted from the DRC-07 order.
+- [ ] **Email & WhatsApp Alerts:** Send automated notifications when a statutory limitation deadline enters the red zone ($\le$30 days).
+- [ ] **Consolidated Multi-GSTIN Excel Export:** 1-click generation of an executive compliance spreadsheet spanning all configured client accounts.
+
+---
+
+## 16. Changelog Entry
+
+### Version 2.1.0 — 2026-10-16
+- **Redesigned Dashboard Home:** Replaced disjointed 3-tier action buttons with a unified, aligned 2-card Control Deck (`PORTAL OPERATIONS` & `DATA & ACCOUNTS`). Added 5 executive KPI cards with category accents and icons.
+- **Context-Aware Statutory Deadlines:** Audited and resolved badge confusion. Section 107 90-day appeal limitation badges now appear on final demand orders, while earlier SCN stages are clearly marked `(Concluded · Order passed)`.
+- **Global Button Polish:** Styled all `.table-action` and `.download-button` elements with modern rounded corners, hover elevations, and contextual tints (`⏱ Case History`, `📝 Track Filing`, `🔄 Re-run`, `🗑 Delete`).
+- **Comprehensive Documentation Rewrite:** Complete 16-section `README.md` with 4 Mermaid diagrams, anonymized screenshots in `docs/images/`, and zero-secrets verification.
+- **Test Suite Verification:** 71 passed tests (100% pass rate).

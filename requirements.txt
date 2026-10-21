@@ -1,6 +1,19 @@
-playwright
-python-dotenv
-pandas
-pytest
-ddddocr
-opencv-python
+# Core browser automation & portal crawler
+playwright>=1.40.0
+python-dotenv>=1.0.0
+
+# Dual-engine CAPTCHA recognition & image processing
+ddddocr>=1.5.0
+opencv-python>=4.8.0
+pillow>=10.0.0
+numpy>=1.24.0
+
+# Dashboard web server, REST API & templates
+fastapi>=0.100.0
+uvicorn>=0.23.0
+python-multipart>=0.0.6
+
+# Data processing & automated test suite
+pandas>=2.0.0
+pytest>=8.0.0
+httpx>=0.25.0

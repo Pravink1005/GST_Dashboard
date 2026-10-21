@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -77,6 +78,7 @@ def _write_job(
         "pages_read",
         "notices_seen",
         "current_notice_id",
+        "est_seconds_left",
         "finished_at",
     }
     updates = {key: value for key, value in values.items() if key in allowed}
@@ -129,6 +131,7 @@ def _finish_job(
         "phase": "complete" if status != "failed" else "failed",
         "message": message,
         "finished_at": gst_dashboard.utc_now(),
+        "est_seconds_left": 0,
     }
     if result is not None:
         processed_cases = int(result.get("processed_cases", 0))
@@ -151,6 +154,7 @@ def _run_portal_job(
     target_identity: tuple[str, str] | None = None,
     sync_mode: str = "smart",
 ) -> None:
+    start_time = time.time()
     try:
         import main as scraper
         import gst_dashboard
@@ -258,6 +262,8 @@ def _run_portal_job(
         retry_cases = int(result.get("retry_cases", 0))
         failed_cases = int(result.get("failed_cases", 0))
         processed_cases = int(result.get("processed_cases", 0))
+        new_notice_items: list[dict[str, Any]] = []
+
         if target_identity is not None and not failed_cases:
             status = "completed"
             target_label = (
@@ -266,6 +272,18 @@ def _run_portal_job(
                 else target_identity[0]
             )
             message = f"Re-extracted {target_label}."
+            try:
+                with gst_dashboard.connect_database() as connection:
+                    target_row = connection.execute(
+                        """SELECT notice_id, case_type, description, issue_date, due_date, case_status
+                           FROM notices
+                           WHERE account_id = ? AND notice_id = ?""",
+                        (account_id, target_identity[0]),
+                    ).fetchone()
+                    if target_row:
+                        new_notice_items = [dict(target_row)]
+            except Exception:
+                pass
         elif failed_cases:
             status = "completed_with_errors"
             message = _build_failed_case_message(result)
@@ -284,12 +302,73 @@ def _run_portal_job(
             message = f"Successfully {action_desc} {processed_cases} case(s) ({new_ids} new)."
             if retry_cases:
                 message += f" Re-extracted {retry_cases} case(s) with missing folders."
+            if new_ids > 0:
+                try:
+                    with gst_dashboard.connect_database() as connection:
+                        current_rows = connection.execute(
+                            """SELECT notice_id, case_type, description, issue_date, due_date, case_status
+                               FROM notices
+                               WHERE account_id = ?""",
+                            (account_id,),
+                        ).fetchall()
+                        new_notice_items = [
+                            dict(row)
+                            for row in current_rows
+                            if row["notice_id"] not in known_notice_ids
+                        ]
+                except Exception:
+                    pass
+
         _finish_job(job_id, status, message, result=result)
+
+        # Automated Email Notification (Gmail)
+        try:
+            import email_notifier
+            email_notifier.notify_job_completion(
+                account_name=account.get("name") or account_id,
+                account_id=account_id,
+                sync_mode=sync_mode,
+                status=status,
+                message=message,
+                result=result,
+                target_identity=target_identity,
+                new_notices=new_notice_items,
+                duration_seconds=time.time() - start_time,
+            )
+        except Exception:
+            pass
     except SystemExit as error:
         message = str(error) or "The scraper exited before completing the portal check."
         _finish_job(job_id, "failed", message)
+        try:
+            import email_notifier
+            email_notifier.notify_job_completion(
+                account_name=account_id,
+                account_id=account_id,
+                sync_mode=sync_mode,
+                status="failed",
+                message=message,
+                target_identity=target_identity,
+                duration_seconds=time.time() - start_time if "start_time" in locals() else None,
+            )
+        except Exception:
+            pass
     except Exception as error:
-        _finish_job(job_id, "failed", f"Portal check failed: {error}")
+        err_msg = f"Portal check failed: {error}"
+        _finish_job(job_id, "failed", err_msg)
+        try:
+            import email_notifier
+            email_notifier.notify_job_completion(
+                account_name=account_id,
+                account_id=account_id,
+                sync_mode=sync_mode,
+                status="failed",
+                message=err_msg,
+                target_identity=target_identity,
+                duration_seconds=time.time() - start_time if "start_time" in locals() else None,
+            )
+        except Exception:
+            pass
     finally:
         _job_lock.release()
 
@@ -360,6 +439,120 @@ def start_portal_job(
         )
         thread.start()
         return {"job_id": job_id, "status": "queued", "account_id": account_id}
+    except Exception:
+        _job_lock.release()
+        raise
+
+
+def _run_annual_return_job(
+    job_id: str,
+    account_id: str,
+) -> None:
+    try:
+        import importlib
+        import gst_dashboard
+        import annual_return_crawler
+        annual_return_crawler = importlib.reload(annual_return_crawler)
+
+        _write_job(
+            job_id,
+            status="navigating",
+            phase="starting",
+            message="Launching browser for Annual Returns (GSTR-9 / GSTR-9C)...",
+        )
+
+        result = annual_return_crawler.crawl_annual_returns(
+            account_id=account_id,
+            progress_callback=lambda event: _report_progress(job_id, event),
+        )
+
+        years_checked = int(result.get("years_checked", 0))
+        pdfs_downloaded = int(result.get("pdfs_downloaded", 0))
+        gstr9_filed = int(result.get("gstr9_filed", 0))
+        gstr9c_filed = int(result.get("gstr9c_filed", 0))
+
+        message = (
+            f"Annual Returns check complete: {years_checked} financial year(s) evaluated; "
+            f"GSTR-9 Filed: {gstr9_filed}, GSTR-9C Filed: {gstr9c_filed}; "
+            f"{pdfs_downloaded} new PDF(s) archived."
+        )
+        _finish_job(
+            job_id,
+            status="completed",
+            message=message,
+            result={
+                "total_cases": years_checked,
+                "processed_cases": years_checked,
+                "new_ids": pdfs_downloaded,
+            },
+        )
+    except SystemExit as error:
+        message = str(error) or "The crawler exited before completing."
+        _finish_job(job_id, "failed", message)
+    except Exception as error:
+        err_msg = f"Annual Return check failed: {error}"
+        _finish_job(job_id, "failed", err_msg)
+    finally:
+        _job_lock.release()
+
+
+def start_annual_return_job(account_id: str = "") -> dict[str, str]:
+    """Initiate a dedicated background job to crawl Annual Returns (GSTR-9 / GSTR-9C)."""
+    import main as scraper
+    import gst_dashboard
+
+    accounts = scraper.resolve_accounts()
+    if not accounts:
+        raise HTTPException(
+            status_code=400,
+            detail="No GST accounts configured in config/accounts.json.",
+        )
+
+    clean_id = account_id.strip()
+    if not clean_id or clean_id.lower() in ("all", "all accounts"):
+        clean_id = scraper.sanitize_account_name(accounts[0].get("username") or "")
+
+    known_account = any(
+        scraper.sanitize_account_name(configured.get("username") or "") == clean_id
+        for configured in accounts
+    )
+    if not known_account:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Account '{clean_id}' is not configured in config/accounts.json.",
+        )
+
+    if not _job_lock.acquire(blocking=False):
+        raise HTTPException(
+            status_code=409,
+            detail="A portal task is already running. Please wait for it to finish.",
+        )
+
+    try:
+        job_id = str(uuid.uuid4())
+        now = gst_dashboard.utc_now()
+        with gst_dashboard.connect_database() as connection:
+            connection.execute(
+                """INSERT INTO portal_jobs(
+                    job_id, account_id, status, phase, message, started_at, updated_at
+                ) VALUES (?, ?, 'queued', 'queued', ?, ?, ?)""",
+                (
+                    job_id,
+                    clean_id,
+                    f"Annual Return check queued for {clean_id}.",
+                    now,
+                    now,
+                ),
+            )
+
+        thread = threading.Thread(
+            target=_run_annual_return_job,
+            args=(job_id, clean_id),
+            name=f"gst-annual-return-{clean_id}",
+            daemon=True,
+        )
+        thread.start()
+        return {"job_id": job_id, "status": "queued", "account_id": clean_id}
     except Exception:
         _job_lock.release()
         raise

@@ -82,16 +82,42 @@
     
     /* Intro Hero */
     .intro {
-      display: flex; align-items: center; justify-content: space-between; gap: 32px;
-      padding: 28px 0 20px; border-bottom: 1px solid var(--line); margin-bottom: 18px;
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 24px;
+      padding: 24px 0 20px; border-bottom: 1px solid var(--line); margin-bottom: 20px;
     }
+    .intro-left { display: flex; flex-direction: column; }
     .eyebrow { color: var(--accent); text-transform: uppercase; font-size: 11px; font-weight: 700; letter-spacing: .08em; margin-bottom: 4px; }
     h1 { margin: 0 0 6px; font-size: 28px; font-weight: 800; letter-spacing: -0.025em; color: var(--text); }
-    .intro p { margin: 0; color: var(--text-muted); font-size: 14px; }
+    .intro p { margin: 0; color: var(--text-muted); font-size: 13.5px; }
+    .intro-status-bar {
+      display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; padding: 4px 10px;
+      background: var(--surface-subtle); border: 1px solid var(--line); border-radius: 999px;
+      font-size: 11.5px; color: var(--text-muted); font-weight: 600; width: fit-content;
+    }
+    .status-indicator-dot {
+      width: 7px; height: 7px; border-radius: 50%; background: var(--green); display: inline-block;
+      box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.2);
+    }
     
-    .actions { display: grid; gap: 8px; width: min(100%, 480px); }
-    .portal-command { display: grid; grid-template-columns: minmax(160px, 1fr) auto; gap: 8px; }
-    .utility-actions { display: flex; justify-content: flex-end; gap: 8px; }
+    /* Actions & Control Deck */
+    .actions { display: flex; flex-direction: column; gap: 10px; width: min(100%, 540px); }
+    .control-deck-card {
+      background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md);
+      padding: 10px 14px; box-shadow: var(--shadow-xs); display: flex; flex-direction: column; gap: 8px;
+    }
+    .control-deck-label {
+      font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted);
+    }
+    .control-deck-row, .portal-command, .utility-actions {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap; width: 100%;
+    }
+    .control-deck-row select, .portal-command select {
+      flex: 1 1 180px; min-width: 160px; height: 38px; max-height: 38px;
+    }
+    .control-deck-row button, .portal-command button, .utility-actions button,
+    .control-deck-row .primary, .control-deck-row .secondary {
+      height: 38px; min-height: 38px; white-space: nowrap; flex: 0 0 auto;
+    }
     
     /* Buttons */
     .primary {
@@ -113,13 +139,16 @@
     
     /* Single Case Search Form */
     .single-case-form {
-      display: grid; grid-template-columns: auto minmax(180px, 1fr) minmax(140px, auto) auto;
-      align-items: center; gap: 10px; padding: 14px 18px; margin-bottom: 18px;
+      display: grid; grid-template-columns: auto minmax(200px, 1fr) auto;
+      align-items: center; gap: 12px; padding: 12px 16px; margin-bottom: 20px;
       background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md);
       box-shadow: var(--shadow-xs);
     }
-    .single-case-label { color: var(--text); font-size: 13px; font-weight: 700; white-space: nowrap; }
-    .single-case-form input { width: 100%; }
+    .single-case-head { display: flex; align-items: center; gap: 6px; }
+    .single-case-icon { font-size: 14px; color: var(--accent); }
+    .single-case-label { color: var(--text); font-size: 12.5px; font-weight: 700; white-space: nowrap; text-transform: uppercase; letter-spacing: .04em; }
+    .single-case-form input { width: 100%; height: 38px; }
+    .single-case-form button { height: 38px; min-height: 38px; white-space: nowrap; }
     .single-case-result { grid-column: 1 / -1; min-height: 16px; color: var(--text-muted); font-size: 12px; margin-top: 2px; }
     .single-case-result[data-state="available"] { color: var(--green); font-weight: 600; }
     .single-case-result[data-state="error"] { color: var(--red); font-weight: 600; }
@@ -139,6 +168,51 @@
     #portalCounts {
       padding: 4px 10px; border-radius: 999px; background: var(--surface-subtle); color: var(--text-muted);
       font-size: 11px; font-weight: 600; text-align: right; border: 1px solid var(--line);
+    }
+    .portal-time-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      border: 1px solid var(--line);
+      background: var(--surface-subtle);
+      color: var(--text-muted);
+      transition: all 0.2s ease;
+      white-space: nowrap;
+    }
+    .portal-time-badge.is-waiting {
+      background: rgba(245, 158, 11, 0.12);
+      color: #d97706;
+      border-color: rgba(245, 158, 11, 0.35);
+    }
+    .portal-time-badge.is-scanning {
+      background: rgba(59, 130, 246, 0.12);
+      color: #2563eb;
+      border-color: rgba(59, 130, 246, 0.35);
+    }
+    .portal-time-badge.is-running {
+      background: rgba(99, 102, 241, 0.12);
+      color: #4f46e5;
+      border-color: rgba(99, 102, 241, 0.35);
+      animation: pulse-badge 2s infinite ease-in-out;
+    }
+    .portal-time-badge.is-complete {
+      background: rgba(16, 185, 129, 0.12);
+      color: #059669;
+      border-color: rgba(16, 185, 129, 0.35);
+    }
+    .portal-time-badge.is-failed {
+      background: rgba(239, 68, 68, 0.12);
+      color: #dc2626;
+      border-color: rgba(239, 68, 68, 0.35);
+    }
+    @keyframes pulse-badge {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.85; }
     }
     .progress-track { height: 5px; margin-top: 10px; overflow: hidden; background: #e2e8f0; border-radius: 999px; }
     .progress-fill { width: 0; height: 100%; background: linear-gradient(90deg, #2563eb, #3b82f6); border-radius: 999px; transition: width .35s ease; }
@@ -160,9 +234,9 @@
       .metrics { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
     }
     .metric {
-      appearance: none; min-width: 0; min-height: 90px; background: var(--surface);
-      border: 1px solid var(--line); border-radius: var(--radius-md); padding: 18px 20px;
-      color: inherit; text-align: left; display: flex; flex-direction: column; justify-content: center;
+      appearance: none; min-width: 0; min-height: 104px; background: var(--surface);
+      border: 1px solid var(--line); border-radius: var(--radius-md); padding: 14px 16px;
+      color: inherit; text-align: left; display: flex; flex-direction: column; justify-content: space-between;
       position: relative; overflow: hidden; cursor: pointer; box-shadow: var(--shadow-card);
       transition: all .16s ease;
     }
@@ -176,8 +250,21 @@
     .metric:hover {
       transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--line-strong);
     }
-    .metric-label { color: var(--text-muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
-    .metric-value { margin-top: 6px; font-size: 28px; font-weight: 800; line-height: 1.1; color: var(--text); letter-spacing: -0.02em; }
+    .metric-top {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    }
+    .metric-label {
+      color: var(--text-muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em;
+    }
+    .metric-icon {
+      font-size: 16px; opacity: 0.8;
+    }
+    .metric-value {
+      font-size: 28px; font-weight: 800; line-height: 1.1; color: var(--text); letter-spacing: -0.02em; margin: 4px 0 2px;
+    }
+    .metric-hint {
+      font-size: 11px; color: var(--text-muted); font-weight: 500;
+    }
     
     /* Section Headers */
     .section-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 12px; }
@@ -203,46 +290,130 @@
       overflow-x: auto; border: 1px solid var(--line); border-top: 0; background: var(--surface);
       border-radius: 0 0 var(--radius-md) var(--radius-md); box-shadow: var(--shadow-card);
     }
-    table { width: 100%; border-collapse: collapse; min-width: 840px; }
+    table { width: 100%; border-collapse: collapse; min-width: 920px; }
     th {
-      padding: 12px 18px; color: var(--text-muted); text-align: left; font-size: 11px;
+      padding: 12px 18px; color: var(--text-muted); text-align: left; font-size: 11.5px;
       text-transform: uppercase; letter-spacing: .06em; font-weight: 700; background: #f8fafc;
       border-bottom: 1px solid var(--line);
     }
-    td { padding: 14px 18px; border-bottom: 1px solid var(--surface-subtle); vertical-align: top; font-size: 13px; color: #334155; }
+    td { padding: 14px 18px; border-bottom: 1px solid var(--surface-subtle); vertical-align: top; font-size: 13.5px; color: #334155; }
     tbody tr:last-child td { border-bottom: 0; }
-    tbody tr { transition: background .12s ease; }
-    tbody tr:hover { background: #f8fafc; }
+    tbody tr.notice-row-main { transition: background .12s ease; }
+    tbody tr.notice-row-main:hover { background: #f8fafc; }
+    tbody tr.expanded { background: #f0f7ff; }
     
+    .id-wrap { display: flex; flex-direction: column; gap: 4px; }
+    .id-row { display: flex; align-items: center; gap: 6px; }
     .id {
       color: var(--accent); font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 13px; white-space: nowrap;
+      font-size: 13.5px; white-space: nowrap; letter-spacing: -0.01em;
     }
-    .sub { display: block; color: var(--text-muted); font-size: 12px; margin-top: 3px; max-width: 320px; line-height: 1.4; }
+    .copy-id-btn {
+      border: 1px solid transparent; background: transparent; padding: 2px 5px; font-size: 11px;
+      border-radius: 4px; cursor: pointer; color: var(--text-muted); transition: all .12s ease;
+    }
+    .copy-id-btn:hover { background: var(--surface-subtle); border-color: var(--line); color: var(--text); }
+    .btn-toggle-details {
+      margin-top: 4px; border: 0; padding: 2px 6px; font-size: 11px; font-weight: 600;
+      color: var(--accent); background: var(--accent-soft); border-radius: 4px; width: fit-content;
+      cursor: pointer; transition: background .12s ease;
+    }
+    .btn-toggle-details:hover { background: #dbeafe; }
+
+    .account-badge {
+      display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 6px;
+      background: var(--surface-subtle); font-weight: 600; font-size: 12px; color: var(--text);
+      border: 1px solid var(--line); font-family: ui-monospace, monospace;
+    }
+
     .tag {
-      display: inline-flex; align-items: center; border-radius: 999px; padding: 3px 9px;
-      background: var(--surface-subtle); color: #334155; font-size: 11px; font-weight: 600;
-      border: 1px solid var(--line); white-space: nowrap;
+      display: inline-flex; align-items: center; border-radius: 6px; padding: 3px 8px;
+      background: #f1f5f9; color: #1e293b; font-size: 12px; font-weight: 600;
+      border: 1px solid var(--line); white-space: nowrap; gap: 4px;
     }
-    .files { display: flex; flex-direction: column; gap: 6px; min-width: 150px; }
-    
-    .download-button {
-      display: inline-flex; align-items: center; justify-content: center; gap: 5px; width: fit-content; max-width: 220px;
-      padding: 7px 12px; color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent-border);
-      border-radius: 7px; text-decoration: none; font-size: 12px; font-weight: 600; transition: all .15s ease;
+    .tag-abbr {
+      font-size: 10px; font-weight: 700; color: #64748b; background: #e2e8f0;
+      padding: 1px 4px; border-radius: 3px;
     }
-    .download-button:hover {
-      color: #ffffff; background: var(--accent); border-color: var(--accent);
-      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
+
+    .status-pill {
+      display: inline-flex; align-items: flex-start; gap: 6px; padding: 4px 9px;
+      border-radius: 6px; font-size: 12px; font-weight: 600; line-height: 1.4;
+      border: 1px solid var(--line); background: var(--surface-subtle); color: var(--text);
+      max-width: 260px;
     }
-    .download-button.disabled { color: var(--text-subtle); background: var(--surface-subtle); border-color: var(--line); cursor: default; }
-    
-    .table-action {
-      border: 0; padding: 4px 6px; color: var(--accent); background: transparent;
-      font-weight: 600; font-size: 12px; cursor: pointer; border-radius: 4px; transition: background .12s ease; text-align: left;
+    .status-pill.success { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
+    .status-pill.warning { background: var(--amber-soft); color: var(--amber); border-color: #fde68a; }
+    .status-pill.danger { background: var(--red-soft); color: var(--red); border-color: var(--red-border); }
+    .status-pill.info { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+    .status-pill.neutral { background: #f8fafc; color: #475569; border-color: var(--line); }
+    .status-dot { font-size: 8px; margin-top: 3px; flex-shrink: 0; }
+
+    .deadline-cell { display: flex; flex-direction: column; gap: 6px; min-width: 170px; }
+    .issued-date { font-size: 12px; color: var(--text-muted); }
+    .issued-date strong { color: var(--text); font-weight: 600; font-size: 12.5px; }
+    .deadline-badge {
+      display: inline-flex; flex-direction: column; gap: 2px; padding: 5px 8px;
+      border-radius: 6px; font-size: 11.5px; font-weight: 700; line-height: 1.3;
+      border: 1px solid var(--line);
     }
-    .table-action:hover { background: var(--accent-soft); }
-    
+    .deadline-badge.danger { background: var(--red-soft); color: var(--red); border-color: var(--red-border); }
+    .deadline-badge.warning { background: var(--amber-soft); color: var(--amber); border-color: #fde68a; }
+    .deadline-badge.info { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+    .deadline-badge.success { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
+    .deadline-subtext { font-size: 10.5px; font-weight: 500; opacity: 0.9; }
+
+    .action-group { display: flex; flex-direction: column; gap: 6px; min-width: 140px; }
+    .action-btn-main {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 7px 12px; border-radius: 7px; font-size: 12px; font-weight: 600; min-height: 34px;
+      cursor: pointer; transition: all .15s ease; text-decoration: none; border: 1px solid var(--line);
+      background: var(--surface); color: var(--text);
+    }
+    .action-btn-main:hover { background: var(--surface-subtle); border-color: var(--line-strong); }
+    .action-btn-timeline {
+      background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe;
+    }
+    .action-btn-timeline:hover { background: #dbeafe; border-color: #93c5fd; }
+    .action-btn-zip {
+      background: #f8fafc; color: #334155; border-color: var(--line); font-size: 11.5px;
+    }
+    .action-btn-zip:hover { background: #f1f5f9; color: var(--accent); border-color: var(--accent-border); }
+    .action-btn-zip.disabled { color: var(--text-subtle); background: var(--surface-subtle); border-color: var(--line); cursor: default; }
+
+    .table-legend-bar {
+      display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 10px 14px;
+      background: #f8fafc; border: 1px solid var(--line); border-bottom: 0;
+      border-radius: var(--radius-md) var(--radius-md) 0 0; font-size: 11.5px; color: #475569;
+    }
+    .legend-title { font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); font-size: 11px; }
+    .legend-item { display: inline-flex; align-items: center; gap: 5px; }
+    .legend-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .legend-dot.danger { background: var(--red); }
+    .legend-dot.warning { background: var(--amber); }
+    .legend-dot.info { background: var(--accent); }
+    .legend-dot.success { background: var(--green); }
+
+    /* Expandable Detail Drawer */
+    .notice-detail-row { background: #f8fafc; }
+    .notice-detail-drawer {
+      padding: 16px 20px; border-bottom: 1px solid var(--line); display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px;
+    }
+    .detail-card {
+      background: #ffffff; border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .detail-card-lbl { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); }
+    .detail-card-val { font-size: 13px; font-weight: 600; color: var(--text); }
+    .detail-card-sub { font-size: 11.5px; color: #64748b; line-height: 1.4; }
+    .btn-subtle-action {
+      border: 1px solid var(--line); background: #ffffff; padding: 5px 10px; border-radius: 6px;
+      font-size: 11.5px; font-weight: 600; color: var(--text); cursor: pointer; transition: all .15s ease;
+      display: inline-flex; align-items: center; gap: 5px; width: fit-content; margin-top: 4px;
+    }
+    .btn-subtle-action:hover { background: var(--surface-subtle); border-color: var(--line-strong); color: var(--accent); }
+
     .empty { padding: 48px 16px; color: var(--text-muted); text-align: center; font-size: 14px; }
     .foot { margin-top: 14px; color: var(--text-muted); font-size: 12px; }
     
@@ -280,6 +451,91 @@
     .notice-card-meta { display: flex; justify-content: flex-start; gap: 12px; flex-wrap: wrap; color: var(--text-muted); font-size: 12px; }
     .notice-card-actions { display: flex; align-items: center; justify-content: flex-start; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--surface-subtle); }
     .archive-empty { grid-column: 1 / -1; padding: 36px 16px; border: 1px dashed var(--line); border-radius: var(--radius-md); color: var(--text-muted); text-align: center; }
+    
+    /* Archive Back Navigation Button */
+    .archive-back {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 36px;
+      padding: 0 16px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #334155;
+      background: #ffffff;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      margin-top: 6px;
+      margin-bottom: 20px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    }
+    .archive-back:hover {
+      background: var(--surface-subtle);
+      border-color: var(--line-strong);
+      color: var(--accent);
+      transform: translateX(-2px);
+    }
+    
+    /* Table & Card Actions */
+    .table-action {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      height: 30px; padding: 0 10px; border-radius: 6px; font-size: 12px; font-weight: 600;
+      color: #334155; background: #ffffff; border: 1px solid var(--line);
+      cursor: pointer; transition: all 0.15s ease; white-space: nowrap; text-decoration: none;
+    }
+    .table-action:hover {
+      background: var(--surface-subtle); border-color: var(--line-strong); color: var(--text);
+      box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+    }
+    .table-action[data-view-journey] {
+      background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe;
+    }
+    .table-action[data-view-journey]:hover {
+      background: #dbeafe; border-color: #93c5fd; color: #1e40af;
+    }
+    .table-action[data-track-notice] {
+      background: #f8fafc; color: #475569; border-color: #cbd5e1;
+    }
+    .table-action[data-track-notice]:hover {
+      background: #f1f5f9; color: #1e293b;
+    }
+    .table-action[data-rerun-case] {
+      background: #f8fafc; color: #475569; border-color: #cbd5e1;
+    }
+    .table-action[data-rerun-case]:hover {
+      background: #f1f5f9; color: #1e293b;
+    }
+    .table-action[data-delete-case],
+    .table-action[data-delete-category] {
+      background: #fff5f5; color: #dc2626; border-color: #fecdd3;
+    }
+    .table-action[data-delete-case]:hover,
+    .table-action[data-delete-category]:hover {
+      background: #fee2e2; border-color: #fca5a5; color: #b91c1c;
+    }
+    .table-action.case-toggle-btn {
+      width: 30px; padding: 0; font-size: 11px; color: var(--text-muted);
+    }
+    .table-action.case-toggle-btn:hover {
+      background: #e2e8f0; color: var(--text);
+    }
+
+    .download-button {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      height: 30px; padding: 0 10px; border-radius: 6px; font-size: 12px; font-weight: 600;
+      background: #f8fafc; color: #334155; border: 1px solid var(--line);
+      cursor: pointer; text-decoration: none; transition: all 0.15s ease; white-space: nowrap;
+    }
+    .download-button:hover:not(.disabled) {
+      background: #f1f5f9; color: var(--accent); border-color: var(--accent-border);
+      box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+    }
+    .download-button.disabled {
+      color: var(--text-subtle); background: var(--surface-subtle); border-color: var(--line);
+      cursor: default; pointer-events: none; opacity: 0.6;
+    }
     
     /* Submission Form */
     .view-intro { padding: 24px 0 16px; }
@@ -934,6 +1190,150 @@
       color: var(--text);
       border-color: var(--text-muted);
     }
+
+    :root {
+      --bg: #f1f4f7;
+      --surface: #ffffff;
+      --surface-subtle: #f4f7fa;
+      --text: #1b2936;
+      --text-muted: #607181;
+      --text-subtle: #8998a6;
+      --line: #dae2e9;
+      --line-strong: #b7c5d1;
+      --primary: #193d5b;
+      --primary-hover: #122f47;
+      --accent: #0e7c88;
+      --accent-hover: #08636d;
+      --accent-soft: #e7f3f5;
+      --accent-border: #b8dbe0;
+      --green: #2d7655;
+      --green-soft: #eaf4ed;
+      --green-border: #bfdbc7;
+      --red: #a7473f;
+      --red-soft: #fbefec;
+      --red-border: #e8c5bd;
+      --amber: #a76c18;
+      --amber-soft: #fbf3e5;
+      --shadow-xs: 0 1px 2px rgba(26, 55, 78, .04);
+      --shadow-card: 0 2px 8px rgba(26, 55, 78, .045);
+      --shadow-md: 0 8px 20px rgba(26, 55, 78, .08);
+      --shadow-lg: 0 18px 38px rgba(26, 55, 78, .13);
+      --radius-sm: 5px;
+      --radius-md: 7px;
+      --radius-lg: 9px;
+      font-family: "Aptos", "Segoe UI", sans-serif;
+    }
+    body { background: var(--bg); color: var(--text); }
+    .topline { height: 4px; background: var(--primary); }
+    .shell { max-width: 1480px; padding: 0 36px 56px; }
+    header {
+      min-height: 72px; height: auto; margin: 0 -1px; padding: 10px 22px;
+      background: #fff; border-color: var(--line); border-radius: 0 0 7px 7px;
+      box-shadow: 0 3px 14px rgba(26, 55, 78, .035);
+    }
+    header > div { gap: 22px !important; }
+    .brand { gap: 10px; }
+    .brand-mark {
+      width: 38px; height: 38px; border-radius: 6px; background: var(--primary);
+      box-shadow: none; font-family: "Bahnschrift", "Segoe UI", sans-serif; font-size: 17px;
+    }
+    .brand-word { font-size: 16px; letter-spacing: 0; }
+    .brand-sub { color: var(--accent); font-size: 9px; letter-spacing: .12em; }
+    .top-nav { gap: 3px; }
+    .nav-tab { padding: 8px 12px; border-radius: 5px; font-size: 12.5px; }
+    .nav-tab:hover { background: var(--surface-subtle); }
+    .nav-tab.active { background: var(--primary); box-shadow: none; }
+    .intro { padding: 30px 0 22px; margin-bottom: 20px; gap: 32px; }
+    .eyebrow { color: var(--accent); font-size: 10px; letter-spacing: .11em; }
+    h1, h2, .modal-title { font-family: "Bahnschrift", "Aptos Display", "Segoe UI", sans-serif; letter-spacing: 0; }
+    h1 { font-size: 30px; font-weight: 700; }
+    h2 { font-size: 19px; font-weight: 700; }
+    .intro p { max-width: 560px; }
+    .intro-status-bar { border-radius: 5px; background: var(--surface); }
+    .control-deck-card, .single-case-form, .filters, .table-wrap,
+    .submission-form, .archive-account, .category-card, .notice-card,
+    .case-card, .journey-table-card, .journey-category-card {
+      border-radius: 7px; box-shadow: var(--shadow-card);
+    }
+    .control-deck-card { padding: 13px 15px; gap: 10px; }
+    .control-deck-label, .single-case-label { color: var(--text-muted); letter-spacing: .09em; }
+    .primary {
+      background: var(--accent); border-radius: 5px; box-shadow: none;
+      font-weight: 650; transition: background .15s ease, transform .15s ease;
+    }
+    .primary:hover { background: var(--accent-hover); box-shadow: none; }
+    .secondary, .action-btn-main, .table-action, .download-button {
+      border-radius: 5px; color: var(--primary); border-color: var(--line-strong);
+    }
+    .secondary:hover, .action-btn-main:hover, .table-action:hover, .download-button:hover:not(.disabled) {
+      background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent);
+      box-shadow: none;
+    }
+    input, select, textarea { border-radius: 5px; }
+    input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 3px rgba(23, 107, 90, .13); }
+    .metrics { gap: 12px; margin-bottom: 26px; }
+    .metric {
+      min-height: 112px; padding: 16px 17px; border-radius: 7px;
+      box-shadow: var(--shadow-card); transition: border-color .15s ease, box-shadow .15s ease;
+    }
+    .metric::before { height: 3px; }
+    .metric:nth-child(4)::before { background: #3c9298; }
+    .metric:nth-child(5)::before { background: #b87924; }
+    .metric:hover { transform: none; border-color: var(--accent-border); box-shadow: var(--shadow-md); }
+    .metric-label { letter-spacing: .08em; }
+    .metric-value { font-family: "Bahnschrift", "Aptos Display", "Segoe UI", sans-serif; font-size: 29px; letter-spacing: 0; }
+    .section-head { margin-bottom: 14px; }
+    .filters { padding: 12px 14px; border-radius: 7px 7px 0 0; box-shadow: none; }
+    th { background: #f2f5f1; color: #52635b; letter-spacing: .08em; }
+    td { color: #34443c; }
+    tbody tr.notice-row-main:hover { background: #f5f8f4; }
+    tbody tr.expanded { background: #edf5f0; }
+    .status-pill, .status-tag, .status-badge, .tag { border-radius: 4px; }
+    .status-pill.warning, .status-tag.submitted, .status-badge.warning { color: #875817; }
+    .action-btn-timeline, .table-action[data-view-journey] {
+      background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border);
+    }
+    .action-btn-timeline:hover, .table-action[data-view-journey]:hover { background: #d8edf0; }
+    .table-legend-bar { background: #f4f7fa; }
+    .notice-detail-row { background: #f4f7fa; }
+    .detail-card { border-radius: 5px; }
+    .view-intro { padding-top: 28px; }
+    .archive-account, .category-card, .notice-card { padding: 17px; }
+    .archive-account:hover, .category-card:hover, .notice-card:hover,
+    .case-card:hover { box-shadow: var(--shadow-md); border-color: var(--line-strong); }
+    .account-name, .category-name { font-weight: 750; }
+    .case-card-header, .journey-table-header, .journey-card-header { background: #f1f5f8; }
+    .case-id-badge { color: var(--accent); letter-spacing: 0; }
+    .journey-category-card { border-width: 1px; }
+    .journey-category-card.active { border-color: var(--accent); background: #f0f7f8; box-shadow: none; }
+    .journey-category-card:hover { transform: none; box-shadow: var(--shadow-md); }
+    .journey-stage-badge.stage0 { background: #e7f3f5; color: #0e7c88; border-color: #b8dbe0; }
+    .journey-stage-badge.stage1 { background: #eaf1f8; color: #315f83; border-color: #c7d8e7; }
+    .journey-stage-badge.stage2 { background: var(--amber-soft); color: #875817; border-color: #ead8b6; }
+    .toast { background: var(--primary); border-radius: 6px; }
+    .modal-backdrop { background: rgba(18, 42, 62, .62) !important; }
+    .modal-box { border-radius: 8px; }
+    .modal-header { background: #f4f7fa; }
+    .modal-account-row { border-radius: 5px; }
+    @media (max-width: 900px) {
+      .shell { padding-right: 22px; padding-left: 22px; }
+      header > div { flex-wrap: wrap; gap: 10px !important; }
+      .top-nav { order: 3; width: 100%; margin: 0; flex-wrap: wrap; }
+      header #manageAccountsNavBtn { margin-left: auto !important; }
+    }
+    @media (max-width: 768px) {
+      .shell { padding: 0 14px 32px; }
+      header { padding: 10px 12px; }
+      .top-nav { gap: 2px; }
+      .nav-tab { padding: 7px 9px; font-size: 12px; }
+      .intro { padding-top: 22px; }
+      .metrics { gap: 9px; }
+      .metric { min-height: 100px; padding: 13px; }
+      .metric-value { font-size: 26px; }
+      .filters { align-items: stretch; }
+      .journey-cards-grid { grid-template-columns: minmax(0, 1fr); }
+      .modal-form-grid { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
@@ -949,10 +1349,11 @@
           </div>
         </div>
         <nav class="top-nav" aria-label="Main navigation">
-          <button class="nav-tab active" type="button" data-view-target="dashboardView" aria-pressed="true">Dashboard</button>
-          <button class="nav-tab" type="button" data-view-target="archiveView" aria-pressed="false">Accounts</button>
-          <button class="nav-tab" type="button" data-view-target="caseIdView" aria-pressed="false">Case ID</button>
-          <button class="nav-tab" type="button" data-view-target="noticeView" aria-pressed="false">Notice</button>
+          <button class="nav-tab active" type="button" data-view-target="dashboardView" aria-pressed="true">🏠 Dashboard</button>
+          <button class="nav-tab" type="button" data-view-target="archiveView" aria-pressed="false">🏢 Accounts</button>
+          <button class="nav-tab" type="button" data-view-target="annualReturnView" aria-pressed="false">📊 Annual Return</button>
+          <button class="nav-tab" type="button" data-view-target="caseIdView" aria-pressed="false">📁 Case ID</button>
+          <button class="nav-tab" type="button" data-view-target="noticeView" aria-pressed="false">📋 Notice</button>
           <button class="nav-tab" type="button" data-view-target="journeyView" aria-pressed="false">⚡ Journey</button>
           <!--<button class="nav-tab" type="button" data-view-target="submissionView" aria-pressed="false">Submission</button>-->
         </nav>
@@ -963,50 +1364,94 @@
     <main>
       <section class="app-view" id="dashboardView" data-view>
         <section class="intro">
-          <div>
-            <div class="eyebrow">GST operations</div>
+          <div class="intro-left">
+            <div class="eyebrow">GST Operations & Recovery</div>
             <h1>Dashboard</h1>
-            <p>Notice archive, portal extraction, and filing follow-up in one place.</p>
+            <p>Live portal extraction, offline notice archive, and statutory compliance.</p>
+            <div class="intro-status-bar">
+              <span class="status-indicator-dot"></span>
+              <span class="status-indicator-text">Local engine ready · Offline archive synced</span>
+            </div>
           </div>
           <div class="actions">
-            <div class="portal-command">
-              <select id="portalAccount" aria-label="GST account for portal check"><option value="">Choose account</option></select>
-              <button class="primary" id="portalCheckButton" type="button" title="Fast scan: Extracts new cases and updates status from list without re-checking unchanged cases">⚡ Check portal</button>
-              <button class="secondary" id="portalDeepSyncButton" type="button" title="Deep Audit: Re-checks all active, open cases for newly added tabs (REPLIES, ORDERS) and PDFs, skipping terminal/closed cases">🔄 Deep Sync</button>
+            <div class="control-deck-card">
+              <div class="control-deck-label">⚡ Portal Operations</div>
+              <div class="control-deck-row portal-command">
+                <select id="portalAccount" aria-label="GST account for portal check"><option value="">Choose account</option></select>
+                <button class="primary" id="portalCheckButton" type="button" title="Fast scan: Extracts new cases and updates status from list without re-checking unchanged cases">⚡ Check portal</button>
+                <button class="secondary" id="portalDeepSyncButton" type="button" title="Deep Audit: Re-checks all active, open cases for newly added tabs (REPLIES, ORDERS) and PDFs, skipping terminal/closed cases">🔄 Deep Sync</button>
+              </div>
             </div>
-            <div class="utility-actions">
-              <button class="secondary" id="manageAccountsQuickBtn" type="button">⚙️ Accounts</button>
-              <button class="secondary" id="syncButton" type="button">Sync local files</button>
-              <button class="secondary danger" id="resetButton" type="button">Delete all data</button>
+            <div class="control-deck-card">
+              <div class="control-deck-label">📁 Data & Accounts</div>
+              <div class="control-deck-row utility-actions">
+                <button class="secondary" id="manageAccountsQuickBtn" type="button">⚙️ Accounts</button>
+                <button class="secondary" id="syncButton" type="button">📂 Sync local</button>
+                <button class="secondary danger" id="resetButton" type="button" title="Delete account data or reset archive">🗑 Delete data...</button>
+              </div>
             </div>
           </div>
         </section>
 
         <section class="metrics" aria-label="Archive totals">
           <button class="metric" type="button" data-open-view="archiveView" aria-label="Open GST accounts">
-            <span class="metric-label">GST accounts</span><span class="metric-value" id="accountTotal">0</span>
+            <div class="metric-top">
+              <span class="metric-label">Taxpayer Profiles</span>
+              <span class="metric-icon">🏢</span>
+            </div>
+            <div class="metric-value" id="accountTotal">0</div>
+            <div class="metric-hint">Configured GSTINs</div>
           </button>
           <button class="metric" type="button" data-open-view="caseIdView" aria-label="Open Case ID proceedings">
-            <span class="metric-label">Case ID proceedings</span><span class="metric-value" id="caseTotal">0</span>
+            <div class="metric-top">
+              <span class="metric-label">Case Proceedings</span>
+              <span class="metric-icon">📁</span>
+            </div>
+            <div class="metric-value" id="caseTotal">0</div>
+            <div class="metric-hint">Multi-stage Case IDs</div>
           </button>
           <button class="metric" type="button" data-open-view="noticeView" aria-label="Open notice register">
-            <span class="metric-label">Notice / order IDs</span><span class="metric-value" id="noticeTotal">0</span>
+            <div class="metric-top">
+              <span class="metric-label">Notice & Orders</span>
+              <span class="metric-icon">📋</span>
+            </div>
+            <div class="metric-value" id="noticeTotal">0</div>
+            <div class="metric-hint">Indexed legal items</div>
           </button>
           <button class="metric" type="button" data-open-view="archiveView" aria-label="Open PDF archive">
-            <span class="metric-label">Total PDF files</span><span class="metric-value" id="pdfTotal">0</span>
+            <div class="metric-top">
+              <span class="metric-label">Offline Archive</span>
+              <span class="metric-icon">📄</span>
+            </div>
+            <div class="metric-value" id="pdfTotal">0</div>
+            <div class="metric-hint">Local PDF files</div>
           </button>
           <button class="metric" type="button" data-open-view="noticeView" aria-label="Open notice register">
-            <span class="metric-label">New notice / order IDs (24h)</span><span class="metric-value" id="newIdsLastDay">0</span>
+            <div class="metric-top">
+              <span class="metric-label">New in 24 Hours</span>
+              <span class="metric-icon">🔔</span>
+            </div>
+            <div class="metric-value" id="newIdsLastDay">0</div>
+            <div class="metric-hint">Recent portal notices</div>
           </button>
         </section>
 
         <section class="portal-progress" id="portalProgress" data-status="idle" aria-live="polite">
           <div class="progress-head">
-            <div class="progress-label"><span class="portal-indicator" id="portalIndicator" aria-hidden="true">•</span><strong id="portalPhase">Portal check status</strong></div>
-            <span id="portalCounts">No portal check run yet</span>
+            <div class="progress-label">
+              <span class="portal-indicator" id="portalIndicator" aria-hidden="true">•</span>
+              <div>
+                <strong id="portalPhase">Portal Check Status</strong>
+                <div style="font-size:11px;color:var(--text-muted);font-weight:500;">Live crawler engine & progress monitor</div>
+              </div>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:flex-end;">
+              <span id="portalTimeBadge" class="portal-time-badge" style="display:none;">⏱️ 0s</span>
+              <span id="portalCounts">No portal check run yet</span>
+            </div>
           </div>
           <div class="progress-track"><div class="progress-fill" id="portalProgressFill"></div></div>
-          <p class="portal-message" id="portalMessage">Choose an account to check for new notice IDs.</p>
+          <p class="portal-message" id="portalMessage">Choose an account above to check for new notices or updates.</p>
           <p class="portal-failures" id="portalFailures"></p>
           <div class="portal-actions">
             <button class="secondary" id="rerunManualReviewButton" type="button" hidden>Re-run failed case(s)</button>
@@ -1015,8 +1460,11 @@
         </section>
 
         <form class="single-case-form" id="singleCaseForm">
-          <label class="single-case-label" for="singleCaseNoticeId">Single case</label>
-          <input id="singleCaseNoticeId" name="notice_id" type="search" maxlength="180" placeholder="Enter Notice / Order ID" autocomplete="off" required>
+          <div class="single-case-head">
+            <span class="single-case-icon">🔍</span>
+            <label class="single-case-label" for="singleCaseNoticeId">Quick Lookup</label>
+          </div>
+          <input id="singleCaseNoticeId" name="notice_id" type="search" maxlength="180" placeholder="Enter Notice ID, Order ID, or Case ID (e.g. AD330726013022O)..." autocomplete="off" required>
           <select id="singleCaseType" name="case_type" aria-label="Case category" hidden><option value="">Choose category</option></select>
           <button class="secondary" id="singleCaseSubmit" type="submit">Find or extract</button>
           <span class="single-case-result" id="singleCaseResult" role="status" aria-live="polite">Saved data is checked first; missing data is extracted for this case only.</span>
@@ -1034,10 +1482,6 @@
           <h1>Accounts</h1>
           <p>Accounts, case categories, and notice records.</p>
         </section>
-        <div class="section-head archive-heading">
-          <h2>Choose an account</h2>
-          <button class="secondary" id="addAccountButton" type="button" aria-expanded="false">⚙️ Manage GST Accounts</button>
-        </div>
         <form class="account-entry" id="gstAccountForm" hidden>
           <label class="account-entry-field" for="gstUsername">GST username
             <input id="gstUsername" name="username" type="text" maxlength="120" autocomplete="username" required>
@@ -1052,19 +1496,150 @@
         </form>
         <section class="archive-browser" aria-label="Browse saved notice files">
           <div class="archive-level" id="archiveAccountsLevel">
+            <div class="section-head archive-heading" style="margin-bottom: 16px;">
+              <h2>Choose an account</h2>
+              <button class="secondary" id="addAccountButton" type="button" aria-expanded="false">⚙️ Manage GST Accounts</button>
+            </div>
             <div class="archive-grid" id="archiveAccountGrid"></div>
           </div>
           <div class="archive-level" id="archiveCategoriesLevel" hidden>
             <button class="secondary archive-back" type="button" data-archive-back="accounts">← All accounts</button>
-            <div class="section-head archive-heading"><h2 id="archiveAccountTitle">Case categories</h2></div>
+            <div class="section-head archive-heading" style="margin-bottom: 18px;"><h2 id="archiveAccountTitle">Case categories</h2></div>
             <div class="archive-grid" id="archiveCategoryGrid"></div>
           </div>
           <div class="archive-level" id="archiveFilesLevel" hidden>
             <button class="secondary archive-back" type="button" data-archive-back="categories">← Categories</button>
-            <div class="section-head archive-heading"><h2 id="archiveFilesTitle">Notice files</h2><span class="run-summary" id="archiveFileCount"></span></div>
+            <div class="section-head archive-heading" style="margin-bottom: 18px;"><h2 id="archiveFilesTitle">Notice files</h2><span class="run-summary" id="archiveFileCount"></span></div>
             <div class="archive-grid" id="archiveNoticeGrid"></div>
           </div>
         </section>
+      </section>
+
+      <section class="app-view" id="annualReturnView" data-view hidden>
+        <section class="view-intro">
+          <div class="eyebrow">Statutory Returns &amp; Filings</div>
+          <h1>Annual Returns &amp; Reconciliation (GSTR-9 / GSTR-9C)</h1>
+          <p>Financial year filing status, statutory due dates, and offline GSTR-9 and GSTR-9C PDF archive.</p>
+        </section>
+
+        <div class="statutory-notice-banner" style="display:flex; align-items:flex-start; gap:10px; padding:12px 16px; background:rgba(37,99,235,0.06); border:1px solid rgba(37,99,235,0.2); border-radius:8px; margin-bottom:18px; font-size:13px; line-height:1.5;">
+          <span style="font-size:18px; line-height:1;">ℹ️</span>
+          <div>
+            <strong style="color:var(--accent, #2563eb);">Statutory Filing Guidelines:</strong>
+            Form <strong>GSTR-9</strong> (Annual Return) is mandatory for regular taxpayers. Form <strong>GSTR-9C</strong> (Reconciliation Statement) is only required if aggregate annual turnover exceeds <strong>₹5 Crore</strong>; taxpayers below ₹5 Cr are statutory exempt.
+          </div>
+        </div>
+
+        <div class="control-deck-card" style="margin-bottom: 20px;">
+          <div class="control-deck-label">⚡ Annual Return Portal Extraction</div>
+          <div class="control-deck-row portal-command" style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+            <select id="annualReturnExtractAccount" aria-label="GST account to extract Annual Returns" style="min-width:220px;">
+              <option value="">Choose account to extract</option>
+            </select>
+            <button class="primary" id="annualReturnCheckBtn" type="button" style="min-height:36px; display:inline-flex; align-items:center; gap:6px; font-weight:600;">
+              <span>⚡</span> Check Annual Returns
+            </button>
+            <span style="font-size:12px; color:var(--text-muted, #64748b);">Extracts GSTR-9 and GSTR-9C filing compliance &amp; archives offline PDFs.</span>
+          </div>
+        </div>
+
+        <section class="metrics" aria-label="Annual Return totals" style="margin-bottom:20px;">
+          <div class="metric">
+            <div class="metric-top">
+              <span class="metric-label">Taxpayer</span>
+              <span class="metric-icon">🏢</span>
+            </div>
+            <div class="metric-value" id="annualReturnAccountTotal" style="font-size:18px;">All</div>
+            <div class="metric-hint">Current selection</div>
+          </div>
+          <div class="metric">
+            <div class="metric-top">
+              <span class="metric-label">Tracked Years</span>
+              <span class="metric-icon">📅</span>
+            </div>
+            <div class="metric-value" id="annualReturnYearsTotal">0</div>
+            <div class="metric-hint">Financial years evaluated</div>
+          </div>
+          <div class="metric">
+            <div class="metric-top">
+              <span class="metric-label">GSTR-9 Filed</span>
+              <span class="metric-icon">✅</span>
+            </div>
+            <div class="metric-value" id="annualReturnGstr9FiledTotal" style="color:var(--green, #16a34a);">0</div>
+            <div class="metric-hint">Annual Returns filed</div>
+          </div>
+          <div class="metric">
+            <div class="metric-top">
+              <span class="metric-label">GSTR-9C Filed</span>
+              <span class="metric-icon">📋</span>
+            </div>
+            <div class="metric-value" id="annualReturnGstr9cFiledTotal" style="color:var(--accent, #2563eb);">0</div>
+            <div class="metric-hint">Reconciliations filed</div>
+          </div>
+          <div class="metric">
+            <div class="metric-top">
+              <span class="metric-label">Archived PDFs</span>
+              <span class="metric-icon">📄</span>
+            </div>
+            <div class="metric-value" id="annualReturnPdfTotal">0</div>
+            <div class="metric-hint">Downloaded PDF files</div>
+          </div>
+        </section>
+
+        <div class="filters" style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:16px;">
+          <select id="annualReturnAccountFilter" style="min-width:180px;">
+            <option value="">All accounts</option>
+          </select>
+          <select id="annualReturnFyScopeFilter" style="min-width:200px;">
+            <option value="last3" selected>Last 3 Years (All Available)</option>
+            <option value="2025-26">FY 2025-26</option>
+            <option value="2024-25">FY 2024-25</option>
+            <option value="2023-24">FY 2023-24</option>
+          </select>
+          <select id="annualReturnStatusFilter" style="min-width:150px;">
+            <option value="">All Statuses</option>
+            <option value="Filed">Filed Only</option>
+            <option value="Not Filed">Pending / Not Filed</option>
+          </select>
+          <input id="annualReturnSearchInput" type="search" placeholder="Search Financial Year (e.g. 2024-25), Account, Status..." style="flex:1; min-width:200px;">
+          <button class="secondary" id="refreshAnnualReturnBtn" type="button" style="min-height:36px; display:inline-flex; align-items:center; gap:6px;">
+            <span>🔄</span> Refresh
+          </button>
+        </div>
+
+        <div id="annualReturnJobBanner" class="portal-job-banner" style="display:none; margin-bottom:16px; padding:12px 16px; border-radius:8px; border:1px solid var(--border); background:var(--card-bg, #fff);">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <span id="annualReturnJobIcon" style="font-size:18px;">⚡</span>
+              <div>
+                <strong id="annualReturnJobPhase" style="text-transform:capitalize; font-size:14px; color:var(--text, #1e293b);">Running Check</strong>
+                <div id="annualReturnJobMsg" style="font-size:13px; color:var(--text-muted, #64748b); margin-top:2px;">Checking Annual Returns...</div>
+              </div>
+            </div>
+            <div id="annualReturnJobStats" style="font-size:12px; font-weight:600; color:var(--accent, #2563eb);"></div>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table id="annualReturnTable" aria-label="Annual Return GSTR-9 and GSTR-9C Register">
+            <thead>
+              <tr>
+                <th style="width:140px;">Financial Year</th>
+                <th style="width:160px;">Taxpayer Account</th>
+                <th style="min-width:220px;">Annual Return (GSTR-9)</th>
+                <th style="min-width:240px;">Reconciliation Statement (GSTR-9C)</th>
+                <th>Statutory Due Date / Remarks</th>
+              </tr>
+            </thead>
+            <tbody id="annualReturnTableBody">
+              <tr>
+                <td colspan="5" class="archive-empty">
+                  No Annual Return (GSTR-9) or Reconciliation Statement (GSTR-9C) records found yet.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section class="app-view" id="caseIdView" data-view hidden>
@@ -1116,9 +1691,25 @@
             <select id="caseTypeFilter" aria-label="Filter by case type"><option value="">All case types</option></select>
             <input id="searchInput" type="search" placeholder="Search notice ID, type, or status" aria-label="Search notices">
           </div>
+          <div class="table-legend-bar" aria-label="Status and deadline color guide">
+            <span class="legend-title">Color Guide:</span>
+            <span class="legend-item"><span class="legend-dot danger"></span> <strong>Red:</strong> Overdue / Urgent (&le;30d)</span>
+            <span class="legend-item"><span class="legend-dot warning"></span> <strong>Amber:</strong> Approaching (&le;60d)</span>
+            <span class="legend-item"><span class="legend-dot info"></span> <strong>Blue:</strong> Standard Window (&gt;60d)</span>
+            <span class="legend-item"><span class="legend-dot success"></span> <strong>Green:</strong> Concluded / Order Passed</span>
+          </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Notice / Order ID</th><th>Account</th><th>Type</th><th>Status</th><th>Issued</th><th>Files / actions</th></tr></thead>
+              <thead>
+                <tr>
+                  <th style="min-width:180px;">Notice / Order ID</th>
+                  <th>Account</th>
+                  <th>Category</th>
+                  <th style="min-width:210px;">Current Status</th>
+                  <th style="min-width:210px;">Date &amp; Statutory Deadline</th>
+                  <th style="min-width:150px;">Actions</th>
+                </tr>
+              </thead>
               <tbody id="noticeRows"><tr><td colspan="6" class="empty">Sync local files to index existing exports.</td></tr></tbody>
             </table>
           </div>
@@ -1478,6 +2069,120 @@
     </div>
   </div>
 
+  <!-- DELETE / RESET DATA MODAL -->
+  <div class="modal-backdrop" id="deleteDataModalBackdrop" hidden>
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle" style="max-width:560px; max-height:86vh; display:flex; flex-direction:column; overflow:hidden;">
+      <div class="modal-header" style="flex-shrink:0;">
+        <div class="modal-title-stack">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span style="font-size:18px;">🗑️</span>
+            <h3 class="modal-title" id="deleteModalTitle" style="color:var(--danger, #ef4444);">Delete / Reset Data</h3>
+          </div>
+          <p class="modal-subtitle">Permanently delete extracted records, files, or reset account data.</p>
+        </div>
+        <button class="modal-close" id="closeDeleteModalBtn" type="button" aria-label="Close modal">×</button>
+      </div>
+
+      <div class="modal-body" style="overflow-y:auto; flex:1; padding:20px 24px 24px; display:flex; flex-direction:column; gap:20px;">
+        
+        <!-- Step 1: Scope Selection -->
+        <div class="modal-section">
+          <div class="modal-section-title">
+            <span>1. Select Account Scope</span>
+            <span id="deleteScopeBadge" class="status-badge" style="background:var(--accent-soft);color:var(--accent);font-size:11px;padding:2px 8px;border-radius:4px;font-weight:700;">Safe Mode</span>
+          </div>
+
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:4px;">
+            <!-- Option A: Single Account -->
+            <label id="deleteScopeSingleCard" style="display:flex; flex-direction:column; gap:6px; padding:12px 14px; border:2px solid var(--accent); border-radius:var(--radius-md); background:var(--surface-subtle); cursor:pointer; transition:all 0.15s ease;">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <input type="radio" name="deleteScope" id="deleteScopeSingle" value="single" checked style="accent-color:var(--accent);">
+                <strong style="font-size:13px; color:var(--text);">Only One Account</strong>
+              </div>
+              <div style="font-size:11px; color:var(--text-muted); line-height:1.35; padding-left:22px;">Only deletes data for the selected account. Other accounts stay safe.</div>
+            </label>
+
+            <!-- Option B: All Accounts -->
+            <label id="deleteScopeAllCard" style="display:flex; flex-direction:column; gap:6px; padding:12px 14px; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--surface-subtle); cursor:pointer; transition:all 0.15s ease;">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <input type="radio" name="deleteScope" id="deleteScopeAll" value="all" style="accent-color:var(--danger, #ef4444);">
+                <strong style="font-size:13px; color:var(--danger, #ef4444);">All Accounts</strong>
+              </div>
+              <div style="font-size:11px; color:var(--text-muted); line-height:1.35; padding-left:22px;">Complete reset across all accounts and local folders.</div>
+            </label>
+          </div>
+
+          <!-- Account Dropdown Selector -->
+          <div id="deleteAccountSelectWrap" style="margin-top:12px;">
+            <label style="display:block; font-size:12px; font-weight:700; color:var(--text); margin-bottom:5px;">Select Account to Clear:</label>
+            <div style="position:relative;">
+              <select id="deleteAccountSelect" style="width:100%; height:40px; padding:0 36px 0 12px; border-radius:var(--radius-md); border:1.5px solid var(--line-strong, #cbd5e1); background:var(--surface); color:var(--text); font-size:13.5px; font-weight:600; cursor:pointer; box-sizing:border-box;">
+                <option value="">Loading accounts...</option>
+              </select>
+              <span style="position:absolute; right:12px; top:50%; transform:translateY(-50%); pointer-events:none; font-size:12px; color:var(--text-muted);">▼</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Step 2: Items to delete -->
+        <div class="modal-section">
+          <div class="modal-section-title">
+            <span>2. Select What to Delete</span>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            
+            <label style="display:flex; align-items:flex-start; gap:12px; padding:10px 14px; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--surface-subtle); cursor:pointer;">
+              <input type="checkbox" id="deleteChkFiles" checked style="margin-top:2px; width:16px; height:16px; accent-color:var(--danger, #ef4444);">
+              <div style="display:flex; flex-direction:column; gap:2px;">
+                <span style="font-size:13px; font-weight:700; color:var(--text);">📁 Downloaded Files & PDFs</span>
+                <span style="font-size:11.5px; color:var(--text-muted);">Removes downloaded case folders, notices, replies, reports in <code>downloads/</code></span>
+              </div>
+            </label>
+
+            <label style="display:flex; align-items:flex-start; gap:12px; padding:10px 14px; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--surface-subtle); cursor:pointer;">
+              <input type="checkbox" id="deleteChkDb" checked style="margin-top:2px; width:16px; height:16px; accent-color:var(--danger, #ef4444);">
+              <div style="display:flex; flex-direction:column; gap:2px;">
+                <span style="font-size:13px; font-weight:700; color:var(--text);">🗄️ Database Case Index</span>
+                <span style="font-size:11.5px; color:var(--text-muted);">Removes notices, case timeline, and document rows from <code>dashboard.sqlite3</code></span>
+              </div>
+            </label>
+
+            <label style="display:flex; align-items:flex-start; gap:12px; padding:10px 14px; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--surface-subtle); cursor:pointer;">
+              <input type="checkbox" id="deleteChkCredentials" style="margin-top:2px; width:16px; height:16px; accent-color:var(--danger, #ef4444);">
+              <div style="display:flex; flex-direction:column; gap:2px;">
+                <span style="font-size:13px; font-weight:700; color:var(--text);">🔑 Account Credentials</span>
+                <span style="font-size:11.5px; color:var(--text-muted);">Remove login entry from <code>config/accounts.json</code> (leave unchecked to keep login saved)</span>
+              </div>
+            </label>
+
+            <label style="display:flex; align-items:flex-start; gap:12px; padding:10px 14px; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--surface-subtle); cursor:pointer;">
+              <input type="checkbox" id="deleteChkBrowserSession" style="margin-top:2px; width:16px; height:16px; accent-color:var(--danger, #ef4444);">
+              <div style="display:flex; flex-direction:column; gap:2px;">
+                <span style="font-size:13px; font-weight:700; color:var(--text);">🌐 Chrome Browser Session & Cookies</span>
+                <span style="font-size:11.5px; color:var(--text-muted);">Clear cached login profile (forces fresh CAPTCHA on next check)</span>
+              </div>
+            </label>
+
+          </div>
+        </div>
+
+        <!-- Safety Confirmation for All Accounts -->
+        <div id="deleteAllConfirmBox" style="display:none; background:rgba(239, 68, 68, 0.08); border:1.5px solid var(--danger, #ef4444); border-radius:var(--radius-md); padding:14px; font-size:12.5px;">
+          <div style="font-weight:800; color:var(--danger, #ef4444); margin-bottom:4px; font-size:13px;">⚠️ Warning: You are about to wipe ALL accounts!</div>
+          <div style="color:var(--text); margin-bottom:8px;">Type <code style="background:var(--surface); padding:2px 6px; border-radius:4px; font-weight:700;">DELETE ALL</code> below to confirm:</div>
+          <input type="text" id="deleteAllConfirmInput" placeholder="Type DELETE ALL to confirm" style="width:100%; height:36px; padding:0 12px; border-radius:6px; border:1px solid var(--line); background:var(--surface); color:var(--text); font-size:13px; box-sizing:border-box;">
+        </div>
+
+      </div>
+
+      <!-- Pinned Modal Footer (Always visible, never cut off) -->
+      <div class="modal-footer" style="flex-shrink:0; padding:14px 24px; border-top:1px solid var(--line); background:var(--surface); display:flex; justify-content:flex-end; gap:12px; align-items:center;">
+        <button class="secondary" id="cancelDeleteModalBtn" type="button" style="min-height:38px; padding:0 18px; font-size:13px; font-weight:600;">Cancel</button>
+        <button class="secondary danger" id="confirmDeleteModalBtn" type="button" style="min-height:38px; padding:0 22px; font-size:13px; font-weight:700;">🗑️ Delete Account Data</button>
+      </div>
+    </div>
+  </div>
+
   <!-- CASE COMPLIANCE JOURNEY MODAL -->
   <div class="modal-backdrop" id="caseJourneyModalBackdrop" hidden>
     <div class="modal-box modal-box-large" role="dialog" aria-modal="true" aria-labelledby="journeyModalTitle">
@@ -1745,36 +2450,120 @@
         target.innerHTML = '<tr><td colspan="6" class="empty">No matching notices indexed.</td></tr>';
         return;
       }
-      target.innerHTML = notices.map(notice => {
+      target.innerHTML = notices.map((notice, idx) => {
         const pdfCount = Number(notice.pdf_count || 0);
         const account = escapeHtml(notice.account_id);
         const noticeId = escapeHtml(notice.notice_id);
         const caseType = escapeHtml(notice.case_type || '');
         const params = new URLSearchParams({account: notice.account_id, notice: notice.notice_id, case_type: notice.case_type || ''});
-        const download = pdfCount
-          ? `<a class="download-button" role="button" href="/api/download-pdf-folder?${params}">Download all PDFs (.zip)</a>`
-          : '<span class="download-button disabled" aria-disabled="true">No PDFs</span>';
-        return `<tr>
-          <td>
-            <span class="id">${noticeId}</span>
-            ${notice.description ? `<span class="sub">${escapeHtml(notice.description)}</span>` : ''}
-          </td>
-          <td>${account}</td>
-          <td><span class="tag">${escapeHtml(notice.case_type || 'Uncategorized')}</span></td>
-          <td>${escapeHtml(notice.case_status || 'Not recorded')}</td>
-          <td>
-            ${escapeHtml(notice.issue_date || '—')}
-            ${notice.reply_badge ? `<div style="margin-top:3px;"><span class="status-badge ${notice.reply_badge.class}">${escapeHtml(notice.reply_badge.text)}</span></div>` : ''}
-            ${notice.appeal_badge ? `<div style="margin-top:3px;"><span class="status-badge ${notice.appeal_badge.class}">${escapeHtml(notice.appeal_badge.text)}</span></div>` : ''}
-          </td>
-          <td>
-            <div class="files">
-              ${download}
-              <button class="table-action" type="button" data-view-journey data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">⚡ Journey</button>
-              <button class="table-action" type="button" data-track-notice data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">Track filing</button>
-            </div>
-          </td>
-        </tr>`;
+        const rowId = `row-${idx}-${notice.notice_id.replace(/[^a-zA-Z0-9]/g, '_')}`;
+
+        // Category with clean presentation
+        let cleanCategory = escapeHtml(notice.case_type || 'Uncategorized');
+        let abbrHtml = '';
+        if (cleanCategory.includes(' MFY')) {
+          cleanCategory = cleanCategory.replace(' MFY', '');
+          abbrHtml = ' <span class="tag-abbr" title="GST portal category designation: Determination Of Tax MFY (meaning to be confirmed)">MFY</span>';
+        }
+
+        // Status pill styling
+        const stLower = (notice.case_status || '').toLowerCase();
+        let stClass = 'neutral';
+        let stIcon = '●';
+        if (stLower.includes('order') || stLower.includes('demand')) {
+          stClass = 'info';
+          stIcon = '⚖️';
+        } else if (stLower.includes('dropped') || stLower.includes('withdrawn') || stLower.includes('admitted') || stLower.includes('settled')) {
+          stClass = 'success';
+          stIcon = '✓';
+        } else if (stLower.includes('reminder') || stLower.includes('notice') || stLower.includes('scn') || stLower.includes('intimation')) {
+          stClass = 'warning';
+          stIcon = '⏳';
+        } else if (stLower.includes('rejected') || stLower.includes('dismissed')) {
+          stClass = 'danger';
+          stIcon = '✕';
+        }
+
+        // Statutory Deadline logic
+        let deadlineHtml = '';
+        if (notice.appeal_badge) {
+          deadlineHtml = `
+            <div class="deadline-badge ${notice.appeal_badge.class}">
+              <span>⚖️ ${escapeHtml(notice.appeal_badge.text)}</span>
+              ${notice.appeal_limitation_date ? `<span class="deadline-subtext">Due: ${escapeHtml(notice.appeal_limitation_date)} (Sec 107)</span>` : ''}
+            </div>`;
+        } else if (notice.reply_badge) {
+          deadlineHtml = `
+            <div class="deadline-badge ${notice.reply_badge.class}">
+              <span>⏳ Reply: ${escapeHtml(notice.reply_badge.text)}</span>
+              ${notice.reply_due_date ? `<span class="deadline-subtext">Due: ${escapeHtml(notice.reply_due_date)}</span>` : ''}
+            </div>`;
+        } else {
+          deadlineHtml = `<div class="deadline-subtext" style="color:var(--text-muted);margin-top:2px;">No reply/appeal pending</div>`;
+        }
+
+        // Action buttons
+        const downloadBtn = pdfCount
+          ? `<a class="action-btn-main action-btn-zip download-button" role="button" href="/api/download-pdf-folder?${params}" title="Download all ${pdfCount} PDF files as a ZIP">⬇ ZIP (${pdfCount})</a>`
+          : '<span class="action-btn-main action-btn-zip disabled download-button disabled" aria-disabled="true">No PDFs</span>';
+
+        return `
+          <tr class="notice-row-main" id="main-${rowId}">
+            <td>
+              <div class="id-wrap">
+                <div class="id-row">
+                  <span class="id">${noticeId}</span>
+                  <button type="button" class="copy-id-btn" data-copy-id="${noticeId}" title="Copy Notice ID">📋</button>
+                </div>
+                <button type="button" class="btn-toggle-details" data-toggle-drawer="${rowId}">+ Details</button>
+              </div>
+            </td>
+            <td><span class="account-badge">${account}</span></td>
+            <td><span class="tag" title="Case Category: ${escapeHtml(notice.case_type || '')}">${cleanCategory}${abbrHtml}</span></td>
+            <td>
+              <div class="status-pill ${stClass}">
+                <span class="status-dot">${stIcon}</span>
+                <span>${escapeHtml(notice.case_status || 'Not recorded')}</span>
+              </div>
+            </td>
+            <td>
+              <div class="deadline-cell">
+                <div class="issued-date">Issued: <strong>${escapeHtml(notice.issue_date || '—')}</strong></div>
+                ${deadlineHtml}
+              </div>
+            </td>
+            <td>
+              <div class="action-group">
+                <button class="action-btn-main action-btn-timeline" type="button" data-view-journey data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}" title="View chronological lifecycle stages: Intimation, Notice, Reply, Order">⏱ Timeline</button>
+                ${downloadBtn}
+              </div>
+            </td>
+          </tr>
+          <tr class="notice-detail-row" id="detail-${rowId}" hidden>
+            <td colspan="6" style="padding:0;">
+              <div class="notice-detail-drawer">
+                <div class="detail-card">
+                  <span class="detail-card-lbl">Portal Description</span>
+                  <span class="detail-card-val" style="font-weight:500;">${escapeHtml(notice.description || 'No description recorded on portal.')}</span>
+                </div>
+                <div class="detail-card">
+                  <span class="detail-card-lbl">Case Identifier</span>
+                  <span class="detail-card-val" style="font-family:ui-monospace, monospace;">${escapeHtml(notice.case_id || 'Not linked to a Case ID')}</span>
+                  ${notice.reply_due_date && notice.appeal_badge ? `<span class="detail-card-sub" style="margin-top:4px;">Historical SCN Reply Due: ${escapeHtml(notice.reply_due_date)}</span>` : ''}
+                </div>
+                <div class="detail-card">
+                  <span class="detail-card-lbl">Document Count</span>
+                  <span class="detail-card-val">${pdfCount} PDF document${pdfCount === 1 ? '' : 's'}</span>
+                  <span class="detail-card-sub">Saved locally in downloads/${account}/</span>
+                </div>
+                <div class="detail-card">
+                  <span class="detail-card-lbl">Filing &amp; Notes</span>
+                  <span class="detail-card-sub">Record internal submission notes or reply status</span>
+                  <button class="btn-subtle-action" type="button" data-track-notice data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">📝 Record Filing / Notes</button>
+                </div>
+              </div>
+            </td>
+          </tr>`;
       }).join('');
     }
 
@@ -1808,7 +2597,7 @@
                 <span class="category-name">${escapeHtml(item.case_type || 'Uncategorized')}</span>
                 <span class="category-count">${Number(item.notice_count || 0).toLocaleString()} notice / order IDs</span>
               </button>
-              <button class="table-action" type="button" data-delete-category data-account="${escapeHtml(item.account_id)}" data-case-type="${escapeHtml(item.case_type || '__UNCATEGORIZED__')}">Delete category</button>
+              <button class="table-action" type="button" data-delete-category data-account="${escapeHtml(item.account_id)}" data-case-type="${escapeHtml(item.case_type || '__UNCATEGORIZED__')}">🗑 Delete category</button>
             </article>`).join('')
         : '<div class="archive-empty">No indexed categories for this account yet.</div>';
 
@@ -1824,22 +2613,44 @@
             const params = new URLSearchParams({account: notice.account_id, notice: notice.notice_id, case_type: notice.case_type || ''});
             const pdfCount = Number(notice.pdf_count || 0);
             const download = pdfCount
-              ? `<a class="download-button" role="button" href="/api/download-pdf-folder?${params}">Download all PDFs (.zip)</a>`
-              : '<span class="download-button disabled" aria-disabled="true">No PDFs indexed</span>';
+              ? `<a class="download-button" role="button" href="/api/download-pdf-folder?${params}">⬇ ZIP (${pdfCount})</a>`
+              : '<span class="download-button disabled" aria-disabled="true">0 PDFs</span>';
+            const stLower = (notice.case_status || '').toLowerCase();
+            let stClass = 'neutral';
+            let stIcon = '●';
+            if (stLower.includes('order') || stLower.includes('demand')) {
+              stClass = 'info';
+              stIcon = '⚖️';
+            } else if (stLower.includes('dropped') || stLower.includes('withdrawn') || stLower.includes('admitted') || stLower.includes('settled')) {
+              stClass = 'success';
+              stIcon = '✓';
+            } else if (stLower.includes('reminder') || stLower.includes('notice') || stLower.includes('scn') || stLower.includes('intimation')) {
+              stClass = 'warning';
+              stIcon = '⏳';
+            } else if (stLower.includes('rejected') || stLower.includes('dismissed')) {
+              stClass = 'danger';
+              stIcon = '✕';
+            }
             return `<article class="notice-card">
               <div class="notice-card-top">
-                <span class="notice-card-id">${noticeId}</span>
+                <div class="id-row">
+                  <span class="notice-card-id">${noticeId}</span>
+                  <button type="button" class="copy-id-btn" data-copy-id="${noticeId}" title="Copy Notice ID">📋</button>
+                </div>
                 <span class="pdf-count-badge" title="${pdfCount} PDF files" aria-label="${pdfCount} PDF files">${pdfCount}</span>
               </div>
-              <span class="tag">${escapeHtml(notice.case_type || 'Uncategorized')}</span>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <span class="tag">${escapeHtml(notice.case_type || 'Uncategorized')}</span>
+                <span class="status-pill ${stClass}" style="padding:2px 8px;font-size:11.5px;"><span class="status-dot">${stIcon}</span><span>${escapeHtml(notice.case_status || 'Status not recorded')}</span></span>
+              </div>
               ${notice.description ? `<div class="sub">${escapeHtml(notice.description)}</div>` : ''}
-              <div class="notice-card-meta"><span>${escapeHtml(notice.case_status || 'Status not recorded')}</span><span>Issued ${escapeHtml(notice.issue_date || 'date not recorded')}</span></div>
+              <div class="notice-card-meta"><span>📅 Issued ${escapeHtml(notice.issue_date || 'not recorded')}</span>${notice.due_date ? `<span>⏳ Due ${escapeHtml(notice.due_date)}</span>` : ''}</div>
               <div class="notice-card-actions">
                 ${download}
-                <button class="table-action" type="button" data-view-journey data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">⚡ Case Journey</button>
-                <button class="table-action" type="button" data-track-notice data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">Track filing</button>
-                <button class="table-action" type="button" data-rerun-case data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">Re-run extraction</button>
-                <button class="table-action" type="button" data-delete-case data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">Delete case</button>
+                <button class="table-action" type="button" data-view-journey data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">⏱ Case History</button>
+                <button class="table-action" type="button" data-track-notice data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">📝 Track Filing</button>
+                <button class="table-action" type="button" data-rerun-case data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">🔄 Re-run</button>
+                <button class="table-action" type="button" data-delete-case data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">🗑 Delete</button>
               </div>
             </article>`;
           }).join('')
@@ -1992,33 +2803,87 @@
           const caseType = escapeHtml(n.case_type || caseGroup.case_type || '');
           const params = new URLSearchParams({account: n.account_id || caseGroup.account_id, notice: n.notice_id, case_type: n.case_type || caseGroup.case_type || ''});
           const download = pdfCount
-            ? `<a class="download-button" role="button" href="/api/download-pdf-folder?${params}">Download (${pdfCount})</a>`
-            : '<span class="download-button disabled" aria-disabled="true">0 PDFs</span>';
+            ? `<a class="table-action download-button" role="button" href="/api/download-pdf-folder?${params}">⬇ ZIP (${pdfCount})</a>`
+            : '<span class="table-action download-button disabled" aria-disabled="true">0 PDFs</span>';
+
+          // Status styling
+          const stLower = (n.case_status || '').toLowerCase();
+          let stClass = 'neutral';
+          let stIcon = '●';
+          if (stLower.includes('order') || stLower.includes('demand')) {
+            stClass = 'info';
+            stIcon = '⚖️';
+          } else if (stLower.includes('dropped') || stLower.includes('withdrawn') || stLower.includes('admitted') || stLower.includes('settled')) {
+            stClass = 'success';
+            stIcon = '✓';
+          } else if (stLower.includes('reminder') || stLower.includes('notice') || stLower.includes('scn') || stLower.includes('intimation')) {
+            stClass = 'warning';
+            stIcon = '⏳';
+          } else if (stLower.includes('rejected') || stLower.includes('dismissed')) {
+            stClass = 'danger';
+            stIcon = '✕';
+          }
+
+          // Statutory Deadline logic (audited)
+          const descLower = (n.description || '').toLowerCase();
+          const isOrderStage = descLower.includes('order') || descLower.includes('demand') || (idx === notices.length - 1 && notices.length > 1);
+          const caseHasOrder = notices.some(row => (row.description || '').toLowerCase().includes('order') || (row.case_status || '').toLowerCase().includes('order'));
+
+          let deadlineHtml = '';
+          if (isOrderStage && n.appeal_badge) {
+            deadlineHtml = `
+              <div class="deadline-badge ${n.appeal_badge.class}">
+                <span>⚖️ ${escapeHtml(n.appeal_badge.text)}</span>
+                ${n.appeal_limitation_date ? `<span class="deadline-subtext">Due: ${escapeHtml(n.appeal_limitation_date)} (Sec 107)</span>` : ''}
+              </div>`;
+          } else if (caseHasOrder && !isOrderStage) {
+            // An order has already been passed for this case; earlier SCN / Reminders are concluded
+            deadlineHtml = `
+              <div class="issued-date">Due: <strong>${escapeHtml(n.due_date || '—')}</strong></div>
+              <span class="deadline-subtext" style="color:var(--text-muted);font-size:11px;">(Concluded · Order passed)</span>`;
+          } else if (n.reply_badge && !caseHasOrder) {
+            // SCN awaiting reply
+            deadlineHtml = `
+              <div class="deadline-badge ${n.reply_badge.class}">
+                <span>⏳ Reply: ${escapeHtml(n.reply_badge.text)}</span>
+                ${n.due_date ? `<span class="deadline-subtext">Due: ${escapeHtml(n.due_date)}</span>` : ''}
+              </div>`;
+          } else if (n.due_date) {
+            deadlineHtml = `<div class="issued-date">Due: <strong>${escapeHtml(n.due_date)}</strong></div>`;
+          } else {
+            deadlineHtml = `<span style="color:var(--text-muted);font-size:12px;">—</span>`;
+          }
 
           return `<tr>
             <td style="text-align:center;">
-              <span class="case-step-pill ${isFirst ? 'first' : (isLatest ? 'latest' : '')}" title="Stage #${n.step_index || (idx + 1)}">#${String(n.step_index || (idx + 1)).padStart(2, '0')}</span>
+              <span class="case-step-pill ${isFirst ? 'first' : (isLatest ? 'latest' : '')}" title="Proceeding Stage #${n.step_index || (idx + 1)}">#${String(n.step_index || (idx + 1)).padStart(2, '0')}</span>
             </td>
-            <td><b>${escapeHtml(n.issue_date || '—')}</b></td>
+            <td><strong>${escapeHtml(n.issue_date || '—')}</strong></td>
             <td>
-              <span class="id">${noticeId}</span>
-            </td>
-            <td>
-              <span style="font-weight:600;color:var(--text);">${escapeHtml(n.description || '—')}</span>
-            </td>
-            <td>
-              <span class="status-badge ${getStatusBadgeClass(n.case_status)}">${escapeHtml(n.case_status || 'Not recorded')}</span>
-            </td>
-            <td>
-              ${escapeHtml(n.due_date || '—')}
-              ${n.reply_badge ? `<div style="margin-top:3px;"><span class="status-badge ${n.reply_badge.class}">${escapeHtml(n.reply_badge.text)}</span></div>` : ''}
-              ${n.appeal_badge ? `<div style="margin-top:3px;"><span class="status-badge ${n.appeal_badge.class}">${escapeHtml(n.appeal_badge.text)}</span></div>` : ''}
+              <div class="id-wrap">
+                <div class="id-row">
+                  <span class="id">${noticeId}</span>
+                  <button type="button" class="copy-id-btn" data-copy-id="${noticeId}" title="Copy Notice ID">📋</button>
+                </div>
+              </div>
             </td>
             <td>
-              <div class="files">
+              <div style="font-weight:600;color:var(--text);line-height:1.4;">${escapeHtml(n.description || '—')}</div>
+            </td>
+            <td>
+              <div class="status-pill ${stClass}" style="max-width:none;white-space:nowrap;">
+                <span class="status-dot">${stIcon}</span>
+                <span>${escapeHtml(n.case_status || 'Not recorded')}</span>
+              </div>
+            </td>
+            <td>
+              ${deadlineHtml}
+            </td>
+            <td>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                 ${download}
-                <button class="table-action" type="button" data-view-journey data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">⚡ Journey</button>
-                <button class="table-action" type="button" data-track-notice data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">Track</button>
+                <button class="table-action" type="button" data-view-journey data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">⏱ Timeline</button>
+                <button class="table-action" type="button" data-track-notice data-account="${account}" data-notice="${noticeId}" data-case-type="${caseType}">📝 Track</button>
               </div>
             </td>
           </tr>`;
@@ -2031,7 +2896,7 @@
               <span class="tag">${escapeHtml(caseGroup.case_type || 'General')}</span>
               <span class="tag" style="font-weight:700;">${notices.length} stage${notices.length > 1 ? 's' : ''}</span>
               <span class="tag">${totalPdfs} PDF${totalPdfs === 1 ? '' : 's'}</span>
-              <button class="table-action" type="button" data-view-journey data-account="${escapeHtml(notices[0]?.account_id || caseGroup.account_id)}" data-notice="${escapeHtml(notices[0]?.notice_id || '')}" data-case-type="${escapeHtml(notices[0]?.case_type || caseGroup.case_type || '')}">⚡ View Journey</button>
+              <button class="table-action" type="button" data-view-journey data-account="${escapeHtml(notices[0]?.account_id || caseGroup.account_id)}" data-notice="${escapeHtml(notices[0]?.notice_id || '')}" data-case-type="${escapeHtml(notices[0]?.case_type || caseGroup.case_type || '')}">⏱ View Case Journey</button>
               <button class="table-action case-toggle-btn" type="button" aria-label="Toggle details">▼</button>
             </div>
           </div>
@@ -2041,11 +2906,11 @@
                 <tr>
                   <th style="width:65px;text-align:center;">Stage</th>
                   <th style="width:110px;">Issued</th>
-                  <th>Notice / Order ID</th>
+                  <th style="width:180px;">Notice / Order ID</th>
                   <th>Description</th>
-                  <th style="width:140px;">Status</th>
-                  <th style="width:110px;">Due date</th>
-                  <th style="width:170px;">Actions</th>
+                  <th style="width:160px;">Status</th>
+                  <th style="width:160px;">Statutory Deadline</th>
+                  <th style="width:200px;">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -2084,8 +2949,23 @@
       submissionForm.elements.notes.value = record.notes;
     }
 
+    let lastRenderedPortalJob = null;
+    let portalLiveTicker = null;
+
+    function formatTimeDuration(seconds) {
+      if (seconds == null || isNaN(seconds) || seconds < 0) return '0s';
+      const sec = Math.round(seconds);
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      if (m > 0) {
+        return s > 0 ? `${m}m ${s}s` : `${m}m`;
+      }
+      return `${s}s`;
+    }
+
     function renderPortalJob(job) {
       if (!job) return;
+      lastRenderedPortalJob = job;
       const reviewCount = manualReviewCases.length;
       const reviewResolved = job.status === 'completed_with_errors'
         && Number(job.failed_cases || 0) > 0
@@ -2123,6 +3003,88 @@
         ? Math.round((job.processed_cases / job.total_cases) * 100)
         : (terminalJobStatuses.has(job.status) ? 100 : 8);
       document.getElementById('portalProgressFill').style.width = `${percent}%`;
+
+      // Live Time Measure & Estimated Countdown Handling
+      const timeBadge = document.getElementById('portalTimeBadge');
+      if (timeBadge) {
+        if (job.status === 'idle') {
+          timeBadge.style.display = 'none';
+        } else {
+          timeBadge.style.display = 'inline-flex';
+          let elapsedSec = 0;
+          if (job.started_at) {
+            const startMs = new Date(job.started_at).getTime();
+            const endMs = job.finished_at ? new Date(job.finished_at).getTime() : Date.now();
+            if (!isNaN(startMs) && !isNaN(endMs)) {
+              elapsedSec = Math.max(0, Math.floor((endMs - startMs) / 1000));
+            }
+          }
+
+          if (reviewResolved) {
+            timeBadge.className = 'portal-time-badge is-complete';
+            timeBadge.textContent = '⏱️ Review Complete';
+          } else if (job.phase === 'queued' || job.status === 'queued') {
+            timeBadge.className = 'portal-time-badge is-scanning';
+            timeBadge.textContent = '⏱️ Starting...';
+          } else if (job.phase === 'waiting_login') {
+            timeBadge.className = 'portal-time-badge is-waiting';
+            timeBadge.textContent = `⏱️ Waiting for login & CAPTCHA [${formatTimeDuration(elapsedSec)}]`;
+          } else if (job.phase === 'navigating' || job.phase === 'scanning' || job.phase === 'preparing') {
+            timeBadge.className = 'portal-time-badge is-scanning';
+            timeBadge.textContent = `⏱️ Scanning notices... (~8s) [${formatTimeDuration(elapsedSec)}]`;
+          } else if (job.phase === 'comparison_complete' && (!job.total_cases || job.total_cases === 0)) {
+            timeBadge.className = 'portal-time-badge is-complete';
+            timeBadge.textContent = `⏱️ Up to date (${formatTimeDuration(elapsedSec)})`;
+          } else if (job.phase === 'processing' || (!terminalJobStatuses.has(job.status) && job.total_cases > 0)) {
+            timeBadge.className = 'portal-time-badge is-running';
+            const processed = Number(job.processed_cases || 0);
+            const total = Number(job.total_cases || 0);
+            const remaining = Math.max(0, total - processed);
+            const secLeft = (job.est_seconds_left != null && job.est_seconds_left > 0)
+              ? Number(job.est_seconds_left)
+              : Math.max(5, remaining * 15);
+            if (secLeft > 0 && remaining > 0) {
+              timeBadge.textContent = `⏱️ ~${formatTimeDuration(secLeft)} left (${processed}/${total})`;
+            } else {
+              timeBadge.textContent = `⏱️ Wrapping up (${processed}/${total})...`;
+            }
+          } else if (terminalJobStatuses.has(job.status)) {
+            if (job.status === 'failed') {
+              timeBadge.className = 'portal-time-badge is-failed';
+              timeBadge.textContent = `⏱️ Stopped (${formatTimeDuration(elapsedSec)})`;
+            } else {
+              timeBadge.className = 'portal-time-badge is-complete';
+              timeBadge.textContent = `⏱️ Finished in ${formatTimeDuration(elapsedSec)}`;
+            }
+          } else {
+            timeBadge.className = 'portal-time-badge';
+            timeBadge.textContent = `⏱️ ${job.phase || job.status}`;
+          }
+        }
+      }
+
+      // Live 1-second interval ticker for smooth countdown and elapsed timer
+      if (!terminalJobStatuses.has(job.status) && job.status !== 'idle') {
+        if (!portalLiveTicker) {
+          portalLiveTicker = setInterval(() => {
+            if (!activePortalJobId || !lastRenderedPortalJob || terminalJobStatuses.has(lastRenderedPortalJob.status)) {
+              clearInterval(portalLiveTicker);
+              portalLiveTicker = null;
+              return;
+            }
+            if (lastRenderedPortalJob.phase === 'processing' && lastRenderedPortalJob.est_seconds_left > 2) {
+              lastRenderedPortalJob.est_seconds_left -= 1;
+            }
+            renderPortalJob(lastRenderedPortalJob);
+          }, 1000);
+        }
+      } else {
+        if (portalLiveTicker) {
+          clearInterval(portalLiveTicker);
+          portalLiveTicker = null;
+        }
+      }
+
       const jobIsActive = !terminalJobStatuses.has(job.status) && job.status !== 'idle';
       portalCheckButton.disabled = jobIsActive;
       if (portalDeepSyncButton) portalDeepSyncButton.disabled = jobIsActive;
@@ -2226,6 +3188,21 @@
         journeyAccountFilter.innerHTML = '<option value="">All accounts</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)}</option>`).join('');
         journeyAccountFilter.value = state.accounts.some(account => account.account_id === curJourneyAcc) ? curJourneyAcc : '';
       }
+      const annualReturnAccountFilter = document.getElementById('annualReturnAccountFilter');
+      if (annualReturnAccountFilter) {
+        const curAnnAcc = annualReturnAccountFilter.value;
+        annualReturnAccountFilter.innerHTML = '<option value="">All accounts</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)}</option>`).join('');
+        annualReturnAccountFilter.value = state.accounts.some(account => account.account_id === curAnnAcc) ? curAnnAcc : '';
+      }
+      const annualReturnExtractAccount = document.getElementById('annualReturnExtractAccount');
+      if (annualReturnExtractAccount) {
+        const curExtAcc = annualReturnExtractAccount.value;
+        annualReturnExtractAccount.innerHTML = '<option value="">Choose account to extract</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)}</option>`).join('');
+        annualReturnExtractAccount.value = state.accounts.some(account => account.account_id === curExtAcc)
+          ? curExtAcc
+          : (state.accounts.length === 1 ? state.accounts[0].account_id : (state.accounts[0]?.account_id || ''));
+        if (typeof updateAnnualReturnCheckBtnLabel === 'function') updateAnnualReturnCheckBtnLabel();
+      }
       const selectedPortalAccount = portalAccount.value;
       portalAccount.innerHTML = '<option value="">Choose account</option>' + state.accounts.map(account => `<option value="${escapeHtml(account.account_id)}">${escapeHtml(account.display_name)}</option>`).join('');
       portalAccount.value = state.accounts.some(account => account.account_id === selectedPortalAccount)
@@ -2310,6 +3287,8 @@
           loadArchive().catch(error => showToast(error.message));
         } else if (navButton.dataset.viewTarget === 'caseIdView') {
           renderCaseIdView();
+        } else if (navButton.dataset.viewTarget === 'annualReturnView') {
+          loadAnnualReturns().catch(error => showToast(error.message));
         } else if (navButton.dataset.viewTarget === 'journeyView') {
           loadJourneyData().catch(error => showToast(error.message));
         }
@@ -2322,6 +3301,8 @@
           loadArchive().catch(error => showToast(error.message));
         } else if (openViewButton.dataset.openView === 'caseIdView') {
           renderCaseIdView();
+        } else if (openViewButton.dataset.openView === 'annualReturnView') {
+          loadAnnualReturns().catch(error => showToast(error.message));
         } else if (openViewButton.dataset.openView === 'journeyView') {
           loadJourneyData().catch(error => showToast(error.message));
         }
@@ -2485,6 +3466,29 @@
         loadArchive().catch(error => showToast(error.message));
         return;
       }
+      const toggleDrawerBtn = event.target.closest('[data-toggle-drawer]');
+      if (toggleDrawerBtn) {
+        const rowId = toggleDrawerBtn.dataset.toggleDrawer;
+        const detailRow = document.getElementById('detail-' + rowId);
+        const mainRow = document.getElementById('main-' + rowId);
+        if (detailRow) {
+          detailRow.hidden = !detailRow.hidden;
+          toggleDrawerBtn.textContent = detailRow.hidden ? '+ Details' : '- Details';
+          if (mainRow) mainRow.classList.toggle('expanded', !detailRow.hidden);
+        }
+        return;
+      }
+      const copyIdBtn = event.target.closest('[data-copy-id]');
+      if (copyIdBtn) {
+        const textToCopy = copyIdBtn.dataset.copyId;
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(textToCopy).then(() => {
+            copyIdBtn.textContent = '✓';
+            setTimeout(() => { copyIdBtn.textContent = '📋'; }, 1500);
+          }).catch(() => {});
+        }
+        return;
+      }
       const trackButton = event.target.closest('[data-track-notice]');
       const viewJourneyBtn = event.target.closest('[data-view-journey]');
       if (viewJourneyBtn) {
@@ -2524,6 +3528,7 @@
         showView(viewId, false);
         if (viewId === 'archiveView') loadArchive().catch(error => showToast(error.message));
         else if (viewId === 'caseIdView') renderCaseIdView();
+        else if (viewId === 'annualReturnView') loadAnnualReturns().catch(error => showToast(error.message));
         else if (viewId === 'journeyView') loadJourneyData().catch(error => showToast(error.message));
       }
     });
@@ -3212,22 +4217,206 @@
       }
     });
 
-    resetButton.addEventListener('click', async () => {
-      const confirmed = window.confirm('Delete all local database data and generated folders? This cannot be undone.');
-      if (!confirmed) return;
-      resetButton.disabled = true;
-      resetButton.textContent = 'Deleting...';
+    // -------------------------------------------------------------
+    // Delete / Reset Data Modal Logic
+    // -------------------------------------------------------------
+    const deleteDataModalBackdrop = document.getElementById('deleteDataModalBackdrop');
+    const closeDeleteModalBtn = document.getElementById('closeDeleteModalBtn');
+    const cancelDeleteModalBtn = document.getElementById('cancelDeleteModalBtn');
+    const confirmDeleteModalBtn = document.getElementById('confirmDeleteModalBtn');
+    const deleteScopeSingle = document.getElementById('deleteScopeSingle');
+    const deleteScopeAll = document.getElementById('deleteScopeAll');
+    const deleteScopeSingleCard = document.getElementById('deleteScopeSingleCard');
+    const deleteScopeAllCard = document.getElementById('deleteScopeAllCard');
+    const deleteScopeBadge = document.getElementById('deleteScopeBadge');
+    const deleteAccountSelectWrap = document.getElementById('deleteAccountSelectWrap');
+    const deleteAccountSelect = document.getElementById('deleteAccountSelect');
+    const deleteAllConfirmBox = document.getElementById('deleteAllConfirmBox');
+    const deleteAllConfirmInput = document.getElementById('deleteAllConfirmInput');
+
+    function updateScopeVisuals() {
+      if (deleteScopeSingle.checked) {
+        deleteAccountSelectWrap.style.opacity = '1';
+        deleteAccountSelectWrap.style.pointerEvents = 'auto';
+        deleteAccountSelect.disabled = false;
+        deleteAllConfirmBox.style.display = 'none';
+        confirmDeleteModalBtn.textContent = '🗑️ Delete Account Data';
+        if (deleteScopeSingleCard) {
+          deleteScopeSingleCard.style.borderColor = 'var(--accent)';
+          deleteScopeSingleCard.style.borderWidth = '2px';
+        }
+        if (deleteScopeAllCard) {
+          deleteScopeAllCard.style.borderColor = 'var(--line)';
+          deleteScopeAllCard.style.borderWidth = '1px';
+        }
+        if (deleteScopeBadge) {
+          deleteScopeBadge.textContent = 'Safe Mode';
+          deleteScopeBadge.style.background = 'var(--accent-soft)';
+          deleteScopeBadge.style.color = 'var(--accent)';
+        }
+      } else {
+        deleteAccountSelectWrap.style.opacity = '0.35';
+        deleteAccountSelectWrap.style.pointerEvents = 'none';
+        deleteAccountSelect.disabled = true;
+        deleteAllConfirmBox.style.display = 'block';
+        deleteAllConfirmInput.value = '';
+        confirmDeleteModalBtn.textContent = '🗑️ Reset ALL Data';
+        if (deleteScopeSingleCard) {
+          deleteScopeSingleCard.style.borderColor = 'var(--line)';
+          deleteScopeSingleCard.style.borderWidth = '1px';
+        }
+        if (deleteScopeAllCard) {
+          deleteScopeAllCard.style.borderColor = 'var(--danger, #ef4444)';
+          deleteScopeAllCard.style.borderWidth = '2px';
+        }
+        if (deleteScopeBadge) {
+          deleteScopeBadge.textContent = 'Full Reset';
+          deleteScopeBadge.style.background = 'rgba(239, 68, 68, 0.15)';
+          deleteScopeBadge.style.color = 'var(--danger, #ef4444)';
+        }
+      }
+    }
+
+    async function populateDeleteAccountOptions() {
+      const accountMap = new Map();
+
+      // 1. Immediately harvest from the accountFilter dropdown on the page
+      const filter = document.getElementById('accountFilter');
+      if (filter && filter.options) {
+        for (let i = 0; i < filter.options.length; i++) {
+          const opt = filter.options[i];
+          if (opt && opt.value) {
+            accountMap.set(opt.value, opt.text || opt.value);
+          }
+        }
+      }
+
+      // 2. Also harvest from portalAccount dropdown
+      const portalAcc = document.getElementById('portalAccount');
+      if (portalAcc && portalAcc.options) {
+        for (let i = 0; i < portalAcc.options.length; i++) {
+          const opt = portalAcc.options[i];
+          if (opt && opt.value && !accountMap.has(opt.value)) {
+            accountMap.set(opt.value, opt.text || opt.value);
+          }
+        }
+      }
+
+      // 3. Fetch from /api/accounts/config to include any configured accounts
       try {
-        const response = await fetch('/api/reset-all', {method: 'POST'});
+        const resp = await fetch('/api/accounts/config');
+        if (resp.ok) {
+          const cfg = await resp.json();
+          if (Array.isArray(cfg.accounts)) {
+            cfg.accounts.forEach(acc => {
+              const u = String(acc.username || acc.account_id || '').trim();
+              const id = acc.account_id || u.replace(/[^A-Za-z0-9_.-]/g, '_').replace(/^[._]+|[._]+$/g, '');
+              if (id && !accountMap.has(id)) {
+                accountMap.set(id, acc.name || id);
+              }
+            });
+          }
+        }
+      } catch (e) {
+        console.warn('Could not fetch accounts config:', e);
+      }
+
+      if (accountMap.size === 0) {
+        deleteAccountSelect.innerHTML = '<option value="">No configured accounts found</option>';
+        return;
+      }
+
+      const activeAccountId = (filter && filter.value) ? filter.value : '';
+      deleteAccountSelect.innerHTML = Array.from(accountMap.entries()).map(([id, label]) => {
+        const isSelected = (id === activeAccountId) ? 'selected' : '';
+        return `<option value="${escapeHtml(id)}" ${isSelected}>${escapeHtml(label)}</option>`;
+      }).join('');
+    }
+
+    resetButton.addEventListener('click', async () => {
+      deleteDataModalBackdrop.hidden = false;
+      deleteScopeSingle.checked = true;
+      document.getElementById('deleteChkFiles').checked = true;
+      document.getElementById('deleteChkDb').checked = true;
+      document.getElementById('deleteChkCredentials').checked = false;
+      document.getElementById('deleteChkBrowserSession').checked = false;
+      confirmDeleteModalBtn.disabled = false;
+      updateScopeVisuals();
+      await populateDeleteAccountOptions();
+    });
+
+    closeDeleteModalBtn.addEventListener('click', () => {
+      deleteDataModalBackdrop.hidden = true;
+    });
+
+    cancelDeleteModalBtn.addEventListener('click', () => {
+      deleteDataModalBackdrop.hidden = true;
+    });
+
+    deleteDataModalBackdrop.addEventListener('click', (e) => {
+      if (e.target === deleteDataModalBackdrop) {
+        deleteDataModalBackdrop.hidden = true;
+      }
+    });
+
+    deleteScopeSingle.addEventListener('change', updateScopeVisuals);
+    deleteScopeAll.addEventListener('change', updateScopeVisuals);
+
+    confirmDeleteModalBtn.addEventListener('click', async () => {
+      const isAll = deleteScopeAll.checked;
+      const selectedAccount = deleteAccountSelect.value;
+      const delFiles = document.getElementById('deleteChkFiles').checked;
+      const delDb = document.getElementById('deleteChkDb').checked;
+      const delCreds = document.getElementById('deleteChkCredentials').checked;
+      const delBrowser = document.getElementById('deleteChkBrowserSession').checked;
+
+      if (!delFiles && !delDb && !delCreds && !delBrowser) {
+        showToast('Please select at least one item to delete.');
+        return;
+      }
+
+      if (isAll) {
+        const confirmVal = (deleteAllConfirmInput.value || '').trim();
+        if (confirmVal !== 'DELETE ALL') {
+          showToast('Please type DELETE ALL into the confirmation box.');
+          deleteAllConfirmInput.focus();
+          return;
+        }
+      } else {
+        if (!selectedAccount) {
+          showToast('Please select an account to delete.');
+          return;
+        }
+        if (!window.confirm(`Are you sure you want to delete data for account '${selectedAccount}'? This cannot be undone.`)) {
+          return;
+        }
+      }
+
+      confirmDeleteModalBtn.disabled = true;
+      confirmDeleteModalBtn.textContent = 'Deleting...';
+
+      try {
+        const response = await fetch('/api/archive/delete-account-data', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            account_id: isAll ? '__ALL__' : selectedAccount,
+            delete_files: delFiles,
+            delete_db: delDb,
+            delete_credentials: delCreds,
+            delete_browser_session: delBrowser
+          })
+        });
         const result = await response.json();
-        if (!response.ok) throw new Error(result.detail || 'Reset failed.');
-        showToast(result.message || 'Local archive reset complete.');
+        if (!response.ok) throw new Error(result.detail || 'Delete failed.');
+        deleteDataModalBackdrop.hidden = true;
+        showToast(result.message || 'Account data deleted.');
         await loadState();
       } catch (error) {
-        showToast(error.message || 'Reset failed.');
+        showToast(error.message || 'Delete operation failed.');
       } finally {
-        resetButton.disabled = false;
-        resetButton.textContent = 'Delete all data';
+        confirmDeleteModalBtn.disabled = false;
+        confirmDeleteModalBtn.textContent = isAll ? '🗑️ Reset ALL Data' : '🗑️ Delete Account Data';
       }
     });
 
@@ -3549,6 +4738,9 @@
         searchInput.value = caseId;
       }
       renderCaseIdView();
+      if (location.hash === '#annualReturnView' && rawAnnualReturnsData.length > 0) {
+        renderAnnualReturns();
+      }
     }
 
     if (journeyAccountFilter) {
@@ -3564,12 +4756,353 @@
       refreshJourneyBtn.addEventListener('click', () => loadJourneyData().catch(error => showToast(error.message)));
     }
 
+    // -------------------------------------------------------------
+    // Annual Returns (Form GSTR-9) Logic
+    // -------------------------------------------------------------
+    let rawAnnualReturnsData = [];
+    let annualReturnSearchTimer = null;
+
+    async function loadAnnualReturns() {
+      const accountFilter = document.getElementById('annualReturnAccountFilter');
+      const account = accountFilter ? accountFilter.value : '';
+      const tbody = document.getElementById('annualReturnTableBody');
+
+      try {
+        const params = new URLSearchParams();
+        if (account) params.set('account', account);
+        const response = await fetch(`/api/annual-returns?${params}`, { cache: 'no-store' });
+        if (response.ok) {
+          const data = await response.json();
+          rawAnnualReturnsData = Array.isArray(data) ? data : (data.annual_returns || []);
+        } else {
+          rawAnnualReturnsData = [];
+        }
+      } catch (err) {
+        rawAnnualReturnsData = [];
+      }
+      renderAnnualReturns();
+    }
+
+    function renderAnnualReturns() {
+      const accountFilter = document.getElementById('annualReturnAccountFilter');
+      const statusFilter = document.getElementById('annualReturnStatusFilter');
+      const searchInput = document.getElementById('annualReturnSearchInput');
+      const tbody = document.getElementById('annualReturnTableBody');
+
+      const fyScopeFilter = document.getElementById('annualReturnFyScopeFilter');
+      const selectedAccount = accountFilter ? accountFilter.value.trim().toLowerCase() : '';
+      const selectedFyScope = fyScopeFilter ? fyScopeFilter.value : 'last3';
+      const selectedStatus = statusFilter ? statusFilter.value.trim().toLowerCase() : '';
+      const searchQuery = searchInput ? searchInput.value.trim().toLowerCase() : '';
+
+      // Group records by account_id and financial_year so GSTR-9 and GSTR-9C appear side-by-side in one row
+      const groupedMap = new Map();
+      rawAnnualReturnsData.forEach(item => {
+        const acc = (item.account_id || '').trim();
+        const fy = (item.financial_year || '').trim();
+        const key = `${acc}__${fy}`;
+        if (!groupedMap.has(key)) {
+          groupedMap.set(key, {
+            account_id: acc,
+            financial_year: fy,
+            gstr9: null,
+            gstr9c: null,
+            due_date: item.due_date || ''
+          });
+        }
+        const entry = groupedMap.get(key);
+        const rType = (item.return_type || '').toUpperCase();
+        if (rType.includes('9C') || rType === 'GSTR-9C') {
+          entry.gstr9c = item;
+        } else {
+          entry.gstr9 = item;
+        }
+        if (item.due_date && !entry.due_date) {
+          entry.due_date = item.due_date;
+        }
+      });
+
+      const groupedRows = Array.from(groupedMap.values());
+      groupedRows.sort((a, b) => {
+        const fyCmp = (b.financial_year || '').localeCompare(a.financial_year || '');
+        if (fyCmp !== 0) return fyCmp;
+        return (a.account_id || '').localeCompare(b.account_id || '');
+      });
+
+      // User requirement: "All Available Years meaning last 3 year only is enough"
+      // Restrict view scope strictly to the last 3 financial years (2025-26, 2024-25, 2023-24)
+      const LAST_3_YEARS = ['2025-26', '2024-25', '2023-24'];
+      let scopedRows = groupedRows.filter(r => LAST_3_YEARS.includes(r.financial_year));
+
+      if (selectedFyScope && selectedFyScope !== 'last3' && selectedFyScope !== 'all') {
+        scopedRows = scopedRows.filter(r => r.financial_year === selectedFyScope);
+      }
+
+      const filtered = scopedRows.filter(row => {
+        if (selectedAccount && row.account_id.toLowerCase() !== selectedAccount) return false;
+        if (selectedStatus === 'filed') {
+          const g9Filed = (row.gstr9?.status || '').toLowerCase() === 'filed';
+          const g9cFiled = (row.gstr9c?.status || '').toLowerCase() === 'filed';
+          if (!g9Filed && !g9cFiled) return false;
+        } else if (selectedStatus === 'not filed') {
+          const g9Pending = (row.gstr9?.status || '').toLowerCase() !== 'filed';
+          const g9cPending = (row.gstr9c?.status || '').toLowerCase() !== 'filed';
+          if (!g9Pending && !g9cPending) return false;
+        }
+        if (searchQuery) {
+          const text = `${row.financial_year} ${row.account_id} ${row.due_date} ${row.gstr9?.status || ''} ${row.gstr9c?.status || ''}`.toLowerCase();
+          if (!text.includes(searchQuery)) return false;
+        }
+        return true;
+      });
+
+      // Update metrics safely without ReferenceError
+      const totalAccountsCount = allAccountsData.length || new Set(filtered.map(r => r.account_id)).size;
+      const accountLabel = selectedAccount
+        ? (allAccountsData.find(a => a.account_id.toLowerCase() === selectedAccount)?.display_name || selectedAccount)
+        : (totalAccountsCount > 1 ? `All Accounts (${totalAccountsCount})` : 'All Accounts');
+      const accountTotalEl = document.getElementById('annualReturnAccountTotal');
+      if (accountTotalEl) accountTotalEl.textContent = accountLabel;
+
+      const yearsSet = new Set(filtered.map(r => r.financial_year).filter(Boolean));
+      const gstr9FiledCount = filtered.filter(r => (r.gstr9?.status || '').toLowerCase() === 'filed').length;
+      const gstr9cFiledCount = filtered.filter(r => (r.gstr9c?.status || '').toLowerCase() === 'filed').length;
+      const pdfCount = filtered.reduce((total, r) => {
+        return total + (r.gstr9?.pdf_path ? 1 : 0) + (r.gstr9c?.pdf_path ? 1 : 0);
+      }, 0);
+
+      const yearsTotalEl = document.getElementById('annualReturnYearsTotal');
+      if (yearsTotalEl) yearsTotalEl.textContent = yearsSet.size || filtered.length;
+      const g9FiledTotalEl = document.getElementById('annualReturnGstr9FiledTotal');
+      if (g9FiledTotalEl) g9FiledTotalEl.textContent = gstr9FiledCount;
+      const g9cFiledTotalEl = document.getElementById('annualReturnGstr9cFiledTotal');
+      if (g9cFiledTotalEl) g9cFiledTotalEl.textContent = gstr9cFiledCount;
+      const pdfTotalEl = document.getElementById('annualReturnPdfTotal');
+      if (pdfTotalEl) pdfTotalEl.textContent = pdfCount;
+
+      if (!tbody) return;
+      if (!filtered.length) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="5" class="archive-empty">
+              No Annual Return (GSTR-9) or Reconciliation Statement (GSTR-9C) records found yet.
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      function buildFormCell(formItem, formLabel, fy, acc) {
+        if (!formItem) {
+          return '<span style="color:var(--text-subtle);font-size:12px;">—</span>';
+        }
+        const isFiled = (formItem.status || '').toLowerCase() === 'filed';
+        const badge = isFiled
+          ? '<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:4px;font-size:11.5px;font-weight:700;background:#dcfce7;color:#15803d;border:1px solid #bbf7d0;">● Filed</span>'
+          : '<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:4px;font-size:11.5px;font-weight:700;background:#fef3c7;color:#92400e;border:1px solid #fde68a;">● Pending</span>';
+
+        const downloadBtn = (isFiled && formItem.pdf_path)
+          ? `<a class="download-button" href="/api/annual-return-pdf?account=${encodeURIComponent(acc)}&fy=${encodeURIComponent(fy)}&type=${encodeURIComponent(formLabel)}" target="_blank" download style="display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:2px 8px;height:26px;">⬇ PDF</a>`
+          : (isFiled
+              ? '<span style="color:var(--text-muted);font-size:11px;">PDF on portal</span>'
+              : '');
+
+        const exemptHint = (formLabel === 'GSTR-9C' && !isFiled)
+          ? '<span style="font-size:10.5px;color:var(--text-muted,#64748b);background:rgba(100,116,139,0.08);padding:1px 6px;border-radius:3px;border:1px solid rgba(100,116,139,0.2);">Exempt if &lt; ₹5 Cr</span>'
+          : '';
+
+        return `
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            ${badge}
+            ${downloadBtn}
+            ${exemptHint}
+          </div>
+        `;
+      }
+
+      tbody.innerHTML = filtered.map(row => {
+        const g9Cell = buildFormCell(row.gstr9, 'GSTR-9', row.financial_year, row.account_id);
+        const g9cCell = buildFormCell(row.gstr9c, 'GSTR-9C', row.financial_year, row.account_id);
+        const dueOrRemarks = row.due_date
+          ? `<span style="font-weight:600;color:var(--amber, #d97706);font-size:12px;">Due: ${escapeHtml(row.due_date)}</span>`
+          : '<span style="color:var(--green, #15803d);font-size:12px;font-weight:500;">Completed on Portal</span>';
+
+        return `
+          <tr>
+            <td><strong style="font-family:ui-monospace, monospace;font-size:13.5px;color:var(--accent);">${escapeHtml(row.financial_year || '—')}</strong></td>
+            <td><strong>${escapeHtml(row.account_id || '—')}</strong></td>
+            <td>${g9Cell}</td>
+            <td>${g9cCell}</td>
+            <td>${dueOrRemarks}</td>
+          </tr>
+        `;
+      }).join('');
+      if (typeof updateAnnualReturnCheckBtnLabel === 'function') updateAnnualReturnCheckBtnLabel();
+    }
+
+    function updateAnnualReturnCheckBtnLabel() {
+      const extractSelect = document.getElementById('annualReturnExtractAccount');
+      const btn = document.getElementById('annualReturnCheckBtn');
+      if (!btn) return;
+      const selected = extractSelect ? extractSelect.value.trim() : '';
+      if (selected) {
+        btn.innerHTML = `<span>⚡</span> Check Annual Returns (<strong>${escapeHtml(selected)}</strong>)`;
+        btn.title = `Run Annual Returns check specifically for ${escapeHtml(selected)}`;
+      } else {
+        btn.innerHTML = `<span>⚡</span> Check Annual Returns`;
+        btn.title = `Please choose an account to extract`;
+      }
+    }
+
+    const annRetExtAcc = document.getElementById('annualReturnExtractAccount');
+    if (annRetExtAcc) {
+      annRetExtAcc.addEventListener('change', updateAnnualReturnCheckBtnLabel);
+    }
+
+    const annRetAccFilter = document.getElementById('annualReturnAccountFilter');
+    if (annRetAccFilter) {
+      annRetAccFilter.addEventListener('change', () => {
+        loadAnnualReturns().catch(error => showToast(error.message));
+      });
+    }
+    const annRetFyScopeFilter = document.getElementById('annualReturnFyScopeFilter');
+    if (annRetFyScopeFilter) {
+      annRetFyScopeFilter.addEventListener('change', renderAnnualReturns);
+    }
+    const annRetStatusFilter = document.getElementById('annualReturnStatusFilter');
+    if (annRetStatusFilter) {
+      annRetStatusFilter.addEventListener('change', renderAnnualReturns);
+    }
+    const annRetSearchInput = document.getElementById('annualReturnSearchInput');
+    if (annRetSearchInput) {
+      annRetSearchInput.addEventListener('input', () => {
+        clearTimeout(annualReturnSearchTimer);
+        annualReturnSearchTimer = setTimeout(renderAnnualReturns, 150);
+      });
+    }
+    const refAnnRetBtn = document.getElementById('refreshAnnualReturnBtn');
+    if (refAnnRetBtn) {
+      refAnnRetBtn.addEventListener('click', () => {
+        loadAnnualReturns()
+          .then(() => showToast('Annual Returns refreshed.'))
+          .catch(error => showToast(error.message));
+      });
+    }
+
+    let activeAnnualReturnJobId = null;
+    const annRetCheckBtn = document.getElementById('annualReturnCheckBtn');
+    if (annRetCheckBtn) {
+      annRetCheckBtn.addEventListener('click', async () => {
+        const extractSelect = document.getElementById('annualReturnExtractAccount');
+        let account = extractSelect ? extractSelect.value.trim() : '';
+        if (!account) {
+          showToast('Please choose an account to extract from the dropdown.');
+          if (extractSelect) extractSelect.focus();
+          return;
+        }
+
+        annRetCheckBtn.disabled = true;
+        annRetCheckBtn.innerHTML = '<span>⏳</span> Checking Returns...';
+
+        const banner = document.getElementById('annualReturnJobBanner');
+        const jobPhase = document.getElementById('annualReturnJobPhase');
+        const jobMsg = document.getElementById('annualReturnJobMsg');
+        const jobStats = document.getElementById('annualReturnJobStats');
+        const jobIcon = document.getElementById('annualReturnJobIcon');
+
+        if (banner) {
+          banner.style.display = 'block';
+          if (jobPhase) jobPhase.textContent = 'Queued';
+          if (jobMsg) jobMsg.textContent = `Starting Annual Returns check for ${account}...`;
+          if (jobStats) jobStats.textContent = '';
+          if (jobIcon) jobIcon.textContent = '⚡';
+        }
+
+        try {
+          const resp = await fetch(`/api/check-annual-returns?account=${encodeURIComponent(account)}`, {
+            method: 'POST'
+          });
+          const result = await resp.json();
+          if (!resp.ok) {
+            throw new Error(result.detail || 'Could not start Annual Returns check.');
+          }
+
+          activeAnnualReturnJobId = result.job_id;
+          showToast(`Annual Returns check started for ${account}. Complete CAPTCHA in browser if prompted.`);
+          pollAnnualReturnJob(result.job_id, account);
+        } catch (err) {
+          annRetCheckBtn.disabled = false;
+          annRetCheckBtn.innerHTML = '<span>⚡</span> Check Annual Returns';
+          if (banner) banner.style.display = 'none';
+          showToast(err.message);
+        }
+      });
+    }
+
+    async function pollAnnualReturnJob(jobId, account) {
+      if (activeAnnualReturnJobId !== jobId) return;
+      const banner = document.getElementById('annualReturnJobBanner');
+      const jobPhase = document.getElementById('annualReturnJobPhase');
+      const jobMsg = document.getElementById('annualReturnJobMsg');
+      const jobStats = document.getElementById('annualReturnJobStats');
+      const jobIcon = document.getElementById('annualReturnJobIcon');
+      const checkBtn = document.getElementById('annualReturnCheckBtn');
+
+      try {
+        const resp = await fetch(`/api/portal-jobs/${encodeURIComponent(jobId)}`, {
+          cache: 'no-store',
+          headers: {
+            'Cache-Control': 'no-cache, no-store, must-revalidate',
+            'Pragma': 'no-cache',
+            'Expires': '0'
+          }
+        });
+        const job = await resp.json();
+        if (!resp.ok) throw new Error(job.detail || 'Could not read job status.');
+
+        if (banner) banner.style.display = 'block';
+        if (jobPhase) jobPhase.textContent = (job.phase || job.status || '').replaceAll('_', ' ');
+        if (jobMsg) jobMsg.textContent = job.message || 'Processing Annual Returns...';
+        if (jobStats && job.total_cases > 0) {
+          jobStats.textContent = `${job.processed_cases || 0} / ${job.total_cases} Years`;
+        }
+
+        if (terminalJobStatuses.has(job.status)) {
+          if (checkBtn) {
+            checkBtn.disabled = false;
+            checkBtn.innerHTML = '<span>⚡</span> Check Annual Returns';
+          }
+          if (job.status === 'completed') {
+            if (jobIcon) jobIcon.textContent = '✅';
+            await loadAnnualReturns();
+            showToast(job.message || 'Annual Returns check completed successfully!');
+            setTimeout(() => {
+              if (banner && activeAnnualReturnJobId === jobId) {
+                banner.style.display = 'none';
+              }
+            }, 8000);
+          } else {
+            if (jobIcon) jobIcon.textContent = '❌';
+            if (jobPhase) jobPhase.textContent = 'Failed';
+            if (jobMsg) jobMsg.textContent = job.message || 'Annual Returns check finished with error.';
+            showToast(job.message || 'Annual Returns check finished with error.');
+          }
+          return;
+        }
+
+        setTimeout(() => pollAnnualReturnJob(jobId, account), 1200);
+      } catch (err) {
+        setTimeout(() => pollAnnualReturnJob(jobId, account), 2500);
+      }
+    }
+
     const initialView = location.hash.slice(1);
     if (document.getElementById(initialView)?.matches('[data-view]')) {
       showView(initialView, false);
       if (initialView === 'journeyView') loadJourneyData().catch(error => showToast(error.message));
+      else if (initialView === 'annualReturnView') loadAnnualReturns().catch(error => showToast(error.message));
     }
     loadState().catch(error => showToast(error.message));
   </script>
 </body>
-</html>
+  </html> 

@@ -1300,6 +1300,232 @@ def test_api_portal_check_accepts_mode(monkeypatch):
     assert called_args[-1] == ("SRS_Imp17", "deep_sync")
 
 
+def test_html_contains_delete_data_modal():
+    html = gst_dashboard.DASHBOARD_PATH.read_text(encoding="utf-8")
+    assert 'id="deleteDataModalBackdrop"' in html
+    assert 'id="deleteScopeSingle"' in html
+    assert 'id="deleteScopeAll"' in html
+    assert 'id="deleteAccountSelect"' in html
+    assert 'id="deleteChkFiles"' in html
+    assert 'id="deleteChkDb"' in html
+    assert 'id="confirmDeleteModalBtn"' in html
+
+
+def test_delete_account_data_single_account_preserves_other_accounts(tmp_path):
+    db_path = tmp_path / "test_dash.sqlite3"
+    downloads = tmp_path / "downloads"
+    downloads.mkdir()
+
+    acc_a_dir = downloads / "Account_A"
+    acc_a_dir.mkdir()
+    (acc_a_dir / "notice1.pdf").write_bytes(b"%PDF-1.4 A")
+
+    acc_b_dir = downloads / "Account_B"
+    acc_b_dir.mkdir()
+    (acc_b_dir / "notice2.pdf").write_bytes(b"%PDF-1.4 B")
+
+    gst_dashboard.initialize_database(db_path)
+    with gst_dashboard.connect_database(db_path) as conn:
+        conn.execute("INSERT INTO accounts (account_id, display_name, root_path, created_at) VALUES ('Account_A', 'A', 'downloads/Account_A', '2026-01-01')")
+        conn.execute("INSERT INTO accounts (account_id, display_name, root_path, created_at) VALUES ('Account_B', 'B', 'downloads/Account_B', '2026-01-01')")
+        conn.execute("INSERT INTO notices (notice_id, account_id, case_type, first_seen_at, last_seen_at) VALUES ('N1', 'Account_A', 'Audit', '2026-01-01', '2026-01-01')")
+        conn.execute("INSERT INTO notices (notice_id, account_id, case_type, first_seen_at, last_seen_at) VALUES ('N2', 'Account_B', 'Audit', '2026-01-01', '2026-01-01')")
+        conn.execute("INSERT INTO documents (account_id, notice_id, file_path, filename, indexed_at) VALUES ('Account_A', 'N1', 'downloads/Account_A/notice1.pdf', 'notice1.pdf', '2026-01-01')")
+        conn.execute("INSERT INTO documents (account_id, notice_id, file_path, filename, indexed_at) VALUES ('Account_B', 'N2', 'downloads/Account_B/notice2.pdf', 'notice2.pdf', '2026-01-01')")
+        conn.commit()
+
+    # Delete only Account_A
+    res = gst_dashboard.delete_account_data(
+        "Account_A",
+        delete_files=True,
+        delete_db=True,
+        database_path=db_path,
+        downloads_dir=downloads,
+        base_dir=tmp_path,
+    )
+    assert res["status"] == "deleted"
+    assert res["account_id"] == "Account_A"
+
+    # Verify Account_A is gone
+    assert not acc_a_dir.exists()
+    with gst_dashboard.connect_database(db_path) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM accounts WHERE account_id = 'Account_A'").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM notices WHERE account_id = 'Account_A'").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM documents WHERE account_id = 'Account_A'").fetchone()[0] == 0
+
+        # Verify Account_B is 100% INTACT
+        assert conn.execute("SELECT COUNT(*) FROM accounts WHERE account_id = 'Account_B'").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM notices WHERE account_id = 'Account_B'").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM documents WHERE account_id = 'Account_B'").fetchone()[0] == 1
+    assert acc_b_dir.exists()
+    assert (acc_b_dir / "notice2.pdf").exists()
+
+
+def test_api_delete_account_data_endpoint(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    called = []
+    def fake_delete(account_id, delete_files=True, delete_db=True, delete_credentials=False, delete_browser_session=False):
+        called.append((account_id, delete_files, delete_db, delete_credentials, delete_browser_session))
+        return {"status": "deleted", "account_id": account_id, "message": "Success"}
+
+    monkeypatch.setattr(gst_dashboard, "delete_account_data", fake_delete)
+    client = TestClient(gst_dashboard.app)
+
+    res = client.post("/api/archive/delete-account-data", json={
+        "account_id": "Test_User",
+        "delete_files": True,
+        "delete_db": True,
+        "delete_credentials": False,
+        "delete_browser_session": False,
+    })
+    assert res.status_code == 200
+    assert called[0] == ("Test_User", True, True, False, False)
+
+
+def test_annual_returns_api_and_db_persistence(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from gst_dashboard import app, connect_database, initialize_database
+    test_db = tmp_path / "dashboard.sqlite3"
+    monkeypatch.setattr("gst_dashboard.DATABASE_PATH", test_db)
+    monkeypatch.setattr("gst_dashboard.DOWNLOADS_DIR", tmp_path / "downloads")
+    initialize_database(test_db)
+
+    with connect_database(test_db) as conn:
+        conn.execute(
+            """INSERT INTO annual_returns (account_id, financial_year, return_type, status, due_date, checked_at)
+               VALUES ('Test_User', '2024-25', 'GSTR-9', 'Filed', '', '2026-10-17T12:00:00Z'),
+                      ('Test_User', '2024-25', 'GSTR-9C', 'Filed', '', '2026-10-17T12:00:00Z'),
+                      ('Test_User', '2025-26', 'GSTR-9', 'Not Filed', '31/12/2026', '2026-10-17T12:00:00Z')"""
+        )
+        conn.commit()
+
+    client = TestClient(app)
+    response = client.get("/api/annual-returns")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "ok"
+    assert len(data["annual_returns"]) == 3
+
+    # Test account filter
+    res_filtered = client.get("/api/annual-returns?account=Test_User")
+    assert res_filtered.status_code == 200
+    assert len(res_filtered.json()["annual_returns"]) == 3
+
+    res_empty = client.get("/api/annual-returns?account=NonExistent")
+    assert res_empty.status_code == 200
+    assert len(res_empty.json()["annual_returns"]) == 0
+
+
+def test_annual_return_pdf_download_and_sync(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from gst_dashboard import app, initialize_database
+    test_db = tmp_path / "dashboard.sqlite3"
+    test_downloads = tmp_path / "downloads"
+    ar_dir = test_downloads / "Test_User" / "Annual_Return"
+    ar_dir.mkdir(parents=True, exist_ok=True)
+    pdf_file = ar_dir / "GSTR-9_2024-25.pdf"
+    pdf_file.write_bytes(b"%PDF-1.4 Mock GSTR-9 PDF content %%EOF")
+
+    monkeypatch.setattr("gst_dashboard.DATABASE_PATH", test_db)
+    monkeypatch.setattr("gst_dashboard.DOWNLOADS_DIR", test_downloads)
+    monkeypatch.setattr("gst_dashboard.BASE_DIR", tmp_path)
+    initialize_database(test_db)
+
+    client = TestClient(app)
+    # Calling /api/annual-returns triggers sync_annual_returns_from_disk
+    res = client.get("/api/annual-returns?account=Test_User")
+    assert res.status_code == 200
+    returns = res.json()["annual_returns"]
+    assert len(returns) == 1
+    assert returns[0]["financial_year"] == "2024-25"
+    assert returns[0]["return_type"] == "GSTR-9"
+    assert returns[0]["status"] == "Filed"
+
+    # Test downloading the PDF
+    dl_res = client.get("/api/annual-return-pdf?account=Test_User&fy=2024-25&type=GSTR-9")
+    assert dl_res.status_code == 200
+    assert dl_res.headers["content-type"] == "application/pdf"
+    assert dl_res.content == b"%PDF-1.4 Mock GSTR-9 PDF content %%EOF"
+
+    # Test 404 for missing PDF
+    not_found = client.get("/api/annual-return-pdf?account=Test_User&fy=2099-00&type=GSTR-9")
+    assert not_found.status_code == 404
+
+
+def test_check_annual_returns_api_and_worker_start(tmp_path, monkeypatch):
+    from unittest.mock import MagicMock
+    from fastapi.testclient import TestClient
+    from gst_dashboard import app, initialize_database, connect_database
+    import gst_portal_worker
+
+    test_db = tmp_path / "dashboard.sqlite3"
+    monkeypatch.setattr("gst_dashboard.DATABASE_PATH", test_db)
+    monkeypatch.setattr("gst_dashboard.BASE_DIR", tmp_path)
+    initialize_database(test_db)
+
+    # Mock accounts resolution
+    monkeypatch.setattr(
+        "main.resolve_accounts",
+        lambda: [{"username": "SRS_Imp17", "password": "mock_password"}],
+    )
+
+    # Mock Thread so background crawler doesn't execute during test
+    mock_thread = MagicMock()
+    monkeypatch.setattr("threading.Thread", lambda **kwargs: mock_thread)
+
+    client = TestClient(app)
+
+    # 1. Trigger annual return check
+    res = client.post("/api/check-annual-returns?account=SRS_Imp17")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["status"] == "queued"
+    assert data["account_id"] == "SRS_Imp17"
+    assert "job_id" in data
+    job_id = data["job_id"]
+
+    # 2. Verify job recorded in database
+    with connect_database(test_db) as conn:
+        job = conn.execute("SELECT * FROM portal_jobs WHERE job_id = ?", (job_id,)).fetchone()
+        assert job is not None
+        assert job["account_id"] == "SRS_Imp17"
+        assert job["status"] == "queued"
+
+    # 3. Test polling the job
+    job_res = client.get(f"/api/portal-jobs/{job_id}")
+    assert job_res.status_code == 200
+    assert job_res.json()["job_id"] == job_id
+
+    # 4. Clean up job lock
+    try:
+        gst_portal_worker._job_lock.release()
+    except RuntimeError:
+        pass
+
+
+def test_annual_return_crawler_parsing():
+    import annual_return_crawler
+
+    # Test Filed card text
+    filed_text = "Annual Return\nGSTR-9\nStatus - Filed\nVIEW GSTR-9 DOWNLOAD GSTR-9"
+    status, due_date = annual_return_crawler.parse_card_status(filed_text)
+    assert status == "Filed"
+    assert due_date == ""
+
+    # Test Due Date card text
+    pending_text = "Reconciliation Statement\nGSTR-9C\nDue Date - 31/12/2026\nINITIATE-FILING PREPARE OFFLINE"
+    status, due_date = annual_return_crawler.parse_card_status(pending_text)
+    assert status == "Not Filed"
+    assert due_date == "31/12/2026"
+
+    # Test empty text
+    status, due_date = annual_return_crawler.parse_card_status("")
+    assert status == "Not Filed"
+    assert due_date == ""
+
+
+
 
 
 

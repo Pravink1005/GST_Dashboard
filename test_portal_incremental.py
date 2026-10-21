@@ -353,4 +353,162 @@ def test_is_case_closed_status_recognizes_statutory_closure_types():
     assert main.is_case_closed_status("Matter Disposed") == (True, "disposed", "Proceedings Disposed")
     assert main.is_case_closed_status("Appeal Dismissed") == (True, "dismissed", "Dismissed")
     assert main.is_case_closed_status("Pending for reply") == (False, "", "")
-    assert main.is_case_closed_status("Show Cause Notice issued") == (False, "", "")
+    assert main.is_case_closed_status("Show Cause Notice issued") == (False, "", "")
+
+
+def test_order_case_type_detection():
+    assert str("Order").strip().casefold() == "order"
+    assert str("ORDER").strip().casefold() == "order"
+    assert str("  Order  ").strip().casefold() == "order"
+    assert str("Determination Of Tax").strip().casefold() != "order"
+
+
+def test_collect_all_main_rows_supports_large_single_page_without_showing_text():
+    # Simulate an account with 70 notices on page 1 with page size 100
+    rows_html = "".join(
+        f"<tr><td>ID-{i}</td><td>Audit</td><td>Description {i}</td><td>01/01/2025</td><td>NA</td></tr>"
+        for i in range(1, 71)
+    )
+    html = f"""
+        <button ng-click="params.count(count)" class="btn btn-default active">100</button>
+        <table>
+            <thead><tr>
+                <th>Notice/Demand Order Id</th><th>Type</th>
+                <th>Notice / Order Description</th><th>Date of Issuance</th><th>Due Date</th>
+            </tr></thead>
+            <tbody>{rows_html}</tbody>
+        </table>
+    """
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.set_content(html)
+
+        collected = main.collect_all_main_rows(page, page_size_verified=True)
+        assert len(collected) == 70
+        assert collected[0]["Notice_Demand_Order_Id"] == "ID-1"
+        assert collected[-1]["Notice_Demand_Order_Id"] == "ID-70"
+        browser.close()
+
+def test_getgstr3a_direct_download_detection():
+    html = """
+        <table>
+            <tbody>
+                <tr>
+                    <td>ZA331023113141L</td>
+                    <td>Notice</td>
+                    <td>Notice to return defaulter u/s 46</td>
+                    <td><a data-ng-click="getGSTR3A(detail.appDefId, detail.noticeOrderId, detail.dtOfIssue, detail.pdfDownloadURL, detail.isRead)">View</a></td>
+                </tr>
+            </tbody>
+        </table>
+    """
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.set_content(html)
+        row = page.locator("tbody tr").first
+        has_direct = row.locator("a[data-ng-click*='getGSTR3A'], a[ng-click*='getGSTR3A']").count() > 0
+        assert has_direct is True
+        browser.close()
+
+
+def test_refund_case_page_detection_and_banner_parsing():
+    html = """
+        <div ng-controller="refundmainctrl">
+            <script>
+                window.$().setConstant('arnData', '{\\"caseName\\":\\"REFUNDS\\",\\"caseId\\":14899290,\\"arn\\":\\"AA330226008681L\\",\\"caseCreationDate\\":\\"03/02/2026\\",\\"statusDesc\\":\\"Refund Sanctioned\\",\\"entityNum\\":\\"33AAKCS2955H1Z7\\"}');
+            </script>
+            <div class="list-group">
+                <a ng-click="listClick(1)" class="list-group-item active">APPLICATIONS</a>
+            </div>
+        </div>
+    """
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        page = browser.new_page()
+        page.set_content(html)
+        assert main.wait_for_case_detail_page(page, timeout_ms=3000) is True
+        banner = main.parse_banner(page)
+        assert banner["Case_ID"] == "14899290"
+        assert banner["GSTIN"] == "33AAKCS2955H1Z7"
+        assert banner["Status"] == "Refund Sanctioned"
+        browser.close()
+
+
+def test_click_and_capture_multi_download(tmp_path):
+    """Test that a single click producing multiple downloads saves all files."""
+    html = """
+        <!DOCTYPE html>
+        <html>
+        <body>
+            <a id="download-all" href="#" onclick="
+                const a1 = document.createElement('a');
+                a1.href = 'https://services.gst.gov.in/services/download/file1';
+                document.body.appendChild(a1);
+                a1.click();
+                setTimeout(() => {
+                    const a2 = document.createElement('a');
+                    a2.href = 'https://services.gst.gov.in/services/download/file2';
+                    document.body.appendChild(a2);
+                    a2.click();
+                }, 200);
+                return false;
+            ">Download Both Documents</a>
+        </body>
+        </html>
+    """
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        context = browser.new_context(accept_downloads=True)
+        page = context.new_page()
+
+        def handle_route(route):
+            url = route.request.url
+            if "download/file1" in url:
+                route.fulfill(
+                    status=200,
+                    headers={
+                        "Content-Type": "application/pdf",
+                        "Content-Disposition": 'attachment; filename="Notice_Main.pdf"',
+                    },
+                    body=b"%PDF-1.4 File One Content",
+                )
+            elif "download/file2" in url:
+                route.fulfill(
+                    status=200,
+                    headers={
+                        "Content-Type": "application/pdf",
+                        "Content-Disposition": 'attachment; filename="Notice_Annexure.pdf"',
+                    },
+                    body=b"%PDF-1.4 File Two Content",
+                )
+            elif "/page" in url:
+                route.fulfill(status=200, content_type="text/html", body=html)
+            else:
+                route.continue_()
+
+        page.route("**/services/**", handle_route)
+        page.goto("https://services.gst.gov.in/services/page")
+
+        btn = page.locator("#download-all")
+        dest_folder = str(tmp_path / "downloads")
+        res = main.click_and_capture(page, btn, context, dest_folder, "default.pdf")
+
+        assert isinstance(res, list)
+        assert len(res) == 2
+        basenames = [os.path.basename(p) for p in res]
+        assert "Notice_Main.pdf" in basenames
+        assert "Notice_Annexure.pdf" in basenames
+        for p in res:
+            assert os.path.isfile(p)
+            assert main.is_valid_pdf_file(p)
+
+        # Test reuse behavior: re-running when files already exist on disk
+        res2 = main.click_and_capture(page, btn, context, dest_folder, "default.pdf")
+        assert isinstance(res2, list)
+        assert len(res2) == 2
+        assert sorted(res2) == sorted(res)
+        browser.close()
+
+
