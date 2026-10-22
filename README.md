@@ -470,11 +470,11 @@ The repository includes an automated test suite verifying all API endpoints, dat
 python -m pytest -q
 ```
 
-### Coverage (79 Tests Total)
-- `test_gst_dashboard.py`: API responses, statutory deadline math, ZIP archive generation, database queries, and HTML template assertions.
-- `test_portal_incremental.py`: Delta detection, new notice ID comparison, and 15-second fast exit paths.
-- `test_portal_worker.py`: Concurrency mutex lock, job state transitions, and background error handling.
-- `test_table_selection.py`: Angular table parsing, pagination detection, and PDF folder structure verification.
+### Coverage (79 Tests Total in `tests/`)
+- `tests/test_gst_dashboard.py`: API responses, statutory deadline math, ZIP archive generation, database queries, and HTML template assertions.
+- `tests/test_portal_incremental.py`: Delta detection, new notice ID comparison, and 15-second fast exit paths.
+- `tests/test_portal_worker.py`: Concurrency mutex lock, job state transitions, and background error handling.
+- `tests/test_table_selection.py`: Angular table parsing, pagination detection, and PDF folder structure verification.
 
 ---
 
@@ -534,12 +534,15 @@ d:\GST_Extract\
 ├── gst_dashboard.py                 # FastAPI backend server and API endpoints
 ├── gst_portal_worker.py             # Crawler job manager and single-worker mutex lock
 ├── main.py                          # Core Playwright crawler and extraction engine
+├── pytest.ini                       # Pytest configuration (pythonpath = .)
 ├── README.md                        # Master project guide and documentation
 ├── requirements.txt                 # Python dependencies list
-├── test_gst_dashboard.py            # Automated tests for dashboard APIs and templates
-├── test_portal_incremental.py       # Automated tests for incremental delta logic
-├── test_portal_worker.py            # Automated tests for worker concurrency locks
-└── test_table_selection.py          # Automated tests for table and tab extraction
+└── tests/                           # Automated regression test suite
+    ├── __init__.py
+    ├── test_gst_dashboard.py        # Dashboard API and template assertions
+    ├── test_portal_incremental.py   # Incremental delta scan logic
+    ├── test_portal_worker.py        # Worker concurrency locks & execution
+    └── test_table_selection.py      # Table parsing & PDF directory structure
 ```
 
 ---
