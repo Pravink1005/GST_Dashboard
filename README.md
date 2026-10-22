@@ -1,4 +1,4 @@
-# 🧾 GST Extractor & Legal Proceedings Intelligence Platform
+# 🧾 JUSTAX: Intelligent GST Compliance & Notice Automation Platform
 
 An enterprise-ready, local-first GST Notice & Order intelligence platform with dual-engine CAPTCHA solving, statutory compliance deadline tracking, multi-stage legal Case ID progression, in-dashboard account management, and an offline web dashboard.
 
@@ -80,65 +80,70 @@ flowchart TD
 
 ## 5. Extraction Flow (Step-by-Step Lifecycle)
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor User
-    participant Worker as gst_portal_worker.py
-    participant Scraper as main.py
-    participant Browser as Playwright Chromium
-    participant Portal as GST Portal (services.gst.gov.in)
-    participant Storage as File Storage (downloads/)
-    participant Srv as FastAPI (gst_dashboard.py)
-    participant DB as SQLite DB (dashboard.sqlite3)
+The extraction engine operates in **4 simple, visual phases**:
 
-    User->>Worker: Trigger 'Check portal' (or CLI python main.py)
-    Worker->>Worker: Check local SQLite & CSV for known Notice IDs
-    Worker->>Scraper: run_single_account(known_notice_ids, ...)
-    Scraper->>Browser: Launch Chromium (headless=False, persistent profile)
-    Browser->>Portal: Navigate to services.gst.gov.in/services/login
-    Scraper->>Portal: Enter Username & Password
-    loop Automated CAPTCHA (Up to 3 Retries)
-        Scraper->>Browser: Screenshot #captcha img
-        Scraper->>Scraper: Solve via ddddocr (inpaint / raw)
-        Scraper->>Browser: Type digits & click Login
-        alt Login Succeeded
-            Browser-->>Scraper: URL changes from /login, Dashboard visible
-        else Login Rejected
-            Scraper->>Browser: Click reload captcha, pause 1s
-        end
-    end
-    opt Fallback if 3 attempts fail
-        Scraper-->>User: Prompt: Please type CAPTCHA in visible window (120s timeout)
-        Browser->>Browser: Wait for Dashboard selector
-    end
-    Scraper->>Browser: Dismiss Aadhaar / KYC popups
-    Scraper->>Browser: Navigate: User Services -> View Additional Notices and Orders
-    Scraper->>Browser: Set page size to 100, collect rows across pages
-    Scraper->>Scraper: Compare portal notice IDs against known IDs
-    alt No New IDs Detected
-        Scraper-->>Worker: "No new Notice/Demand Order IDs found" (15s fast exit)
-    else New Notice IDs Detected
-        loop For Each New Notice Row
-            Scraper->>Browser: Click 'View' button on row
-            alt Direct Download (e.g. Orders, GSTR-3A)
-                Browser->>Browser: Capture direct file download
-            else Case Detail Page (/case/folder or /case-management)
-                Browser->>Browser: Wait for controller & yellowbar to settle (2s)
-                loop For Each Tab (NOTICES, REPLIES, INTIMATIONS, ORDERS)
-                    Scraper->>Browser: Click tab, extract table rows to CSV
-                    Scraper->>Browser: Click each document link, save PDF
-                end
-                Scraper->>Browser: Return to Notices list
-            end
-            Scraper->>Storage: Save PDFs in downloads/[account]/[type]/[folder]/
-            Scraper->>Storage: Append row to master CSV
-        end
-    end
-    Scraper->>Worker: Return summary metrics
-    Worker->>Srv: sync_local_exports()
-    Srv->>DB: Upsert notices, documents, and portal_jobs
-    Worker-->>User: Update dashboard status: Completed
+```mermaid
+flowchart LR
+    P1["<b>Phase 1: Auto-Login</b><br/>• Launches Chrome<br/>• Neural OCR solves CAPTCHA<br/>• Enters credentials"] 
+    --> P2["<b>Phase 2: Delta Check</b><br/>• Reads portal notice list<br/>• Compares with local database<br/>• Skips unchanged cases"]
+    --> P3["<b>Phase 3: Download Dossier</b><br/>• Opens active/new cases<br/>• Scans NOTICES & REPLIES<br/>• Downloads all PDFs & annexures"]
+    --> P4["<b>Phase 4: Store & Alert</b><br/>• Indexes in SQLite<br/>• Organizes local files<br/>• Sends Gmail alert summary"]
+```
+
+### ⚡ Check Portal vs 🔄 Deep Sync (When to Use What)
+
+| Mode | What It Does | Recommended Frequency | Typical Speed |
+| :--- | :--- | :--- | :---: |
+| **`⚡ Check Portal`** | Scans the main portal list for **brand new Notices / SCNs / Orders**. If no new notice arrived, it finishes in 15 seconds. If a new notice arrived, it downloads it immediately. | **Every Day (Daily Routine)** | **~15–20 sec** |
+| **`🔄 Deep Sync`** | Opens **all ongoing active cases** to check internal sub-tabs (`NOTICES`, `REPLIES`, `ORDERS`) for newly uploaded taxpayer replies, hearing notices, and audit slips. | **Once a Week (Weekly Audit)** | **~2–5 min** |
+
+---
+
+### Step-by-Step Execution Lifecycle:
+
+```
+┌────────────────────────────────────────────────────────────────────────┐
+│ STEP 1: Autonomous Login & Neural CAPTCHA                              │
+│ ────────────────────────────────────────────────────────────────────── │
+│ 1. Navigates to services.gst.gov.in/services/login                     │
+│ 2. Captures the 6-digit numeric CAPTCHA image                          │
+│ 3. Solves it offline via deep-learning OCR (ddddocr) in <400ms         │
+│ 4. Submits login and dismisses portal popups ("Remind Me Later")       │
+└────────────────────────────────────────────────────────────────────────┘
+                                    │
+                                    ▼
+┌────────────────────────────────────────────────────────────────────────┐
+│ STEP 2: Smart Delta Scanning (Differential Comparison)                 │
+│ ────────────────────────────────────────────────────────────────────── │
+│ 1. Navigates to Services > User Services > Additional Notices/Orders   │
+│ 2. Sets table page size to max (50 rows) and reads all pages           │
+│ 3. Compares portal Case IDs against local SQLite database:             │
+│    • If NO new cases & NO folder missing ──▶ Finishes in 15 seconds!   │
+│    • If NEW cases detected ───────────────▶ Queued for extraction      │
+└────────────────────────────────────────────────────────────────────────┘
+                                    │
+                                    ▼
+┌────────────────────────────────────────────────────────────────────────┐
+│ STEP 3: Case Dossier & Document Extraction                             │
+│ ────────────────────────────────────────────────────────────────────── │
+│ For each queued case:                                                  │
+│ 1. Opens the case detail view and extracts yellow banner metadata      │
+│ 2. Navigates tabs: NOTICES, REPLIES, INTIMATIONS, ORDERS, REPORT       │
+│ 3. Waits for Angular spinners to settle (avoids premature tab exits)   │
+│ 4. Downloads all PDFs and annexures into:                              │
+│    downloads/{Account}/{Case_Type}/{Notice_ID}/                        │
+└────────────────────────────────────────────────────────────────────────┘
+                                    │
+                                    ▼
+┌────────────────────────────────────────────────────────────────────────┐
+│ STEP 4: Relational Indexing & Instant Email Alert                      │
+│ ────────────────────────────────────────────────────────────────────── │
+│ 1. Indexes case metadata, dates, and file paths into dashboard.sqlite3 │
+│ 2. Computes statutory limitation badges (Section 107 appeal clock)     │
+│ 3. Dispatches automated Gmail alert to compliance team:                │
+│    • Shows count of new notices & newly downloaded PDF annexures       │
+│    • Includes table of exact downloaded files and Case IDs             │
+└────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### What Happens on Portal Errors
@@ -465,7 +470,7 @@ The repository includes an automated test suite verifying all API endpoints, dat
 python -m pytest -q
 ```
 
-### Coverage (71 Tests Total)
+### Coverage (79 Tests Total)
 - `test_gst_dashboard.py`: API responses, statutory deadline math, ZIP archive generation, database queries, and HTML template assertions.
 - `test_portal_incremental.py`: Delta detection, new notice ID comparison, and 15-second fast exit paths.
 - `test_portal_worker.py`: Concurrency mutex lock, job state transitions, and background error handling.
