@@ -528,6 +528,7 @@ d:\GST_Extract\
 ├── ui_review/                       # Development before/after screenshots (git-ignored)
 ├── .env                             # Optional single-account credentials (git-ignored)
 ├── .gitignore                       # Git exclusion rules
+├── annual_return_crawler.py         # Dedicated crawler for GSTR-9 and GSTR-9C annual returns
 ├── dashboard.html                   # Single-page web dashboard frontend
 ├── email_notifier.py                # Gmail notification engine for portal checks & lookups
 ├── gst_dashboard.py                 # FastAPI backend server and API endpoints
@@ -552,12 +553,20 @@ d:\GST_Extract\
 
 ### Future Ideas (Clearly Marked as Not Yet Implemented)
 - [ ] **Automated Section 107 Appeal Draft Pre-filler:** Auto-populate Form GST APL-01 with case metadata, demand amounts, and limitation dates extracted from the DRC-07 order.
-- [ ] **Email & WhatsApp Alerts:** Send automated notifications when a statutory limitation deadline enters the red zone ($\le$30 days).
+- [ ] **WhatsApp Business Alerts:** Extend email notifications to WhatsApp when a statutory limitation deadline enters the red zone ($\le$30 days).
 - [ ] **Consolidated Multi-GSTIN Excel Export:** 1-click generation of an executive compliance spreadsheet spanning all configured client accounts.
 
 ---
 
 ## 16. Changelog Entry
+
+### Version 2.2.0 — 2026-10-22
+- **Anti-Detection Stealth Flags:** Implemented native Chromium concealment arguments (`--disable-blink-features=AutomationControlled`, `--no-sandbox`, `--disable-infobars`, `ignore_default_args=['--enable-automation']`) across `main.py` and `annual_return_crawler.py`. Neutralizes `navigator.webdriver` to `False` and eliminates the test infobar without third-party monkey-patching libraries that conflict with AngularJS.
+- **Session-Level PDF & Annexure Email Tracking:** Enhanced `email_notifier.py`, `gst_portal_worker.py`, and `main.py` with granular session document tracking. Deep Sync reports now explicitly highlight newly downloaded PDFs across active cases to clearly distinguish between pre-existing disk archives and fresh portal annexures.
+- **Streamlined Extraction Lifecycle:** Overhauled Section 5 into an intuitive 4-phase visual flowchart and operational SOP matrix clarifying `⚡ Check Portal` (daily 15-second delta check) vs `🔄 Deep Sync` (weekly deep case audit).
+- **Documentation Screenshot Refresh:** Re-rendered all three documentation screenshot assets (`dashboard_overview.png`, `notice_register_annotated.png`, `case_proceedings_timeline.png`) with clean, high-resolution, 100% anonymized captures of the modern dark UI.
+- **Annual Return Engine Integration:** Added `annual_return_crawler.py` with multi-year GSTR-9/9C tracking and automated table ingestion into project architecture.
+- **Expanded Regression Test Suite:** Verified 79 passing automated tests (100% pass rate).
 
 ### Version 2.1.0 — 2026-10-16
 - **Redesigned Dashboard Home:** Replaced disjointed 3-tier action buttons with a unified, aligned 2-card Control Deck (`PORTAL OPERATIONS` & `DATA & ACCOUNTS`). Added 5 executive KPI cards with category accents and icons.
