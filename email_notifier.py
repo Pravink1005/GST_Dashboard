@@ -113,6 +113,7 @@ def build_email_html(
     dashboard_url: str,
     is_alert: bool = False,
     is_error: bool = False,
+    new_pdf_files: list[dict[str, Any]] | None = None,
 ) -> str:
     """Construct a clean, professional responsive HTML email."""
     header_color = "#dc2626" if is_error else ("#1e3a8a" if not is_alert else "#b91c1c")
@@ -156,6 +157,40 @@ def build_email_html(
         </div>
         """
 
+    pdfs_html = ""
+    if new_pdf_files:
+        pdfs_tr = []
+        for p_item in new_pdf_files:
+            p_nid = p_item.get("notice_id", "-")
+            p_sec = p_item.get("section", "-")
+            p_file = p_item.get("filename", "-")
+            pdfs_tr.append(f"""
+            <tr style="border-bottom: 1px solid #e2e8f0; font-size: 13px;">
+              <td style="padding: 8px 12px; font-weight: bold; font-family: monospace; color: #0f172a;">{p_nid}</td>
+              <td style="padding: 8px 12px; color: #0284c7; font-weight: 600;">{p_sec}</td>
+              <td style="padding: 8px 12px; color: #334155; font-family: monospace;">{p_file}</td>
+            </tr>
+            """)
+        pdfs_html = f"""
+        <div style="margin-top: 22px;">
+          <div style="font-size: 13px; font-weight: 700; color: #0284c7; text-transform: uppercase; margin-bottom: 8px;">
+            📥 Newly Downloaded PDF Documents & Annexures ({len(new_pdf_files)})
+          </div>
+          <table style="width: 100%; border-collapse: collapse; text-align: left; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px;">
+            <thead>
+              <tr style="background: #f8fafc; border-bottom: 2px solid #cbd5e1; font-size: 12px; color: #475569; text-transform: uppercase;">
+                <th style="padding: 8px 12px;">Case / Notice ID</th>
+                <th style="padding: 8px 12px;">Tab / Section</th>
+                <th style="padding: 8px 12px;">Downloaded File Name</th>
+              </tr>
+            </thead>
+            <tbody>
+              {''.join(pdfs_tr)}
+            </tbody>
+          </table>
+        </div>
+        """
+
     now_str = datetime.now().strftime("%d-%b-%Y %H:%M:%S")
 
     html = f"""<!DOCTYPE html>
@@ -184,6 +219,7 @@ def build_email_html(
       <p style="margin: 0 0 16px 0; font-size: 14px; line-height: 1.5; color: #334155;">{status_summary}</p>
 
       {rows_html}
+      {pdfs_html}
 
       <!-- Metadata Box -->
       <div style="margin-top: 24px; padding: 12px 16px; background: #f8fafc; border-radius: 6px; border: 1px solid #e2e8f0; font-size: 12.5px; color: #64748b;">
@@ -218,6 +254,7 @@ def build_email_text(
     items: list[dict[str, Any]],
     duration_str: str,
     dashboard_url: str,
+    new_pdf_files: list[dict[str, Any]] | None = None,
 ) -> str:
     """Construct clean plain text fallback."""
     now_str = datetime.now().strftime("%d-%b-%Y %H:%M:%S")
@@ -245,6 +282,15 @@ def build_email_text(
             lines.append(f"  Status:   {cstat}")
             lines.append(f"  Deadline: {badge}")
             lines.append("")
+    if new_pdf_files:
+        lines.append(f"Newly Downloaded PDF Documents & Annexures ({len(new_pdf_files)}):")
+        lines.append("-" * 60)
+        for p_item in new_pdf_files:
+            p_nid = p_item.get("notice_id", "-")
+            p_sec = p_item.get("section", "-")
+            p_file = p_item.get("filename", "-")
+            lines.append(f"• Case: {p_nid} | Section: {p_sec} | File: {p_file}")
+        lines.append("")
     lines.append(f"Open Dashboard: {dashboard_url}")
     return "\n".join(lines)
 
@@ -304,6 +350,9 @@ def notify_job_completion(
     target_identity: tuple[str, str] | None = None,
     new_notices: list[dict[str, Any]] | None = None,
     duration_seconds: float | None = None,
+    new_pdfs_count: int | None = None,
+    new_pdf_files: list[dict[str, Any]] | None = None,
+    **kwargs: Any,
 ) -> bool:
     """High-level dispatcher invoked by gst_portal_worker upon job completion."""
     cfg = load_notification_config()
@@ -311,9 +360,13 @@ def notify_job_completion(
         return False
 
     res = result or {}
-    new_ids = int(res.get("new_ids", 0))
-    failed_cases = int(res.get("failed_cases", 0))
-    processed = int(res.get("processed_cases", 0))
+    new_ids = int(res.get("new_ids", kwargs.get("new_ids", 0)))
+    if new_pdfs_count is None:
+        new_pdfs_count = int(res.get("new_pdfs_count", kwargs.get("new_pdfs_count", 0)))
+    if new_pdf_files is None:
+        new_pdf_files = res.get("new_pdf_files") or kwargs.get("new_pdf_files") or []
+    failed_cases = int(res.get("failed_cases", kwargs.get("failed_cases", 0)))
+    processed = int(res.get("processed_cases", kwargs.get("processed", 0)))
 
     duration_str = f"{int(duration_seconds)}s" if duration_seconds is not None else "Completed"
     dash_url = cfg.get("dashboard_url", "http://127.0.0.1:8765")
@@ -345,6 +398,7 @@ def notify_job_completion(
                 dashboard_url=dash_url,
                 is_alert=is_alert,
                 is_error=is_error,
+                new_pdf_files=new_pdf_files,
             ),
             text_content=build_email_text(
                 account_name=account_name,
@@ -354,6 +408,7 @@ def notify_job_completion(
                 items=items,
                 duration_str=duration_str,
                 dashboard_url=dash_url,
+                new_pdf_files=new_pdf_files,
             ),
             config=cfg,
         )
@@ -361,7 +416,12 @@ def notify_job_completion(
     # 2. Deep Sync Mode
     if sync_mode == "deep_sync":
         op_title = "🔄 Deep Sync Report"
-        if status == "no_new_ids" or (new_ids == 0 and failed_cases == 0):
+        if new_pdfs_count > 0:
+            headline = f"Deep Sync: {new_pdfs_count} New Document(s) Downloaded Across {processed} Cases"
+            subject = f"🔄 [GST Deep Sync] {new_pdfs_count} New Document(s) Downloaded — {account_name}"
+            is_alert = True
+            is_error = False
+        elif status == "no_new_ids" or (new_ids == 0 and failed_cases == 0 and new_pdfs_count == 0):
             if not cfg.get("notify_on_routine_checks", True):
                 return False
             headline = "All Active Cases Are Up to Date"
@@ -375,8 +435,8 @@ def notify_job_completion(
             is_error = False
         else:
             headline = f"Deep Sync Successfully Processed {processed} Case(s)"
-            subject = f"🔄 [GST Deep Sync] {new_ids} New / Updated Document(s) — {account_name}"
-            is_alert = (new_ids > 0)
+            subject = f"🔄 [GST Deep Sync] {processed} Case(s) Checked — {account_name}"
+            is_alert = False
             is_error = False
 
         return send_email(
@@ -391,6 +451,7 @@ def notify_job_completion(
                 dashboard_url=dash_url,
                 is_alert=is_alert,
                 is_error=is_error,
+                new_pdf_files=new_pdf_files,
             ),
             text_content=build_email_text(
                 account_name=account_name,
@@ -400,18 +461,24 @@ def notify_job_completion(
                 items=items,
                 duration_str=duration_str,
                 dashboard_url=dash_url,
+                new_pdf_files=new_pdf_files,
             ),
             config=cfg,
         )
 
     # 3. Smart Portal Check (⚡ Check portal)
     op_title = "⚡ Portal Check Report"
-    if status == "no_new_ids" or (new_ids == 0 and failed_cases == 0 and status != "failed"):
-        if not cfg.get("notify_on_routine_checks", True):
-            return False
-        headline = "All Clear — No New Notices or Orders Issued"
-        subject = f"✅ [GST All-Clear] No New Notices — {account_name}"
-        is_alert = False
+    if new_ids > 0 or new_pdfs_count > 0:
+        if new_ids > 0 and new_pdfs_count > 0:
+            headline = f"Action Required: {new_ids} New Notice(s) Detected & {new_pdfs_count} PDF(s) Downloaded"
+            subject = f"🚨 [GST Alert] {new_ids} New Notice(s), {new_pdfs_count} New PDF(s) — {account_name}"
+        elif new_ids > 0:
+            headline = f"Action Required: {new_ids} New Statutory Document(s) Detected"
+            subject = f"🚨 [GST Alert] {new_ids} New Notice(s) Detected — {account_name}"
+        else:
+            headline = f"Updated: {new_pdfs_count} New PDF Document(s) Downloaded"
+            subject = f"📥 [GST Update] {new_pdfs_count} New PDF(s) Downloaded — {account_name}"
+        is_alert = True
         is_error = False
     elif status == "failed":
         headline = "Portal Check Could Not Complete"
@@ -419,9 +486,11 @@ def notify_job_completion(
         is_alert = True
         is_error = True
     else:
-        headline = f"Action Required: {new_ids} New Statutory Document(s) Detected"
-        subject = f"🚨 [GST Alert] {new_ids} New Notice(s) Detected — {account_name}"
-        is_alert = True
+        if not cfg.get("notify_on_routine_checks", True):
+            return False
+        headline = "All Clear — No New Notices or Orders Issued"
+        subject = f"✅ [GST All-Clear] No New Notices — {account_name}"
+        is_alert = False
         is_error = False
 
     return send_email(
@@ -436,6 +505,7 @@ def notify_job_completion(
             dashboard_url=dash_url,
             is_alert=is_alert,
             is_error=is_error,
+            new_pdf_files=new_pdf_files,
         ),
         text_content=build_email_text(
             account_name=account_name,
@@ -445,6 +515,7 @@ def notify_job_completion(
             items=items,
             duration_str=duration_str,
             dashboard_url=dash_url,
+            new_pdf_files=new_pdf_files,
         ),
         config=cfg,
     )
