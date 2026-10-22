@@ -358,7 +358,16 @@ def crawl_annual_returns(
     }
 
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=False, slow_mo=100)
+        browser = playwright.chromium.launch(
+            headless=False,
+            slow_mo=100,
+            ignore_default_args=["--enable-automation"],
+            args=[
+                "--disable-blink-features=AutomationControlled",
+                "--no-sandbox",
+                "--disable-infobars",
+            ],
+        )
         context = browser.new_context(accept_downloads=True)
         page = context.new_page()
 

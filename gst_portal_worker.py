@@ -259,6 +259,8 @@ def _run_portal_job(
                 )
 
         new_ids = int(result.get("new_ids", 0))
+        new_pdfs_count = int(result.get("new_pdfs_count", 0))
+        new_pdf_files = result.get("new_pdf_files", [])
         retry_cases = int(result.get("retry_cases", 0))
         failed_cases = int(result.get("failed_cases", 0))
         processed_cases = int(result.get("processed_cases", 0))
@@ -289,7 +291,7 @@ def _run_portal_job(
             message = _build_failed_case_message(result)
             if retry_cases:
                 message += f" Re-extracted {retry_cases} case(s) with missing folders."
-        elif processed_cases == 0 and new_ids == 0 and retry_cases == 0:
+        elif processed_cases == 0 and new_ids == 0 and retry_cases == 0 and new_pdfs_count == 0:
             status = "no_new_ids"
             message = (
                 "Deep Sync completed: All active cases are up-to-date (closed cases were skipped)."
@@ -299,7 +301,14 @@ def _run_portal_job(
         else:
             status = "completed"
             action_desc = "deep-synced" if sync_mode == "deep_sync" else "processed"
-            message = f"Successfully {action_desc} {processed_cases} case(s) ({new_ids} new)."
+            if sync_mode == "deep_sync" and new_pdfs_count > 0:
+                message = f"Deep Sync: {new_pdfs_count} new PDF document(s) downloaded across {processed_cases} case(s)."
+            elif new_pdfs_count > 0 and new_ids > 0:
+                message = f"Successfully {action_desc} {processed_cases} case(s) ({new_ids} new notices, {new_pdfs_count} new PDFs downloaded)."
+            elif new_pdfs_count > 0:
+                message = f"Successfully {action_desc} {processed_cases} case(s) ({new_pdfs_count} new PDFs downloaded)."
+            else:
+                message = f"Successfully {action_desc} {processed_cases} case(s) ({new_ids} new)."
             if retry_cases:
                 message += f" Re-extracted {retry_cases} case(s) with missing folders."
             if new_ids > 0:
@@ -330,7 +339,11 @@ def _run_portal_job(
                 sync_mode=sync_mode,
                 status=status,
                 message=message,
-                result=result,
+                processed=processed_cases,
+                new_ids=new_ids,
+                new_pdfs_count=new_pdfs_count,
+                new_pdf_files=new_pdf_files,
+                failed_cases=failed_cases,
                 target_identity=target_identity,
                 new_notices=new_notice_items,
                 duration_seconds=time.time() - start_time,

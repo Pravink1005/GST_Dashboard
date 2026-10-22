@@ -2316,6 +2316,28 @@ def find_document_table(page):
     return best_table, best_attachment_index
 
 
+CURRENT_SCRAPING_NOTICE_ID = ""
+CURRENT_SCRAPING_TAB = ""
+SESSION_NEWLY_DOWNLOADED_PDFS = []
+
+
+def record_newly_downloaded_pdf(path: str, context_label: str = ""):
+    """Record a fresh PDF downloaded during the current crawl session."""
+    try:
+        abs_p = os.path.abspath(path)
+        if not any(item.get("path") == abs_p for item in SESSION_NEWLY_DOWNLOADED_PDFS):
+            filename = os.path.basename(path)
+            parent_folder = os.path.basename(os.path.dirname(abs_p))
+            SESSION_NEWLY_DOWNLOADED_PDFS.append({
+                "path": abs_p,
+                "filename": filename,
+                "section": CURRENT_SCRAPING_TAB or parent_folder,
+                "notice_id": CURRENT_SCRAPING_NOTICE_ID or parent_folder,
+            })
+    except Exception:
+        pass
+
+
 def click_and_capture(page, candidate, context, folder, base_filename):
     """Click a GST document control and save either a download or PDF viewer."""
     os.makedirs(folder, exist_ok=True)
@@ -2349,6 +2371,7 @@ def click_and_capture(page, candidate, context, folder, base_filename):
                 pass
             return None
         print(f"      Stored: {path}")
+        record_newly_downloaded_pdf(path)
         return path
 
     href = candidate.get_attribute("href") or ""
@@ -2399,6 +2422,7 @@ def click_and_capture(page, candidate, context, folder, base_filename):
                             pass
                         return None
                     print(f"      Stored: {path}")
+                    record_newly_downloaded_pdf(path)
                     return [path]
             except Exception:
                 pass
@@ -2536,6 +2560,7 @@ def click_and_capture(page, candidate, context, folder, base_filename):
 
             os.replace(temp_path, target_path)
             print(f"      Stored: {target_path}")
+            record_newly_downloaded_pdf(target_path)
             if target_path not in saved_paths:
                 saved_paths.append(target_path)
 
@@ -3084,6 +3109,9 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
     Scrape case details: banner + all available tabs + PDFs.
     Gracefully handles missing tabs and "No Records Found" cases.
     """
+    global CURRENT_SCRAPING_NOTICE_ID, CURRENT_SCRAPING_TAB
+    CURRENT_SCRAPING_NOTICE_ID = str(notice_id).strip()
+    CURRENT_SCRAPING_TAB = ""
     banner = parse_banner(page)
     if resume_state is None:
         resume_state = {
@@ -3130,6 +3158,7 @@ def scrape_case_details(page, notice_id, context, notice_type="", resume_state=N
         failed_tabs["__CASE_TABS__"] = "Case tabs not detected"
     
     for tab in available_tabs:
+        CURRENT_SCRAPING_TAB = str(tab).strip()
         tab_key = tab.strip().casefold()
         if tab_key in completed_tabs:
             print(f"  ✓ Skipping completed tab: '{tab}'")
@@ -3351,11 +3380,24 @@ def run_single_account(
     known_status_by_identity=None,
     closed_identities=(),
 ):
+    global CURRENT_SCRAPING_NOTICE_ID, CURRENT_SCRAPING_TAB, SESSION_NEWLY_DOWNLOADED_PDFS
+    CURRENT_SCRAPING_NOTICE_ID = ""
+    CURRENT_SCRAPING_TAB = ""
+    SESSION_NEWLY_DOWNLOADED_PDFS = []
     enriched_rows = []
     unresolved_notice_ids = []
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=False, slow_mo=100)
+        browser = p.chromium.launch(
+            headless=False,
+            slow_mo=100,
+            ignore_default_args=["--enable-automation"],
+            args=[
+                "--disable-blink-features=AutomationControlled",
+                "--no-sandbox",
+                "--disable-infobars",
+            ],
+        )
         context = browser.new_context(accept_downloads=True)
         page = context.new_page()
 
@@ -3492,6 +3534,8 @@ def run_single_account(
 
         case_durations = []
         for index, row in enumerate(main_rows, start=1):
+            CURRENT_SCRAPING_NOTICE_ID = str(row.get("Notice_Demand_Order_Id", "")).strip()
+            CURRENT_SCRAPING_TAB = ""
             saved_case_row = enriched_rows[row_output_indices[id(row)]]
             saved_artifacts_complete = has_complete_saved_case_artifacts(
                 saved_case_row
@@ -3959,6 +4003,8 @@ def run_single_account(
             f"{notice_id} | {notice_type}"
             for notice_id, notice_type in unresolved_notice_ids
         ],
+        "new_pdfs_count": len(SESSION_NEWLY_DOWNLOADED_PDFS),
+        "new_pdf_files": list(SESSION_NEWLY_DOWNLOADED_PDFS),
     }
 
 
