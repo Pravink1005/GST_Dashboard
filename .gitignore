@@ -17,6 +17,7 @@ __pycache__/
 *.txt
 debug_screenshots/
 ui_review/
+docs_assets/
 *.bak_*
 backup_*
 test_fixed.py
