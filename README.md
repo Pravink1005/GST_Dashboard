@@ -38,6 +38,9 @@ The **GST Extractor & Legal Proceedings Intelligence Platform** is a local, priv
 - **⚖️ Context-Aware Statutory Deadline Engine:**
   - Computes exact statutory dates: calculates Section 107 90-day appeal windows for final orders, and 30-day reply deadlines for active notices.
   - Intelligently marks earlier SCN stages as `(Concluded · Order passed)` to prevent misleading false alarms.
+- **📅 Dynamic Multi-Year Compliance Filtering:**
+  - Dynamic calendar-year dropdown filtering across **Notices & Demands**, **Case Journey & Timeline**, and **Compliance Journey Tracker**.
+  - Automatically indexes available historical years (2019 to 2026), isolating current-year proceedings in 1 click without mixed legacy clutter.
 - **⚙️ In-Dashboard Account Management Modal:**
   - Add, inspect, and update client GST credentials directly in the web UI without editing configuration files.
 - **📄 Complete Case Folder Dossier Extraction:**
@@ -211,10 +214,14 @@ flowchart LR
 
 #### Statutory Calculations:
 1. **Reply Due Badge (`reply_badge`):** Calculated from `NOTICES_Due_Date_to_Reply_PH` or `due_date`:
-   $$\text{diff\_r} = \text{reply\_due} - \text{today}$$
+   ```text
+   diff_reply = reply_due_date - today
+   ```
 2. **Appeal Limitation Badge (`appeal_badge`):** Calculated under Section 107(1) of the CGST Act (90 days / 3 months from order date):
-   $$\text{limit\_dt} = \text{order\_date} + 90\text{ days}$$
-   $$\text{diff\_a} = \text{limit\_dt} - \text{today}$$
+   ```text
+   limitation_date = order_date + 90 days
+   diff_appeal     = limitation_date - today
+   ```
 
 ---
 
@@ -470,11 +477,11 @@ The repository includes an automated test suite verifying all API endpoints, dat
 python -m pytest -q
 ```
 
-### Coverage (79 Tests Total)
-- `test_gst_dashboard.py`: API responses, statutory deadline math, ZIP archive generation, database queries, and HTML template assertions.
-- `test_portal_incremental.py`: Delta detection, new notice ID comparison, and 15-second fast exit paths.
-- `test_portal_worker.py`: Concurrency mutex lock, job state transitions, and background error handling.
-- `test_table_selection.py`: Angular table parsing, pagination detection, and PDF folder structure verification.
+### Coverage (79 Tests Total in `tests/`)
+- `tests/test_gst_dashboard.py`: API responses, statutory deadline math, ZIP archive generation, database queries, and HTML template assertions.
+- `tests/test_portal_incremental.py`: Delta detection, new notice ID comparison, and 15-second fast exit paths.
+- `tests/test_portal_worker.py`: Concurrency mutex lock, job state transitions, and background error handling.
+- `tests/test_table_selection.py`: Angular table parsing, pagination detection, and PDF folder structure verification.
 
 ---
 
@@ -534,12 +541,15 @@ d:\GST_Extract\
 ├── gst_dashboard.py                 # FastAPI backend server and API endpoints
 ├── gst_portal_worker.py             # Crawler job manager and single-worker mutex lock
 ├── main.py                          # Core Playwright crawler and extraction engine
+├── pytest.ini                       # Pytest configuration (pythonpath = .)
 ├── README.md                        # Master project guide and documentation
 ├── requirements.txt                 # Python dependencies list
-├── test_gst_dashboard.py            # Automated tests for dashboard APIs and templates
-├── test_portal_incremental.py       # Automated tests for incremental delta logic
-├── test_portal_worker.py            # Automated tests for worker concurrency locks
-└── test_table_selection.py          # Automated tests for table and tab extraction
+└── tests/                           # Automated regression test suite
+    ├── __init__.py
+    ├── test_gst_dashboard.py        # Dashboard API and template assertions
+    ├── test_portal_incremental.py   # Incremental delta scan logic
+    ├── test_portal_worker.py        # Worker concurrency locks & execution
+    └── test_table_selection.py      # Table parsing & PDF directory structure
 ```
 
 ---
@@ -559,6 +569,12 @@ d:\GST_Extract\
 ---
 
 ## 16. Changelog Entry
+
+### Version 2.3.0 — 2026-10-23
+- **Multi-Year Compliance Filtering:** Integrated dynamic calendar-year dropdown filters across **Notices & Demands** (`noticeView`), **Case Journey & Timeline** (`caseIdView`), and **Compliance Journey Tracker** (`journeyView`). Populates available years dynamically from indexed case dates (2019–2026), enabling 1-click isolation of current-year proceedings without scrolling past legacy records.
+- **Dedicated `tests/` Test Suite Architecture:** Reorganized all test files from project root into a dedicated `tests/` package with project-level `pytest.ini` (`pythonpath = .`), simplifying execution to a bare `pytest` invocation.
+- **Repository Hygiene & Asset Cleanup:** Removed obsolete development screenshots (`docs_assets/`, ~7.5 MB) and temporary crawler failure dumps (`debug_screenshots/`), adding explicit ignore rules to `.gitignore`.
+- **Markdown Documentation & Formula Polish:** Fixed KaTeX math-mode syntax errors in statutory calculation equations by adopting clean, universal monospace code blocks for mathematical formulas.
 
 ### Version 2.2.0 — 2026-10-22
 - **Anti-Detection Stealth Flags:** Implemented native Chromium concealment arguments (`--disable-blink-features=AutomationControlled`, `--no-sandbox`, `--disable-infobars`, `ignore_default_args=['--enable-automation']`) across `main.py` and `annual_return_crawler.py`. Neutralizes `navigator.webdriver` to `False` and eliminates the test infobar without third-party monkey-patching libraries that conflict with AngularJS.
