@@ -38,6 +38,9 @@ The **GST Extractor & Legal Proceedings Intelligence Platform** is a local, priv
 - **⚖️ Context-Aware Statutory Deadline Engine:**
   - Computes exact statutory dates: calculates Section 107 90-day appeal windows for final orders, and 30-day reply deadlines for active notices.
   - Intelligently marks earlier SCN stages as `(Concluded · Order passed)` to prevent misleading false alarms.
+- **📅 Dynamic Multi-Year Compliance Filtering:**
+  - Dynamic calendar-year dropdown filtering across **Notices & Demands**, **Case Journey & Timeline**, and **Compliance Journey Tracker**.
+  - Automatically indexes available historical years (2019 to 2026), isolating current-year proceedings in 1 click without mixed legacy clutter.
 - **⚙️ In-Dashboard Account Management Modal:**
   - Add, inspect, and update client GST credentials directly in the web UI without editing configuration files.
 - **📄 Complete Case Folder Dossier Extraction:**
@@ -211,10 +214,14 @@ flowchart LR
 
 #### Statutory Calculations:
 1. **Reply Due Badge (`reply_badge`):** Calculated from `NOTICES_Due_Date_to_Reply_PH` or `due_date`:
-   $$\text{diff\_r} = \text{reply\_due} - \text{today}$$
+   ```text
+   diff_reply = reply_due_date - today
+   ```
 2. **Appeal Limitation Badge (`appeal_badge`):** Calculated under Section 107(1) of the CGST Act (90 days / 3 months from order date):
-   $$\text{limit\_dt} = \text{order\_date} + 90\text{ days}$$
-   $$\text{diff\_a} = \text{limit\_dt} - \text{today}$$
+   ```text
+   limitation_date = order_date + 90 days
+   diff_appeal     = limitation_date - today
+   ```
 
 ---
 
@@ -562,6 +569,12 @@ d:\GST_Extract\
 ---
 
 ## 16. Changelog Entry
+
+### Version 2.3.0 — 2026-10-23
+- **Multi-Year Compliance Filtering:** Integrated dynamic calendar-year dropdown filters across **Notices & Demands** (`noticeView`), **Case Journey & Timeline** (`caseIdView`), and **Compliance Journey Tracker** (`journeyView`). Populates available years dynamically from indexed case dates (2019–2026), enabling 1-click isolation of current-year proceedings without scrolling past legacy records.
+- **Dedicated `tests/` Test Suite Architecture:** Reorganized all test files from project root into a dedicated `tests/` package with project-level `pytest.ini` (`pythonpath = .`), simplifying execution to a bare `pytest` invocation.
+- **Repository Hygiene & Asset Cleanup:** Removed obsolete development screenshots (`docs_assets/`, ~7.5 MB) and temporary crawler failure dumps (`debug_screenshots/`), adding explicit ignore rules to `.gitignore`.
+- **Markdown Documentation & Formula Polish:** Fixed KaTeX math-mode syntax errors in statutory calculation equations by adopting clean, universal monospace code blocks for mathematical formulas.
 
 ### Version 2.2.0 — 2026-10-22
 - **Anti-Detection Stealth Flags:** Implemented native Chromium concealment arguments (`--disable-blink-features=AutomationControlled`, `--no-sandbox`, `--disable-infobars`, `ignore_default_args=['--enable-automation']`) across `main.py` and `annual_return_crawler.py`. Neutralizes `navigator.webdriver` to `False` and eliminates the test infobar without third-party monkey-patching libraries that conflict with AngularJS.

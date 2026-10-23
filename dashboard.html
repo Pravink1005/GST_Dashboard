@@ -2223,6 +2223,7 @@
 
           <div class="filters" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:20px;">
             <select id="caseCategoryFilter" style="min-width:180px;"><option value="">All categories</option></select>
+            <select id="caseYearFilter" style="min-width:140px;" aria-label="Filter cases by year"><option value="">All years</option></select>
             <input id="caseSearchInput" type="search" placeholder="Search Case ID, Notice ID, Description, Status..." style="flex:1;min-width:220px;">
           </div>
 
@@ -2246,6 +2247,7 @@
           <div class="filters">
             <select id="accountFilter" aria-label="Filter by account"><option value="">All accounts</option></select>
             <select id="caseTypeFilter" aria-label="Filter by case type"><option value="">All case types</option></select>
+            <select id="noticeYearFilter" aria-label="Filter by year"><option value="">All years</option></select>
             <input id="searchInput" type="search" placeholder="Search notice ID, type, or status" aria-label="Search notices">
           </div>
           <div class="table-legend-bar" aria-label="Status and deadline color guide">
@@ -2285,6 +2287,9 @@
           <div class="filters">
             <select id="journeyAccountFilter" aria-label="Filter journey by account">
               <option value="">All accounts</option>
+            </select>
+            <select id="journeyYearFilter" aria-label="Filter journey by year">
+              <option value="">All years</option>
             </select>
             <input id="journeySearchInput" type="search" placeholder="Search Case ID, Notice ID, Order ID, Type..." aria-label="Search Journey">
           </div>
@@ -2962,6 +2967,7 @@
   <script>
     const accountFilter = document.getElementById('accountFilter');
     const caseTypeFilter = document.getElementById('caseTypeFilter');
+    const noticeYearFilter = document.getElementById('noticeYearFilter');
     const searchInput = document.getElementById('searchInput');
     const noticeRows = document.getElementById('noticeRows');
     const syncButton = document.getElementById('syncButton');
@@ -2984,6 +2990,8 @@
     const caseAccountGrid = document.getElementById('caseAccountGrid');
     const caseAccountTitle = document.getElementById('caseAccountTitle');
     const caseCategoryFilter = document.getElementById('caseCategoryFilter');
+    const caseYearFilter = document.getElementById('caseYearFilter');
+    const journeyYearFilter = document.getElementById('journeyYearFilter');
     const caseSearchInput = document.getElementById('caseSearchInput');
     const caseCardsContainer = document.getElementById('caseCardsContainer');
     const caseCountBadge = document.getElementById('caseCountBadge');
@@ -3313,12 +3321,44 @@
       }
 
       const selectedCategory = caseCategoryFilter ? caseCategoryFilter.value : '';
+      const selectedYear = caseYearFilter ? caseYearFilter.value : '';
       const query = caseSearchInput ? caseSearchInput.value.trim().toLowerCase() : '';
 
       const accountCases = allCasesData.filter(c => c.account_id === currentCaseAccountId);
 
+      if (caseYearFilter) {
+        const curCaseYear = caseYearFilter.value;
+        const yearsSet = new Set();
+        accountCases.forEach(c => {
+          (c.notices || []).forEach(n => {
+            const d = (n.issue_date || '').trim();
+            if (d.includes('/')) {
+              const y = d.split('/').pop().trim();
+              if (y.length === 4 && !isNaN(y)) yearsSet.add(y);
+            } else if (d.includes('-')) {
+              const p = d.split('-');
+              if (p[0].length === 4 && !isNaN(p[0])) yearsSet.add(p[0]);
+              else if (p[2] && p[2].length === 4 && !isNaN(p[2])) yearsSet.add(p[2]);
+            }
+          });
+        });
+        const availableCaseYears = Array.from(yearsSet).sort().reverse();
+        const currentYearOptions = Array.from(caseYearFilter.options).map(o => o.value).filter(Boolean);
+        if (JSON.stringify(currentYearOptions) !== JSON.stringify(availableCaseYears)) {
+          caseYearFilter.innerHTML = '<option value="">All years</option>' + availableCaseYears.map(y => `<option value="${escapeHtml(y)}">${escapeHtml(y)}</option>`).join('');
+          caseYearFilter.value = availableCaseYears.includes(curCaseYear) ? curCaseYear : '';
+        }
+      }
+
       const filteredCases = accountCases.filter(c => {
         if (selectedCategory && (c.case_type || '') !== selectedCategory) return false;
+        if (selectedYear) {
+          const matchYear = (c.notices || []).some(n => {
+            const d = (n.issue_date || '').trim();
+            return d.endsWith('/' + selectedYear) || d.startsWith(selectedYear + '-') || d.endsWith('-' + selectedYear);
+          }) || (c.latest_date && c.latest_date.includes(selectedYear)) || (c.earliest_date && c.earliest_date.includes(selectedYear));
+          if (!matchYear) return false;
+        }
         if (query) {
           const matchCaseId = (c.case_id || '').toLowerCase().includes(query);
           const matchType = (c.case_type || '').toLowerCase().includes(query);
@@ -3797,6 +3837,7 @@
       if (searchInput.value.trim()) params.set('q', searchInput.value.trim());
       if (accountFilter.value) params.set('account', accountFilter.value);
       if (caseTypeFilter.value) params.set('case_type', caseTypeFilter.value);
+      if (noticeYearFilter && noticeYearFilter.value) params.set('year', noticeYearFilter.value);
       const response = await fetch(`/api/state?${params}`, {
         cache: 'no-store',
         headers: {
@@ -3844,6 +3885,14 @@
         ? selectedSubmissionAccount
         : (state.accounts.length === 1 ? state.accounts[0].account_id : '');
       refreshCaseTypeFilter(state);
+      if (noticeYearFilter && state.available_years) {
+        const curNoticeYear = noticeYearFilter.value;
+        const currentOptions = Array.from(noticeYearFilter.options).map(o => o.value).filter(Boolean);
+        if (JSON.stringify(currentOptions) !== JSON.stringify(state.available_years)) {
+          noticeYearFilter.innerHTML = '<option value="">All years</option>' + state.available_years.map(y => `<option value="${escapeHtml(y)}">${escapeHtml(y)}</option>`).join('');
+          noticeYearFilter.value = state.available_years.includes(curNoticeYear) ? curNoticeYear : '';
+        }
+      }
       renderNotices(state.notices);
 
       allAccountsData = state.accounts || [];
@@ -3887,6 +3936,7 @@
           caseCategoryFilter.innerHTML = '<option value="">All categories</option>' + availableCats.map(cat => `<option value="${escapeHtml(cat)}">${escapeHtml(cat)}</option>`).join('');
           caseCategoryFilter.value = '';
         }
+        if (caseYearFilter) caseYearFilter.value = '';
         if (caseSearchInput) caseSearchInput.value = '';
         renderCaseIdView();
         return;
@@ -5075,8 +5125,14 @@
       loadState().catch(error => showToast(error.message));
     });
     caseTypeFilter.addEventListener('change', () => loadState().catch(error => showToast(error.message)));
+    if (noticeYearFilter) {
+      noticeYearFilter.addEventListener('change', () => loadState().catch(error => showToast(error.message)));
+    }
     caseSearchInput.addEventListener('input', renderCaseIdView);
     caseCategoryFilter.addEventListener('change', renderCaseIdView);
+    if (caseYearFilter) {
+      caseYearFilter.addEventListener('change', renderCaseIdView);
+    }
 
     // -------------------------------------------------------------
     // Statutory Case Journey & Deadlines Logic (3-Card Click Switcher)
@@ -5184,11 +5240,51 @@
         const closedCountLabel = document.getElementById('journeyClosedCountLabel');
         if (closedCountLabel) closedCountLabel.textContent = totalClosed;
 
+        if (journeyYearFilter) {
+          const curJYear = journeyYearFilter.value;
+          const jYears = new Set();
+          [...rawJourneyIntimationsData, ...rawJourneyNoticesData, ...rawJourneyOrdersData].forEach(item => {
+            const dates = [item.issue_date, item.order_date, item.due_date];
+            dates.forEach(d => {
+              if (!d) return;
+              const s = String(d).split('|')[0].trim();
+              if (s.includes('/')) {
+                const y = s.split('/').pop().trim();
+                if (y.length === 4 && !isNaN(y)) jYears.add(y);
+              } else if (s.includes('-')) {
+                const p = s.split('-');
+                if (p[0].length === 4 && !isNaN(p[0])) jYears.add(p[0]);
+                else if (p[2] && p[2].length === 4 && !isNaN(p[2])) jYears.add(p[2]);
+              }
+            });
+          });
+          const sortedJYears = Array.from(jYears).sort().reverse();
+          const currentJOptions = Array.from(journeyYearFilter.options).map(o => o.value).filter(Boolean);
+          if (JSON.stringify(currentJOptions) !== JSON.stringify(sortedJYears)) {
+            journeyYearFilter.innerHTML = '<option value="">All years</option>' + sortedJYears.map(y => `<option value="${escapeHtml(y)}">${escapeHtml(y)}</option>`).join('');
+            journeyYearFilter.value = sortedJYears.includes(curJYear) ? curJYear : '';
+          }
+          if (!journeyYearFilter.dataset.bound) {
+            journeyYearFilter.dataset.bound = 'true';
+            journeyYearFilter.addEventListener('change', renderJourneyTables);
+          }
+        }
+
         function renderJourneyTables() {
           const includeClosed = Boolean(document.getElementById('journeyIncludeClosedToggle')?.checked);
-          journeyIntimationsData = includeClosed ? rawJourneyIntimationsData : rawJourneyIntimationsData.filter(i => !i.is_closed);
-          journeyNoticesData = includeClosed ? rawJourneyNoticesData : rawJourneyNoticesData.filter(n => !n.is_closed);
-          journeyOrdersData = includeClosed ? rawJourneyOrdersData : rawJourneyOrdersData.filter(o => !o.is_closed);
+          const selectedJYear = journeyYearFilter ? journeyYearFilter.value : '';
+          const matchJYear = (item) => {
+            if (!selectedJYear) return true;
+            const dates = [item.issue_date, item.order_date, item.due_date];
+            return dates.some(d => {
+              if (!d) return false;
+              const s = String(d).split('|')[0].trim();
+              return s.endsWith('/' + selectedJYear) || s.startsWith(selectedJYear + '-') || s.endsWith('-' + selectedJYear);
+            });
+          };
+          journeyIntimationsData = (includeClosed ? rawJourneyIntimationsData : rawJourneyIntimationsData.filter(i => !i.is_closed)).filter(matchJYear);
+          journeyNoticesData = (includeClosed ? rawJourneyNoticesData : rawJourneyNoticesData.filter(n => !n.is_closed)).filter(matchJYear);
+          journeyOrdersData = (includeClosed ? rawJourneyOrdersData : rawJourneyOrdersData.filter(o => !o.is_closed)).filter(matchJYear);
 
           // Update Card 0: Intimations stats
           const cardIntimationPill = document.getElementById('cardIntimationPill');

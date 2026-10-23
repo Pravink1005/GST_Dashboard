@@ -1136,6 +1136,7 @@ def read_dashboard_state(
     database_path: Path = DATABASE_PATH,
     max_notices: int | None = 500,
     sort_by_issue_date: bool = False,
+    year: str = "",
 ) -> dict[str, Any]:
     initialize_database(database_path)
     with connect_database(database_path) as connection:
@@ -1189,6 +1190,9 @@ def read_dashboard_state(
         elif case_type:
             filters.append("n.case_type = ?")
             parameters.append(case_type)
+        if year:
+            filters.append("(n.issue_date LIKE ? OR n.issue_date LIKE ? OR n.issue_date LIKE ?)")
+            parameters.extend((f"%/{year}", f"{year}-%", f"%-{year}"))
         if query:
             filters.append("(n.notice_id LIKE ? OR n.case_type LIKE ? OR n.case_status LIKE ?)")
             pattern = f"%{query}%"
@@ -1317,6 +1321,23 @@ def read_dashboard_state(
                         notice["appeal_badge"] = {"text": f"Appeal: {diff_a}d left", "class": "warning"}
                     else:
                         notice["appeal_badge"] = {"text": f"Appeal: {diff_a}d left", "class": "info"}
+        years_set = set()
+        for y_row in connection.execute(
+            "SELECT DISTINCT issue_date FROM notices WHERE issue_date IS NOT NULL AND issue_date != ''"
+        ):
+            d_val = str(y_row[0] or "").strip()
+            if "/" in d_val:
+                y_str = d_val.split("/")[-1].strip()
+                if len(y_str) == 4 and y_str.isdigit():
+                    years_set.add(y_str)
+            elif "-" in d_val:
+                parts = d_val.split("-")
+                if len(parts[0]) == 4 and parts[0].isdigit():
+                    years_set.add(parts[0])
+                elif len(parts[-1]) == 4 and parts[-1].isdigit():
+                    years_set.add(parts[-1])
+        available_years = sorted(list(years_set), reverse=True)
+
         cases = build_grouped_cases(notices)
         last_run_row = connection.execute(
             "SELECT * FROM runs ORDER BY run_id DESC LIMIT 1"
@@ -1352,6 +1373,7 @@ def read_dashboard_state(
             "account_case_types": account_case_types,
             "notices": notices,
             "cases": cases,
+            "available_years": available_years,
             "last_run": last_run,
             "portal_job": dict(portal_job_row) if portal_job_row else None,
             "totals": {
@@ -1376,12 +1398,13 @@ def dashboard() -> HTMLResponse:
 
 
 @app.get("/api/state")
-def api_state(q: str = "", account: str = "", case_type: str = "") -> dict[str, Any]:
+def api_state(q: str = "", account: str = "", case_type: str = "", year: str = "") -> dict[str, Any]:
     return read_dashboard_state(
         q.strip(),
         account.strip(),
         case_type.strip(),
         sort_by_issue_date=True,
+        year=year.strip(),
     )
 
 
