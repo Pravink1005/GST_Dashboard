@@ -2917,6 +2917,14 @@
           </div>
         </div>
 
+        <!-- Portal Case Evolution & Audit Trail -->
+        <div id="journeyAuditTrailSection" hidden style="margin-top:14px;border-top:1px solid var(--border-color);padding-top:14px;">
+          <h4 style="margin:0 0 10px;font-size:13.5px;color:var(--text-primary);display:flex;align-items:center;gap:6px;">
+            <span>📜</span> Case Evolution & Portal Audit Trail
+          </h4>
+          <div id="journeyAuditEventsList" style="display:flex;flex-direction:column;gap:8px;font-size:12px;"></div>
+        </div>
+
         <!-- Footer Actions -->
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding-top:12px;border-top:1px solid var(--line);">
           <div style="display:flex;gap:10px;">
@@ -4976,6 +4984,45 @@
           appealAlertBox.hidden = true;
         }
         renderDocPills(document.getElementById('journeyAppealDocsList'), a.documents || []);
+
+        // Audit Trail & Event History
+        const auditSection = document.getElementById('journeyAuditTrailSection');
+        const auditList = document.getElementById('journeyAuditEventsList');
+        if (auditSection && auditList) {
+          const events = data.case_events || [];
+          if (events.length > 0) {
+            auditSection.hidden = false;
+            auditList.innerHTML = events.map(ev => {
+              let icon = '🔄';
+              let badgeStyle = 'background:rgba(59,130,246,0.1);color:#2563eb;';
+              if (ev.event_type === 'STATUS_CHANGE') {
+                icon = '🔴';
+                badgeStyle = 'background:rgba(239,68,68,0.1);color:#dc2626;';
+              } else if (ev.event_type === 'DATE_CHANGE') {
+                icon = '🟡';
+                badgeStyle = 'background:rgba(245,158,11,0.1);color:#d97706;';
+              } else if (ev.event_type === 'ORDER_ISSUED') {
+                icon = '⚖️';
+                badgeStyle = 'background:rgba(16,185,129,0.1);color:#059669;';
+              }
+              const timeStr = ev.created_at ? ev.created_at.replace('T', ' ') : '';
+              return `
+                <div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:6px;border:1px solid var(--border-color);background:var(--bg-panel-subtle, rgba(0,0,0,0.02));">
+                  <span style="font-size:16px;">${icon}</span>
+                  <div style="flex:1;">
+                    <div style="font-weight:600;color:var(--text-primary);display:flex;align-items:center;gap:6px;">
+                      <span style="padding:2px 6px;border-radius:4px;font-size:10px;font-weight:700;${badgeStyle}">${escapeHtml(ev.event_type.replace('_', ' '))}</span>
+                      <span>${escapeHtml(ev.field_name)}: <span style="text-decoration:line-through;color:var(--danger, #ef4444);">${escapeHtml(ev.old_value || '(None)')}</span> ➔ <span style="color:var(--success, #16a34a);">${escapeHtml(ev.new_value)}</span></span>
+                    </div>
+                  </div>
+                  <span style="font-size:11px;color:var(--text-muted);font-family:monospace;">${escapeHtml(timeStr)}</span>
+                </div>
+              `;
+            }).join('');
+          } else {
+            auditSection.hidden = true;
+          }
+        }
 
         // Dossier Download URL
         const dossierBtn = document.getElementById('journeyDownloadDossierBtn');

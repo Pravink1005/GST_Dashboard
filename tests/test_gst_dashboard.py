@@ -1584,3 +1584,108 @@ def test_portal_job_captcha_endpoints(tmp_path, monkeypatch):
 
     # 4. Clean up
     gst_portal_worker.clear_captcha_session(job_id)
+
+
+def test_upsert_summary_rows_detects_status_and_date_changes(tmp_path):
+    import gst_dashboard
+
+    database_path = tmp_path / "evolution_test.sqlite3"
+    gst_dashboard.initialize_database(database_path)
+
+    account_id = "test_acc"
+    notice_id = "ZD330926001122X"
+
+    with gst_dashboard.connect_database(database_path) as conn:
+        conn.execute(
+            "INSERT INTO accounts VALUES (?, ?, ?, ?)",
+            (account_id, account_id, f"downloads/{account_id}", "now"),
+        )
+        # Baseline insertion
+        baseline_rows = [{
+            "Notice_Demand_Order_Id": notice_id,
+            "Type": "Determination_Of_Tax",
+            "Description": "SCN Under Section 73",
+            "Date_of_Issuance": "01/05/2026",
+            "Due_Date": "15/06/2026",
+            "Status": "Pending for reply by taxpayer",
+        }]
+        row_count, new_count, st_chgs, dt_chgs = gst_dashboard.upsert_summary_rows(
+            conn, account_id, baseline_rows, baseline=True
+        )
+        assert row_count == 1
+        assert len(st_chgs) == 0
+        assert len(dt_chgs) == 0
+
+        # Now simulate Deep Sync finding a new status and extended due date
+        sync_rows = [{
+            "Notice_Demand_Order_Id": notice_id,
+            "Type": "Determination_Of_Tax",
+            "Description": "SCN Under Section 73",
+            "Date_of_Issuance": "01/05/2026",
+            "Due_Date": "19/08/2026",  # +65 days extension!
+            "Status": "Order for creation of demand issued",  # Status changed!
+        }]
+        row_count2, new_count2, st_chgs2, dt_chgs2 = gst_dashboard.upsert_summary_rows(
+            conn, account_id, sync_rows, baseline=False
+        )
+        assert row_count2 == 1
+        assert new_count2 == 0
+        assert len(st_chgs2) == 1
+        assert st_chgs2[0]["old_status"] == "Pending for reply by taxpayer"
+        assert st_chgs2[0]["new_status"] == "Order for creation of demand issued"
+
+        assert len(dt_chgs2) == 1
+        assert dt_chgs2[0]["date_type"] == "SCN Reply Due Date"
+        assert dt_chgs2[0]["old_date"] == "15/06/2026"
+        assert dt_chgs2[0]["new_date"] == "19/08/2026"
+
+        # Verify case_events audit trail in SQLite
+        events = conn.execute(
+            "SELECT event_type, field_name, old_value, new_value FROM case_events WHERE account_id = ? AND notice_id = ? ORDER BY id ASC",
+            (account_id, notice_id),
+        ).fetchall()
+        assert len(events) == 2
+        assert events[0]["event_type"] == "STATUS_CHANGE"
+        assert events[0]["new_value"] == "Order for creation of demand issued"
+        assert events[1]["event_type"] == "DATE_CHANGE"
+        assert events[1]["old_value"] == "15/06/2026"
+        assert events[1]["new_value"] == "19/08/2026"
+
+
+def test_notify_case_evolution_and_date_badge(monkeypatch):
+    import email_notifier
+
+    # 1. Test date change badge calculation
+    ext_badge = email_notifier.calculate_date_change_badge("15/06/2026", "19/08/2026", "due_date")
+    assert "+65d Ext." in ext_badge
+
+    order_badge = email_notifier.calculate_date_change_badge("", "01/10/2026", "order_date")
+    assert "Sec 107 Appeal" in order_badge
+
+    # 2. Test email dispatch
+    sent_emails = []
+    monkeypatch.setattr(email_notifier, "send_email", lambda **kwargs: sent_emails.append(kwargs) or True)
+
+    status_chgs = [{
+        "notice_id": "ZD3309252496433",
+        "case_type": "Determination_Of_Tax",
+        "issue_date": "20/09/2025",
+        "old_status": "Pending reply",
+        "new_status": "Order for creation of demand issued",
+    }]
+    date_chgs = [{
+        "notice_id": "ZD330526087291C",
+        "case_type": "Audit",
+        "date_type": "SCN Reply Due Date",
+        "old_date": "15/06/2026",
+        "new_date": "19/08/2026",
+    }]
+
+    cfg = {"enabled": True, "notify_on_status_change": True, "smtp_user": "test@example.com"}
+    result = email_notifier.notify_case_evolution("TestClient", status_chgs, date_chgs, config=cfg)
+    assert result is True
+    assert len(sent_emails) == 1
+    assert "Case Evolution" in sent_emails[0]["subject"]
+    assert "ZD3309252496433" in sent_emails[0]["html_content"]
+    assert "ZD330526087291C" in sent_emails[0]["html_content"]
+    assert "19/08/2026" in sent_emails[0]["html_content"]

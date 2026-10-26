@@ -171,6 +171,18 @@ CREATE INDEX IF NOT EXISTS idx_submissions_account_status
     ON submissions(account_id, status);
 CREATE INDEX IF NOT EXISTS idx_annual_returns_acc_fy
     ON annual_returns(account_id, financial_year);
+CREATE TABLE IF NOT EXISTS case_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL,
+    notice_id TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    field_name TEXT NOT NULL,
+    old_value TEXT NOT NULL DEFAULT '',
+    new_value TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_case_events_acc_nid
+    ON case_events(account_id, notice_id);
 """
 
 
@@ -784,36 +796,107 @@ def upsert_summary_rows(
     account_id: str,
     rows: list[dict[str, str]],
     baseline: bool,
-) -> tuple[int, int, list[dict]]:
-    """Import CSV rows and return (valid row count, IDs first seen, status changes)."""
+) -> tuple[int, int, list[dict], list[dict]]:
+    """Import CSV rows and return (valid row count, IDs first seen, status changes, date changes)."""
     now = utc_now()
     row_count = 0
     new_count = 0
     status_changes: list[dict] = []
+    date_changes: list[dict] = []
     for row in rows:
         notice_id = (row.get("Notice_Demand_Order_Id") or "").strip()
         if not notice_id:
             continue
         row_count += 1
         existing = connection.execute(
-            "SELECT case_status, case_type, description, issue_date FROM notices"
+            "SELECT case_status, case_type, description, issue_date, due_date FROM notices"
             " WHERE account_id = ? AND notice_id = ? LIMIT 1",
             (account_id, notice_id),
         ).fetchone()
         known = existing is not None
         if not known and not baseline:
             new_count += 1
-        # Detect status change for existing notices
+
+        case_type_curr = existing["case_type"] if known and existing["case_type"] else (row.get("Type") or "").strip()
+        desc_curr = existing["description"] if known and existing["description"] else (row.get("Description") or "").strip()
+        issue_curr = existing["issue_date"] if known and existing["issue_date"] else (row.get("Date_of_Issuance") or "").strip()
+
+        # 1. Detect status change for existing notices
         new_status = (row.get("Status") or "").strip()
         if known and new_status and existing["case_status"] != new_status:
             status_changes.append({
                 "notice_id": notice_id,
-                "case_type": existing["case_type"] or (row.get("Type") or "").strip(),
-                "description": existing["description"] or (row.get("Description") or "").strip(),
-                "issue_date": existing["issue_date"] or (row.get("Date_of_Issuance") or "").strip(),
+                "case_type": case_type_curr,
+                "description": desc_curr,
+                "issue_date": issue_curr,
                 "old_status": existing["case_status"],
                 "new_status": new_status,
             })
+            try:
+                connection.execute(
+                    """INSERT INTO case_events (account_id, notice_id, event_type, field_name, old_value, new_value, created_at)
+                       VALUES (?, ?, 'STATUS_CHANGE', 'case_status', ?, ?, ?)""",
+                    (account_id, notice_id, existing["case_status"] or "", new_status, now),
+                )
+            except Exception:
+                pass
+
+        # 2. Detect due date change / extension for existing notices
+        new_due = (row.get("Due_Date") or "").strip()
+        old_due = (existing["due_date"] or "").strip() if known else ""
+        if known and old_due and new_due and old_due != new_due:
+            date_changes.append({
+                "notice_id": notice_id,
+                "case_type": case_type_curr,
+                "description": desc_curr,
+                "issue_date": issue_curr,
+                "date_type": "SCN Reply Due Date",
+                "old_date": old_due,
+                "new_date": new_due,
+            })
+            try:
+                connection.execute(
+                    """INSERT INTO case_events (account_id, notice_id, event_type, field_name, old_value, new_value, created_at)
+                       VALUES (?, ?, 'DATE_CHANGE', 'due_date', ?, ?, ?)""",
+                    (account_id, notice_id, old_due, new_due, now),
+                )
+            except Exception:
+                pass
+
+        # 3. Detect internal orders from case tab_data if available
+        case_type_raw = (row.get("Type") or "").strip()
+        folder_clean = f"{re.sub(r'[^A-Za-z0-9_.-]', '_', notice_id)}__{re.sub(r'[^A-Za-z0-9_.-]', '_', case_type_raw)}"
+        case_dir = BASE_DIR / "downloads" / account_id / re.sub(r'[^A-Za-z0-9_.-]', '_', case_type_raw) / folder_clean
+
+        orders_csv = case_dir / "tab_data" / "ORDERS.csv"
+        if orders_csv.is_file():
+            try:
+                with open(orders_csv, newline="", encoding="utf-8-sig") as ofile:
+                    for o_row in csv.DictReader(ofile):
+                        order_num = (o_row.get("Order Number") or "").strip()
+                        order_date = (o_row.get("Order Date") or "").strip()
+                        order_type = (o_row.get("Type") or "Adjudication Order").strip()
+                        if known and order_date and existing["case_status"] and "order" not in existing["case_status"].lower():
+                            date_changes.append({
+                                "notice_id": notice_id,
+                                "case_type": case_type_curr,
+                                "description": desc_curr,
+                                "issue_date": issue_curr,
+                                "date_type": f"Final Order ({order_type})",
+                                "old_date": "No prior order",
+                                "new_date": order_date,
+                                "order_number": order_num,
+                            })
+                            try:
+                                connection.execute(
+                                    """INSERT INTO case_events (account_id, notice_id, event_type, field_name, old_value, new_value, created_at)
+                                       VALUES (?, ?, 'ORDER_ISSUED', 'order_date', 'No prior order', ?, ?)""",
+                                    (account_id, notice_id, f"{order_date} ({order_num})", now),
+                                )
+                            except Exception:
+                                pass
+            except Exception:
+                pass
         case_id = (row.get("Case_ID") or "").strip()
         if not case_id:
             case_type_raw = (row.get("Type") or "").strip()
@@ -853,7 +936,7 @@ def upsert_summary_rows(
                 case_id,
             ),
         )
-    return row_count, new_count, status_changes
+    return row_count, new_count, status_changes, date_changes
 
 
 def find_notice_id(path: Path, account_root: Path) -> str:
@@ -977,6 +1060,7 @@ def sync_local_exports(
     errors: list[str] = []
     baseline_accounts: list[str] = []
     all_status_changes: list[dict] = []
+    all_date_changes: list[dict] = []
     account_roots = discover_account_roots(downloads_dir)
 
     with connect_database(database_path) as connection:
@@ -1001,7 +1085,7 @@ def sync_local_exports(
                     if not reader.fieldnames or "Notice_Demand_Order_Id" not in reader.fieldnames:
                         raise ValueError("summary CSV has no Notice_Demand_Order_Id column")
                     rows = list(reader)
-                imported_count, account_new_count, account_status_changes = upsert_summary_rows(
+                imported_count, account_new_count, account_status_changes, account_date_changes = upsert_summary_rows(
                     connection,
                     account_id,
                     rows,
@@ -1012,6 +1096,7 @@ def sync_local_exports(
                 notice_count += imported_count
                 new_notice_count += account_new_count
                 all_status_changes.extend(account_status_changes)
+                all_date_changes.extend(account_date_changes)
                 account_count += 1
             except (OSError, csv.Error, UnicodeError, ValueError) as error:
                 errors.append(f"{account_id}: {error}")
@@ -1066,6 +1151,7 @@ def sync_local_exports(
         "message": message,
         "errors": errors,
         "status_changes": all_status_changes,
+        "date_changes": all_date_changes,
     }
 
 
@@ -2791,6 +2877,12 @@ def get_case_timeline_data(
         "tab_tables": tab_data_tables,
         "deadline_info": deadline_info,
         "journey": journey,
+        "case_events": [
+            dict(r) for r in connection.execute(
+                "SELECT event_type, field_name, old_value, new_value, created_at FROM case_events WHERE account_id = ? AND notice_id = ? ORDER BY id ASC",
+                (account_id, notice_id),
+            ).fetchall()
+        ],
         "dossier_zip_url": f"/api/download-case-dossier?account={account_id}&notice={notice_id}&case_type={resolved_case_type}",
         "all_pdfs_zip_url": f"/api/download-pdf-folder?account={account_id}&notice={notice_id}&case_type={resolved_case_type}",
     }

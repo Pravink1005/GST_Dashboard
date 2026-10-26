@@ -394,7 +394,8 @@ def _run_portal_job(
         new_ids = int(result.get("new_ids", 0))
         new_pdfs_count = int(result.get("new_pdfs_count", 0))
         new_pdf_files = result.get("new_pdf_files", [])
-        status_changes: list[dict] = result.get("status_changes", [])
+        status_changes: list[dict] = sync_result.get("status_changes", []) or result.get("status_changes", [])
+        date_changes: list[dict] = sync_result.get("date_changes", []) or result.get("date_changes", [])
         retry_cases = int(result.get("retry_cases", 0))
         failed_cases = int(result.get("failed_cases", 0))
         processed_cases = int(result.get("processed_cases", 0))
@@ -491,13 +492,14 @@ def _run_portal_job(
         except Exception:
             pass
 
-        # Send separate urgent email if case statuses changed
-        if status_changes:
+        # Send separate urgent email if case statuses or statutory dates changed
+        if status_changes or date_changes:
             try:
                 import email_notifier
-                email_notifier.notify_status_changes(
+                email_notifier.notify_case_evolution(
                     account_name=account.get("name") or account_id,
                     status_changes=status_changes,
+                    date_changes=date_changes,
                 )
             except Exception:
                 pass

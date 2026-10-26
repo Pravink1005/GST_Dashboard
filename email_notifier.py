@@ -103,6 +103,42 @@ def calculate_statutory_badge(issue_date_str: str, case_status: str) -> str:
     return "Statutory timeline active"
 
 
+def calculate_date_change_badge(old_date_str: str, new_date_str: str, date_type: str = "due_date") -> str:
+    """Calculate the statutory impact badge for a date movement."""
+    try:
+        new_parts = [int(p) for p in new_date_str.split("/") if p.isdigit()]
+        if len(new_parts) == 3:
+            new_dt = datetime(new_parts[2], new_parts[1], new_parts[0])
+            today = datetime.now()
+            days_left = (new_dt - today).days
+
+            old_parts = [int(p) for p in (old_date_str or "").split("/") if p.isdigit()]
+            if len(old_parts) == 3:
+                old_dt = datetime(old_parts[2], old_parts[1], old_parts[0])
+                delta_days = (new_dt - old_dt).days
+                if delta_days > 0:
+                    return f"⏳ +{delta_days}d Ext. ({days_left}d left)"
+                elif delta_days < 0:
+                    return f"⚠️ Advanced by {abs(delta_days)}d ({days_left}d left)"
+
+            if "order" in date_type.lower():
+                days_since_order = (today - new_dt).days
+                appeal_left = 90 - days_since_order
+                if appeal_left > 0:
+                    return f"⚖️ Sec 107 Appeal: {appeal_left}d left"
+                return "⚠️ Sec 107 Appeal: Expired"
+
+            if days_left > 0:
+                return f"⏳ {days_left}d remaining"
+            elif days_left == 0:
+                return "🔴 Due today"
+            else:
+                return f"🔴 Overdue by {abs(days_left)}d"
+    except Exception:
+        pass
+    return "📅 Statutory timeline active"
+
+
 def get_case_total_pdfs(notice_id: str) -> int | None:
     """Return the total number of PDFs currently indexed in SQLite for this notice."""
     if not notice_id or notice_id == "-":
@@ -587,71 +623,139 @@ def notify_job_completion(
 
 
 
-def notify_status_changes(
+def notify_case_evolution(
     account_name: str,
-    status_changes: list[dict],
+    status_changes: list[dict] | None = None,
+    date_changes: list[dict] | None = None,
     dashboard_url: str = "http://127.0.0.1:8765",
     config: dict | None = None,
 ) -> bool:
-    """Send an urgent alert email when existing case statuses change during Deep Sync."""
+    """Send an urgent alert email when case statuses or statutory dates change during Deep Sync."""
     cfg = config or load_notification_config()
     if not cfg.get("enabled"):
         return False
     if not cfg.get("notify_on_status_change", True):
         return False
-    if not status_changes:
+
+    st_list = status_changes or []
+    dt_list = date_changes or []
+    if not st_list and not dt_list:
         return False
 
     dash_url = cfg.get("dashboard_url", dashboard_url)
-    count = len(status_changes)
-    subject = f"\u26a0\ufe0f [GST Status Change] {count} Case Status Update(s) Detected \u2014 {account_name}"
+    total_updates = len(st_list) + len(dt_list)
 
-    # Build HTML rows
-    rows_tr = []
-    for chg in status_changes:
-        nid = chg.get("notice_id", "-")
-        ctype = chg.get("case_type", "-")
-        idate = chg.get("issue_date", "-")
-        old_s = chg.get("old_status") or "(blank)"
-        new_s = chg.get("new_status", "-")
-        badge = calculate_statutory_badge(idate, new_s)
-        rows_tr.append(f"""
-            <tr style="border-bottom:1px solid #e2e8f0;font-size:13px;">
-              <td style="padding:10px 12px;font-weight:bold;font-family:monospace;color:#0f172a;">{nid}</td>
-              <td style="padding:10px 12px;color:#334155;">{ctype}</td>
-              <td style="padding:10px 12px;color:#dc2626;text-decoration:line-through;">{old_s}</td>
-              <td style="padding:10px 12px;color:#16a34a;font-weight:600;">{new_s}</td>
-              <td style="padding:10px 12px;font-weight:600;color:#1e3a8a;">{badge}</td>
-            </tr>""")
-
-    table_html = f"""
-        <div style="margin-top:20px;overflow-x:auto;">
-          <table style="width:100%;border-collapse:collapse;text-align:left;background:#fff;border:1px solid #cbd5e1;border-radius:6px;">
-            <thead>
-              <tr style="background:#f8fafc;border-bottom:2px solid #cbd5e1;font-size:12px;color:#475569;text-transform:uppercase;">
-                <th style="padding:10px 12px;">Notice / Order ID</th>
-                <th style="padding:10px 12px;">Category</th>
-                <th style="padding:10px 12px;">Previous Status</th>
-                <th style="padding:10px 12px;">New Status</th>
-                <th style="padding:10px 12px;">Statutory Deadline</th>
-              </tr>
-            </thead>
-            <tbody>{''.join(rows_tr)}</tbody>
-          </table>
-        </div>"""
+    if st_list and dt_list:
+        subject = f"⚠️ [GST Case Evolution] {len(st_list)} Status & {len(dt_list)} Date Change(s) — {account_name}"
+    elif st_list:
+        subject = f"⚠️ [GST Status Change] {len(st_list)} Case Status Update(s) Detected — {account_name}"
+    else:
+        subject = f"📅 [GST Date Update] {len(dt_list)} Statutory Date Change(s) Detected — {account_name}"
 
     now_str = datetime.now().strftime("%d-%b-%Y %H:%M")
+    sections_html = []
+    text_lines = [
+        f"GST Case Evolution & Statutory Update Alert — {account_name}",
+        "=" * 60,
+        f"Detected: {now_str}",
+        f"{total_updates} case evolution update(s) detected during Deep Sync.",
+        "",
+    ]
+
+    # 1. Status Transitions Section
+    if st_list:
+        rows_tr = []
+        text_lines.append(f"🔴 LEGAL STATUS TRANSITIONS ({len(st_list)} cases):")
+        for chg in st_list:
+            nid = chg.get("notice_id", "-")
+            ctype = chg.get("case_type", "-")
+            idate = chg.get("issue_date", "-")
+            old_s = chg.get("old_status") or "(blank)"
+            new_s = chg.get("new_status", "-")
+            badge = calculate_statutory_badge(idate, new_s)
+            rows_tr.append(f"""
+                <tr style="border-bottom:1px solid #e2e8f0;font-size:13px;">
+                  <td style="padding:10px 12px;font-weight:bold;font-family:monospace;color:#0f172a;">{nid}</td>
+                  <td style="padding:10px 12px;color:#334155;">{ctype}</td>
+                  <td style="padding:10px 12px;color:#dc2626;text-decoration:line-through;">{old_s}</td>
+                  <td style="padding:10px 12px;color:#16a34a;font-weight:600;">{new_s}</td>
+                  <td style="padding:10px 12px;font-weight:600;color:#1e3a8a;">{badge}</td>
+                </tr>""")
+            text_lines.append(f"  • {nid} ({ctype})")
+            text_lines.append(f"    Status: {old_s} -> {new_s} | Deadline: {badge}")
+
+        sections_html.append(f"""
+            <div style="margin-top:16px;">
+              <h3 style="margin:0 0 8px;font-size:14px;color:#b91c1c;">
+                🔴 Legal Status Transitions ({len(st_list)})
+              </h3>
+              <table style="width:100%;border-collapse:collapse;text-align:left;background:#fff;border:1px solid #cbd5e1;border-radius:6px;overflow:hidden;">
+                <thead>
+                  <tr style="background:#f8fafc;border-bottom:2px solid #cbd5e1;font-size:12px;color:#475569;text-transform:uppercase;">
+                    <th style="padding:10px 12px;">Notice / Order ID</th>
+                    <th style="padding:10px 12px;">Category</th>
+                    <th style="padding:10px 12px;">Previous Status</th>
+                    <th style="padding:10px 12px;">New Status</th>
+                    <th style="padding:10px 12px;">Statutory Deadline</th>
+                  </tr>
+                </thead>
+                <tbody>{''.join(rows_tr)}</tbody>
+              </table>
+            </div>""")
+
+    # 2. Date Movements Section
+    if dt_list:
+        rows_tr = []
+        text_lines.append("")
+        text_lines.append(f"🟡 STATUTORY DATE MOVEMENTS ({len(dt_list)} cases):")
+        for chg in dt_list:
+            nid = chg.get("notice_id", "-")
+            ctype = chg.get("case_type", "-")
+            dtype = chg.get("date_type", "Statutory Date")
+            old_d = chg.get("old_date") or "(None)"
+            new_d = chg.get("new_date", "-")
+            badge = calculate_date_change_badge(old_d, new_d, dtype)
+            rows_tr.append(f"""
+                <tr style="border-bottom:1px solid #e2e8f0;font-size:13px;">
+                  <td style="padding:10px 12px;font-weight:bold;font-family:monospace;color:#0f172a;">{nid}</td>
+                  <td style="padding:10px 12px;color:#334155;">{dtype}</td>
+                  <td style="padding:10px 12px;color:#dc2626;text-decoration:line-through;">{old_d}</td>
+                  <td style="padding:10px 12px;color:#16a34a;font-weight:600;">{new_d}</td>
+                  <td style="padding:10px 12px;font-weight:600;color:#1e3a8a;">{badge}</td>
+                </tr>""")
+            text_lines.append(f"  • {nid} ({ctype}) - {dtype}")
+            text_lines.append(f"    Date: {old_d} -> {new_d} | Impact: {badge}")
+
+        sections_html.append(f"""
+            <div style="margin-top:20px;">
+              <h3 style="margin:0 0 8px;font-size:14px;color:#d97706;">
+                🟡 Statutory Date Movements & Extensions ({len(dt_list)})
+              </h3>
+              <table style="width:100%;border-collapse:collapse;text-align:left;background:#fff;border:1px solid #cbd5e1;border-radius:6px;overflow:hidden;">
+                <thead>
+                  <tr style="background:#f8fafc;border-bottom:2px solid #cbd5e1;font-size:12px;color:#475569;text-transform:uppercase;">
+                    <th style="padding:10px 12px;">Notice / Order ID</th>
+                    <th style="padding:10px 12px;">Date Category</th>
+                    <th style="padding:10px 12px;">Previous Date</th>
+                    <th style="padding:10px 12px;">New Portal Date</th>
+                    <th style="padding:10px 12px;">Statutory Impact</th>
+                  </tr>
+                </thead>
+                <tbody>{''.join(rows_tr)}</tbody>
+              </table>
+            </div>""")
+
     html = f"""<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;background:#f1f5f9;margin:0;padding:20px;">
-  <div style="max-width:700px;margin:0 auto;background:#fff;border-radius:8px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.12);">
+  <div style="max-width:720px;margin:0 auto;background:#fff;border-radius:8px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.12);">
     <div style="background:#b91c1c;padding:20px 28px;">
-      <h2 style="color:#fff;margin:0;font-size:18px;">&#9888; GST Case Status Change Alert</h2>
+      <h2 style="color:#fff;margin:0;font-size:18px;">⚠️ GST Case Evolution & Statutory Update Alert</h2>
       <p style="color:#fecaca;margin:6px 0 0;font-size:13px;">{account_name} &mdash; {now_str}</p>
     </div>
     <div style="padding:24px 28px;">
-      <p style="font-size:14px;color:#0f172a;font-weight:600;">{count} case(s) changed status during the last Deep Sync. Immediate review may be required.</p>
-      {table_html}
+      <p style="font-size:14px;color:#0f172a;font-weight:600;margin-top:0;">{total_updates} case evolution update(s) detected during Deep Sync. Immediate review recommended.</p>
+      {''.join(sections_html)}
       <div style="margin-top:24px;">
-        <a href="{dash_url}" style="background:#1e3a8a;color:#fff;padding:10px 20px;border-radius:5px;text-decoration:none;font-size:13px;font-weight:bold;">Open GST Dashboard</a>
+        <a href="{dash_url}" style="background:#1e3a8a;color:#fff;padding:10px 20px;border-radius:5px;text-decoration:none;font-size:13px;font-weight:bold;display:inline-block;">Open GST Dashboard</a>
       </div>
     </div>
     <div style="background:#f8fafc;padding:12px 28px;font-size:11px;color:#94a3b8;border-top:1px solid #e2e8f0;">
@@ -660,25 +764,31 @@ def notify_status_changes(
   </div>
 </body></html>"""
 
-    # Plain text fallback
-    lines = [
-        f"GST Case Status Change Alert — {account_name}",
-        "=" * 60,
-        f"Detected: {now_str}",
-        f"{count} case(s) changed status during the last Deep Sync.",
-        "",
-    ]
-    for chg in status_changes:
-        lines.append(f"• {chg.get('notice_id','-')} ({chg.get('case_type','-')})")
-        lines.append(f"  Issued:   {chg.get('issue_date','-')}")
-        lines.append(f"  Before:   {chg.get('old_status') or '(blank)'}")
-        lines.append(f"  After:    {chg.get('new_status','-')}")
-        lines.append(f"  Deadline: {calculate_statutory_badge(chg.get('issue_date',''), chg.get('new_status',''))}")
-        lines.append("")
-    lines.append(f"Open Dashboard: {dash_url}")
-    text = "\n".join(lines)
+    text_lines.append("")
+    text_lines.append(f"Open Dashboard: {dash_url}")
 
-    return send_email(subject=subject, html_content=html, text_content=text, config=cfg)
+    return send_email(
+        subject=subject,
+        html_content=html,
+        text_content="\n".join(text_lines),
+        config=cfg,
+    )
+
+
+def notify_status_changes(
+    account_name: str,
+    status_changes: list[dict],
+    dashboard_url: str = "http://127.0.0.1:8765",
+    config: dict | None = None,
+) -> bool:
+    """Backward-compatible wrapper for case status change alerts."""
+    return notify_case_evolution(
+        account_name=account_name,
+        status_changes=status_changes,
+        date_changes=None,
+        dashboard_url=dashboard_url,
+        config=config,
+    )
 
 
 if __name__ == "__main__":

@@ -37,9 +37,11 @@ The **GST Extractor & Legal Proceedings Intelligence Platform** is a local, priv
   - **Instant Verification & Resumption:** On typing 6 digits and pressing Enter, the worker enters the solution into the portal, verifies the dashboard response, closes the modal, and resumes automated extraction with zero manual steps.
 - **⚡ 15-Second Incremental Portal Check:**
   - Ultra-fast delta scan (~15–20 sec). Compares portal notice IDs against local records in `Data/dashboard.sqlite3` and exits immediately if no new notice IDs are found, eliminating 99% of portal requests.
-- **🔄 Deep Sync (Case Evolution Audit & Change Detection):**
+- **🔄 Deep Sync (Unified Case Evolution & Change Detection Engine):**
   - Thorough audit across all active proceedings. Re-inspects case folders for newly added tabs (`REPLIES`, `ORDERS`), personal hearing notices, and newly uploaded PDFs without downloading duplicates.
-  - **Case Status Change Detection:** Automatically detects lifecycle transitions (e.g. from *Show Cause Notice issued* to *Order for creation of demand issued*) during Deep Sync and triggers an urgent alert email highlighting the statutory deadline countdown.
+  - **Status & Date Change Detection:** Autonomously detects when case statuses transition (e.g. SCN $\rightarrow$ Demand Order) OR when statutory dates shift (due date extended with $+X$ days delta, or new order date passed).
+  - **Permanent Audit Trail (`case_events`):** Automatically logs timestamped deltas into SQLite and visualizes the complete chronological dispute history inside the web dashboard modal.
+  - **Unified Evolution Alert Emails:** Dispatches an urgent email alert displaying side-by-side before/after strikethrough tables for both legal status and statutory date movements.
   - **Context-Aware Email Reporting:** Sync emails dynamically group newly retrieved documents by case, presenting both fresh downloads and cumulative case totals (e.g. `8 in case (3 previous + 5 new)`).
   - **Live Banner Auto-Persistence:** Viewing any case timeline automatically syncs live portal banner status back to SQLite, eliminating "Not recorded" placeholders without re-crawling.
   - Automatically skips concluded cases (`"Order for dropping proceedings issued"`, `"Withdrawn"`).
@@ -585,6 +587,14 @@ On the official GST Portal (`services.gst.gov.in`), the login CAPTCHA is strictl
 ---
 
 ## 16. Changelog Entry
+
+### Version 2.6.0 — 2026-10-26
+- **Unified Case Evolution & Change Detection Engine:** Expanded Deep Sync audit capabilities in `gst_dashboard.py` and `gst_portal_worker.py` to simultaneously detect case status transitions, statutory due date extensions, and newly issued adjudication orders.
+- **Permanent Case Audit Trail (`case_events`):** Created a dedicated SQLite event log table capturing timestamped deltas (`STATUS_CHANGE`, `DATE_CHANGE`, `ORDER_ISSUED`) for every case.
+- **In-Dashboard Audit Timeline:** Enhanced `dashboard.html` Case Journey modal with an interactive "Case Evolution & Portal Audit Trail" card detailing historical status progressions and date extensions.
+- **Statutory Date Impact Badges:** Added `calculate_date_change_badge()` in `email_notifier.py`, automatically computing extension days (e.g. `+65d Ext.`) and Section 107 90-day appeal countdowns on date movements.
+- **Unified Case Evolution Alert Emails:** Added `notify_case_evolution()`, delivering an executive high-priority email featuring side-by-side before/after strikethroughs for both status and statutory date movements.
+- **Expanded Test Suite:** Added unit test coverage for date delta detection, case event persistence, and evolution alerts; 84 passing tests (100% pass rate).
 
 ### Version 2.5.0 — 2026-10-26
 - **Web-Modal CAPTCHA Architecture:** Implemented in-dashboard manual CAPTCHA solving dialog (`#captchaModalBackdrop`) in `dashboard.html` with real-time base64 image streaming, autofocus 6-digit numeric input, live reload button (`🔄`), and countdown timer.
