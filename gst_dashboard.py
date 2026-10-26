@@ -2546,6 +2546,18 @@ def get_case_timeline_data(
         or banner_info.get("Type", "")
     )
 
+    # Persist banner status back to DB so notice cards always show current status
+    _banner_status = (banner_info.get("Status") or "").strip()
+    if _banner_status and (not notice_row or not (notice_row["case_status"] or "").strip()):
+        try:
+            with sqlite3.connect(database_path) as _sc:
+                _sc.execute(
+                    "UPDATE notices SET case_status = ? WHERE account_id = ? AND notice_id = ?",
+                    (_banner_status, account_id, notice_id),
+                )
+        except Exception:
+            pass
+
     # Format documents with sizes and URLs
     docs_payload: list[dict[str, Any]] = []
     for d in doc_rows:
