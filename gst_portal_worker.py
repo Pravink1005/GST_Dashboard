@@ -303,7 +303,13 @@ def _run_portal_job(
             status = "completed"
             action_desc = "deep-synced" if sync_mode == "deep_sync" else "processed"
             if sync_mode == "deep_sync" and new_pdfs_count > 0:
-                message = f"Deep Sync: {new_pdfs_count} new PDF document(s) downloaded across {processed_cases} case(s)."
+                doc_lbl = "1 new PDF document" if new_pdfs_count == 1 else f"{new_pdfs_count} new PDF documents"
+                unique_cases = len(set(p.get("notice_id") for p in new_pdf_files if p.get("notice_id")))
+                up_to_date = max(0, processed_cases - unique_cases)
+                if up_to_date > 0:
+                    message = f"Deep Sync completed: {processed_cases} cases scanned ({up_to_date} already up to date) · {doc_lbl} downloaded."
+                else:
+                    message = f"Deep Sync completed: {processed_cases} case(s) scanned · {doc_lbl} downloaded."
             elif new_pdfs_count > 0 and new_ids > 0:
                 message = f"Successfully {action_desc} {processed_cases} case(s) ({new_ids} new notices, {new_pdfs_count} new PDFs downloaded)."
             elif new_pdfs_count > 0:
