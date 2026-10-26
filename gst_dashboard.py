@@ -780,22 +780,36 @@ def upsert_summary_rows(
     account_id: str,
     rows: list[dict[str, str]],
     baseline: bool,
-) -> tuple[int, int]:
-    """Import CSV rows and return (valid row count, IDs first seen this sync)."""
+) -> tuple[int, int, list[dict]]:
+    """Import CSV rows and return (valid row count, IDs first seen, status changes)."""
     now = utc_now()
     row_count = 0
     new_count = 0
+    status_changes: list[dict] = []
     for row in rows:
         notice_id = (row.get("Notice_Demand_Order_Id") or "").strip()
         if not notice_id:
             continue
         row_count += 1
-        known = connection.execute(
-            "SELECT 1 FROM notices WHERE account_id = ? AND notice_id = ? LIMIT 1",
+        existing = connection.execute(
+            "SELECT case_status, case_type, description, issue_date FROM notices"
+            " WHERE account_id = ? AND notice_id = ? LIMIT 1",
             (account_id, notice_id),
         ).fetchone()
-        if known is None and not baseline:
+        known = existing is not None
+        if not known and not baseline:
             new_count += 1
+        # Detect status change for existing notices
+        new_status = (row.get("Status") or "").strip()
+        if known and new_status and existing["case_status"] != new_status:
+            status_changes.append({
+                "notice_id": notice_id,
+                "case_type": existing["case_type"] or (row.get("Type") or "").strip(),
+                "description": existing["description"] or (row.get("Description") or "").strip(),
+                "issue_date": existing["issue_date"] or (row.get("Date_of_Issuance") or "").strip(),
+                "old_status": existing["case_status"],
+                "new_status": new_status,
+            })
         case_id = (row.get("Case_ID") or "").strip()
         if not case_id:
             case_type_raw = (row.get("Type") or "").strip()
@@ -835,7 +849,7 @@ def upsert_summary_rows(
                 case_id,
             ),
         )
-    return row_count, new_count
+    return row_count, new_count, status_changes
 
 
 def find_notice_id(path: Path, account_root: Path) -> str:
@@ -958,6 +972,7 @@ def sync_local_exports(
     document_count = 0
     errors: list[str] = []
     baseline_accounts: list[str] = []
+    all_status_changes: list[dict] = []
     account_roots = discover_account_roots(downloads_dir)
 
     with connect_database(database_path) as connection:
@@ -982,7 +997,7 @@ def sync_local_exports(
                     if not reader.fieldnames or "Notice_Demand_Order_Id" not in reader.fieldnames:
                         raise ValueError("summary CSV has no Notice_Demand_Order_Id column")
                     rows = list(reader)
-                imported_count, account_new_count = upsert_summary_rows(
+                imported_count, account_new_count, account_status_changes = upsert_summary_rows(
                     connection,
                     account_id,
                     rows,
@@ -992,6 +1007,7 @@ def sync_local_exports(
                     baseline_accounts.append(account_id)
                 notice_count += imported_count
                 new_notice_count += account_new_count
+                all_status_changes.extend(account_status_changes)
                 account_count += 1
             except (OSError, csv.Error, UnicodeError, ValueError) as error:
                 errors.append(f"{account_id}: {error}")
@@ -1045,6 +1061,7 @@ def sync_local_exports(
         "documents_seen": document_count,
         "message": message,
         "errors": errors,
+        "status_changes": all_status_changes,
     }
 
 
@@ -2545,6 +2562,18 @@ def get_case_timeline_data(
         or (notice_row["case_type"] if notice_row else "")
         or banner_info.get("Type", "")
     )
+
+    # Persist banner status back to DB so notice cards always show current status
+    _banner_status = (banner_info.get("Status") or "").strip()
+    if _banner_status and (not notice_row or not (notice_row["case_status"] or "").strip()):
+        try:
+            with sqlite3.connect(database_path) as _sc:
+                _sc.execute(
+                    "UPDATE notices SET case_status = ? WHERE account_id = ? AND notice_id = ?",
+                    (_banner_status, account_id, notice_id),
+                )
+        except Exception:
+            pass
 
     # Format documents with sizes and URLs
     docs_payload: list[dict[str, Any]] = []

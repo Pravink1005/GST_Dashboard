@@ -261,6 +261,7 @@ def _run_portal_job(
         new_ids = int(result.get("new_ids", 0))
         new_pdfs_count = int(result.get("new_pdfs_count", 0))
         new_pdf_files = result.get("new_pdf_files", [])
+        status_changes: list[dict] = result.get("status_changes", [])
         retry_cases = int(result.get("retry_cases", 0))
         failed_cases = int(result.get("failed_cases", 0))
         processed_cases = int(result.get("processed_cases", 0))
@@ -302,7 +303,13 @@ def _run_portal_job(
             status = "completed"
             action_desc = "deep-synced" if sync_mode == "deep_sync" else "processed"
             if sync_mode == "deep_sync" and new_pdfs_count > 0:
-                message = f"Deep Sync: {new_pdfs_count} new PDF document(s) downloaded across {processed_cases} case(s)."
+                doc_lbl = "1 new PDF document" if new_pdfs_count == 1 else f"{new_pdfs_count} new PDF documents"
+                unique_cases = len(set(p.get("notice_id") for p in new_pdf_files if p.get("notice_id")))
+                up_to_date = max(0, processed_cases - unique_cases)
+                if up_to_date > 0:
+                    message = f"Deep Sync completed: {processed_cases} cases scanned ({up_to_date} already up to date) · {doc_lbl} downloaded."
+                else:
+                    message = f"Deep Sync completed: {processed_cases} case(s) scanned · {doc_lbl} downloaded."
             elif new_pdfs_count > 0 and new_ids > 0:
                 message = f"Successfully {action_desc} {processed_cases} case(s) ({new_ids} new notices, {new_pdfs_count} new PDFs downloaded)."
             elif new_pdfs_count > 0:
@@ -350,6 +357,17 @@ def _run_portal_job(
             )
         except Exception:
             pass
+
+        # Send separate urgent email if case statuses changed
+        if status_changes:
+            try:
+                import email_notifier
+                email_notifier.notify_status_changes(
+                    account_name=account.get("name") or account_id,
+                    status_changes=status_changes,
+                )
+            except Exception:
+                pass
     except SystemExit as error:
         message = str(error) or "The scraper exited before completing the portal check."
         _finish_job(job_id, "failed", message)

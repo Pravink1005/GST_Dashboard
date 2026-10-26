@@ -103,6 +103,27 @@ def calculate_statutory_badge(issue_date_str: str, case_status: str) -> str:
     return "Statutory timeline active"
 
 
+def get_case_total_pdfs(notice_id: str) -> int | None:
+    """Return the total number of PDFs currently indexed in SQLite for this notice."""
+    if not notice_id or notice_id == "-":
+        return None
+    db_path = BASE_DIR / "Data" / "dashboard.sqlite3"
+    if not db_path.is_file():
+        return None
+    try:
+        import sqlite3
+        with sqlite3.connect(str(db_path)) as conn:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT COUNT(*) FROM documents WHERE notice_id = ? AND lower(filename) LIKE '%.pdf'",
+                (notice_id,),
+            )
+            row = cur.fetchone()
+            return int(row[0]) if row and row[0] is not None else None
+    except Exception:
+        return None
+
+
 def build_email_html(
     account_name: str,
     operation_title: str,
@@ -159,22 +180,42 @@ def build_email_html(
 
     pdfs_html = ""
     if new_pdf_files:
+        case_new_counts: dict[str, int] = {}
+        for p in new_pdf_files:
+            nid = str(p.get("notice_id") or "-")
+            case_new_counts[nid] = case_new_counts.get(nid, 0) + 1
+
         pdfs_tr = []
         for p_item in new_pdf_files:
-            p_nid = p_item.get("notice_id", "-")
+            p_nid = str(p_item.get("notice_id") or "-")
             p_sec = p_item.get("section", "-")
             p_file = p_item.get("filename", "-")
+            total_pdfs = get_case_total_pdfs(p_nid)
+            new_for_case = case_new_counts.get(p_nid, 1)
+            if total_pdfs is not None:
+                prev_for_case = max(0, total_pdfs - new_for_case)
+                if prev_for_case > 0:
+                    badge_detail = f"{prev_for_case} previous + {new_for_case} new"
+                else:
+                    badge_detail = f"{new_for_case} new"
+                total_badge = (
+                    f"{total_pdfs} in case <span style=\"font-size: 11px; color: #16a34a; font-weight: normal;\">({badge_detail})</span>"
+                )
+            else:
+                total_badge = f"{new_for_case} new"
             pdfs_tr.append(f"""
             <tr style="border-bottom: 1px solid #e2e8f0; font-size: 13px;">
-              <td style="padding: 8px 12px; font-weight: bold; font-family: monospace; color: #0f172a;">{p_nid}</td>
-              <td style="padding: 8px 12px; color: #0284c7; font-weight: 600;">{p_sec}</td>
-              <td style="padding: 8px 12px; color: #334155; font-family: monospace;">{p_file}</td>
+              <td style="padding: 9px 12px; font-weight: bold; font-family: monospace; color: #0f172a;">{p_nid}</td>
+              <td style="padding: 9px 12px; color: #0284c7; font-weight: 600;">{p_sec}</td>
+              <td style="padding: 9px 12px; color: #334155; font-family: monospace;">{p_file}</td>
+              <td style="padding: 9px 12px; color: #0f172a; font-weight: 600; white-space: nowrap;">{total_badge}</td>
             </tr>
             """)
+        count_lbl = f"{len(new_pdf_files)} File" if len(new_pdf_files) == 1 else f"{len(new_pdf_files)} Files"
         pdfs_html = f"""
         <div style="margin-top: 22px;">
           <div style="font-size: 13px; font-weight: 700; color: #0284c7; text-transform: uppercase; margin-bottom: 8px;">
-            📥 Newly Downloaded PDF Documents & Annexures ({len(new_pdf_files)})
+            📥 What's New This Sync ({count_lbl})
           </div>
           <table style="width: 100%; border-collapse: collapse; text-align: left; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px;">
             <thead>
@@ -182,12 +223,16 @@ def build_email_html(
                 <th style="padding: 8px 12px;">Case / Notice ID</th>
                 <th style="padding: 8px 12px;">Tab / Section</th>
                 <th style="padding: 8px 12px;">Downloaded File Name</th>
+                <th style="padding: 8px 12px;">Total in Case</th>
               </tr>
             </thead>
             <tbody>
               {''.join(pdfs_tr)}
             </tbody>
           </table>
+          <div style="margin-top: 10px; font-size: 12px; color: #475569; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 6px; padding: 10px 14px; line-height: 1.5;">
+            ℹ️ <strong>Note on Dashboard Counts:</strong> The dashboard displays the complete case folder (all previously existing documents + fresh downloads). The table above only lists the <strong>{len(new_pdf_files)} fresh file(s)</strong> downloaded during this specific sync.
+          </div>
         </div>
         """
 
@@ -283,13 +328,32 @@ def build_email_text(
             lines.append(f"  Deadline: {badge}")
             lines.append("")
     if new_pdf_files:
-        lines.append(f"Newly Downloaded PDF Documents & Annexures ({len(new_pdf_files)}):")
+        case_new_counts: dict[str, int] = {}
+        for p in new_pdf_files:
+            nid = str(p.get("notice_id") or "-")
+            case_new_counts[nid] = case_new_counts.get(nid, 0) + 1
+
+        count_lbl = f"{len(new_pdf_files)} File" if len(new_pdf_files) == 1 else f"{len(new_pdf_files)} Files"
+        lines.append(f"📥 What's New This Sync ({count_lbl}):")
         lines.append("-" * 60)
         for p_item in new_pdf_files:
-            p_nid = p_item.get("notice_id", "-")
+            p_nid = str(p_item.get("notice_id") or "-")
             p_sec = p_item.get("section", "-")
             p_file = p_item.get("filename", "-")
-            lines.append(f"• Case: {p_nid} | Section: {p_sec} | File: {p_file}")
+            total_pdfs = get_case_total_pdfs(p_nid)
+            new_for_case = case_new_counts.get(p_nid, 1)
+            if total_pdfs is not None:
+                prev_for_case = max(0, total_pdfs - new_for_case)
+                if prev_for_case > 0:
+                    badge_detail = f"{prev_for_case} previous + {new_for_case} new"
+                else:
+                    badge_detail = f"{new_for_case} new"
+                tot_str = f" | Total in Case: {total_pdfs} ({badge_detail})"
+            else:
+                tot_str = f" | New files: {new_for_case}"
+            lines.append(f"• Case: {p_nid} | Section: {p_sec} | File: {p_file}{tot_str}")
+        lines.append("")
+        lines.append("Note: Dashboard displays all cumulative PDFs for each case. This list highlights only fresh files downloaded during this sync.")
         lines.append("")
     lines.append(f"Open Dashboard: {dashboard_url}")
     return "\n".join(lines)
@@ -417,8 +481,9 @@ def notify_job_completion(
     if sync_mode == "deep_sync":
         op_title = "🔄 Deep Sync Report"
         if new_pdfs_count > 0:
-            headline = f"Deep Sync: {new_pdfs_count} New Document(s) Downloaded Across {processed} Cases"
-            subject = f"🔄 [GST Deep Sync] {new_pdfs_count} New Document(s) Downloaded — {account_name}"
+            doc_str = "1 New PDF Downloaded" if new_pdfs_count == 1 else f"{new_pdfs_count} New PDFs Downloaded"
+            headline = f"Deep Sync Complete: {doc_str} ({processed} cases scanned)"
+            subject = f"🔄 [GST Deep Sync] {doc_str} ({processed} Cases Scanned) — {account_name}"
             is_alert = True
             is_error = False
         elif status == "no_new_ids" or (new_ids == 0 and failed_cases == 0 and new_pdfs_count == 0):
@@ -519,6 +584,101 @@ def notify_job_completion(
         ),
         config=cfg,
     )
+
+
+
+def notify_status_changes(
+    account_name: str,
+    status_changes: list[dict],
+    dashboard_url: str = "http://127.0.0.1:8765",
+    config: dict | None = None,
+) -> bool:
+    """Send an urgent alert email when existing case statuses change during Deep Sync."""
+    cfg = config or load_notification_config()
+    if not cfg.get("enabled"):
+        return False
+    if not cfg.get("notify_on_status_change", True):
+        return False
+    if not status_changes:
+        return False
+
+    dash_url = cfg.get("dashboard_url", dashboard_url)
+    count = len(status_changes)
+    subject = f"\u26a0\ufe0f [GST Status Change] {count} Case Status Update(s) Detected \u2014 {account_name}"
+
+    # Build HTML rows
+    rows_tr = []
+    for chg in status_changes:
+        nid = chg.get("notice_id", "-")
+        ctype = chg.get("case_type", "-")
+        idate = chg.get("issue_date", "-")
+        old_s = chg.get("old_status") or "(blank)"
+        new_s = chg.get("new_status", "-")
+        badge = calculate_statutory_badge(idate, new_s)
+        rows_tr.append(f"""
+            <tr style="border-bottom:1px solid #e2e8f0;font-size:13px;">
+              <td style="padding:10px 12px;font-weight:bold;font-family:monospace;color:#0f172a;">{nid}</td>
+              <td style="padding:10px 12px;color:#334155;">{ctype}</td>
+              <td style="padding:10px 12px;color:#dc2626;text-decoration:line-through;">{old_s}</td>
+              <td style="padding:10px 12px;color:#16a34a;font-weight:600;">{new_s}</td>
+              <td style="padding:10px 12px;font-weight:600;color:#1e3a8a;">{badge}</td>
+            </tr>""")
+
+    table_html = f"""
+        <div style="margin-top:20px;overflow-x:auto;">
+          <table style="width:100%;border-collapse:collapse;text-align:left;background:#fff;border:1px solid #cbd5e1;border-radius:6px;">
+            <thead>
+              <tr style="background:#f8fafc;border-bottom:2px solid #cbd5e1;font-size:12px;color:#475569;text-transform:uppercase;">
+                <th style="padding:10px 12px;">Notice / Order ID</th>
+                <th style="padding:10px 12px;">Category</th>
+                <th style="padding:10px 12px;">Previous Status</th>
+                <th style="padding:10px 12px;">New Status</th>
+                <th style="padding:10px 12px;">Statutory Deadline</th>
+              </tr>
+            </thead>
+            <tbody>{''.join(rows_tr)}</tbody>
+          </table>
+        </div>"""
+
+    now_str = datetime.now().strftime("%d-%b-%Y %H:%M")
+    html = f"""<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;background:#f1f5f9;margin:0;padding:20px;">
+  <div style="max-width:700px;margin:0 auto;background:#fff;border-radius:8px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.12);">
+    <div style="background:#b91c1c;padding:20px 28px;">
+      <h2 style="color:#fff;margin:0;font-size:18px;">&#9888; GST Case Status Change Alert</h2>
+      <p style="color:#fecaca;margin:6px 0 0;font-size:13px;">{account_name} &mdash; {now_str}</p>
+    </div>
+    <div style="padding:24px 28px;">
+      <p style="font-size:14px;color:#0f172a;font-weight:600;">{count} case(s) changed status during the last Deep Sync. Immediate review may be required.</p>
+      {table_html}
+      <div style="margin-top:24px;">
+        <a href="{dash_url}" style="background:#1e3a8a;color:#fff;padding:10px 20px;border-radius:5px;text-decoration:none;font-size:13px;font-weight:bold;">Open GST Dashboard</a>
+      </div>
+    </div>
+    <div style="background:#f8fafc;padding:12px 28px;font-size:11px;color:#94a3b8;border-top:1px solid #e2e8f0;">
+      Automated legal compliance alert &mdash; Confidential Taxpayer Data.
+    </div>
+  </div>
+</body></html>"""
+
+    # Plain text fallback
+    lines = [
+        f"GST Case Status Change Alert — {account_name}",
+        "=" * 60,
+        f"Detected: {now_str}",
+        f"{count} case(s) changed status during the last Deep Sync.",
+        "",
+    ]
+    for chg in status_changes:
+        lines.append(f"• {chg.get('notice_id','-')} ({chg.get('case_type','-')})")
+        lines.append(f"  Issued:   {chg.get('issue_date','-')}")
+        lines.append(f"  Before:   {chg.get('old_status') or '(blank)'}")
+        lines.append(f"  After:    {chg.get('new_status','-')}")
+        lines.append(f"  Deadline: {calculate_statutory_badge(chg.get('issue_date',''), chg.get('new_status',''))}")
+        lines.append("")
+    lines.append(f"Open Dashboard: {dash_url}")
+    text = "\n".join(lines)
+
+    return send_email(subject=subject, html_content=html, text_content=text, config=cfg)
 
 
 if __name__ == "__main__":
