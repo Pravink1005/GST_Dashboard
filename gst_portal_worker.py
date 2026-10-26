@@ -12,13 +12,141 @@ from fastapi import HTTPException
 
 
 _job_lock = threading.Lock()
+import queue
+
 _ACTIVE_STATUSES = {
     "queued",
     "waiting_login",
+    "waiting_for_captcha",
     "navigating",
     "scanning",
     "processing",
 }
+
+
+class CaptchaAction:
+    def __init__(self, action_type: str, payload: Any = None):
+        self.action_type = action_type  # "solve" | "reload"
+        self.payload = payload
+        self.event = threading.Event()
+        self.response: dict[str, Any] = {}
+
+    def complete(self, response: dict[str, Any]):
+        self.response = response
+        self.event.set()
+
+    def wait(self, timeout: float = 15.0) -> bool:
+        return self.event.wait(timeout)
+
+
+class CaptchaSession:
+    def __init__(self, job_id: str, image_b64: str, timeout_seconds: int = 180):
+        self.job_id = job_id
+        self.image_b64 = image_b64
+        self.timeout_seconds = timeout_seconds
+        self.start_time = time.time()
+        self.action_queue: queue.Queue[CaptchaAction] = queue.Queue()
+        self.is_active = True
+        self.last_error = ""
+
+    @property
+    def seconds_remaining(self) -> int:
+        elapsed = time.time() - self.start_time
+        return max(0, int(self.timeout_seconds - elapsed))
+
+    @property
+    def is_expired(self) -> bool:
+        return self.seconds_remaining <= 0
+
+
+_captcha_session_lock = threading.Lock()
+_active_captcha_session: CaptchaSession | None = None
+
+
+def register_captcha_session(
+    job_id: str,
+    image_b64: str,
+    timeout_seconds: int = 180,
+) -> CaptchaSession:
+    global _active_captcha_session
+    with _captcha_session_lock:
+        _active_captcha_session = CaptchaSession(job_id, image_b64, timeout_seconds)
+        return _active_captcha_session
+
+
+def get_active_captcha_session(job_id: str | None = None) -> CaptchaSession | None:
+    with _captcha_session_lock:
+        if _active_captcha_session is None:
+            return None
+        if not _active_captcha_session.is_active or _active_captcha_session.is_expired:
+            return None
+        if job_id and _active_captcha_session.job_id and _active_captcha_session.job_id != job_id:
+            return None
+        return _active_captcha_session
+
+
+def update_captcha_session_image(image_b64: str, error: str = "") -> None:
+    with _captcha_session_lock:
+        if _active_captcha_session and _active_captcha_session.is_active:
+            _active_captcha_session.image_b64 = image_b64
+            _active_captcha_session.last_error = error
+
+
+def clear_captcha_session(job_id: str | None = None) -> None:
+    global _active_captcha_session
+    with _captcha_session_lock:
+        if _active_captcha_session is None:
+            return
+        if job_id is None or not _active_captcha_session.job_id or _active_captcha_session.job_id == job_id:
+            _active_captcha_session.is_active = False
+            _active_captcha_session = None
+
+
+def get_pending_captcha_action(timeout: float = 1.0) -> CaptchaAction | None:
+    with _captcha_session_lock:
+        session = _active_captcha_session
+    if session is None or not session.is_active or session.is_expired:
+        return None
+    try:
+        return session.action_queue.get(timeout=timeout)
+    except queue.Empty:
+        return None
+
+
+def submit_captcha_solution(job_id: str, solution: str, timeout: float = 15.0) -> dict[str, Any]:
+    session = get_active_captcha_session(job_id)
+    if session is None:
+        raise HTTPException(
+            status_code=400,
+            detail="No active CAPTCHA verification is currently waiting for input.",
+        )
+    action = CaptchaAction("solve", payload=solution)
+    session.action_queue.put(action)
+    finished = action.wait(timeout=timeout)
+    if not finished:
+        raise HTTPException(
+            status_code=504,
+            detail="Timed out waiting for portal login to process CAPTCHA.",
+        )
+    return action.response
+
+
+def request_captcha_reload(job_id: str, timeout: float = 10.0) -> dict[str, Any]:
+    session = get_active_captcha_session(job_id)
+    if session is None:
+        raise HTTPException(
+            status_code=400,
+            detail="No active CAPTCHA verification is currently waiting for reload.",
+        )
+    action = CaptchaAction("reload")
+    session.action_queue.put(action)
+    finished = action.wait(timeout=timeout)
+    if not finished:
+        raise HTTPException(
+            status_code=504,
+            detail="Timed out waiting for portal to reload CAPTCHA.",
+        )
+    return action.response
 
 
 def missing_case_folder_identities(scraper, known_notice_rows):
@@ -146,6 +274,7 @@ def _finish_job(
         })
     values["current_notice_id"] = ""
     _write_job(job_id, database_path=database_path, **values)
+    clear_captcha_session(job_id)
 
 
 def _run_portal_job(
@@ -233,9 +362,13 @@ def _run_portal_job(
                 ),
             )
 
+        def progress_cb(event):
+            _report_progress(job_id, event)
+        progress_cb.job_id = job_id
+
         result = scraper.run_single_account(
             known_notice_ids=known_notice_ids,
-            progress_callback=lambda event: _report_progress(job_id, event),
+            progress_callback=progress_cb,
             known_notice_identities=known_notice_identities,
             missing_notice_identities=missing_notice_identities,
             target_identity=target_identity,
@@ -401,6 +534,7 @@ def _run_portal_job(
         except Exception:
             pass
     finally:
+        clear_captcha_session(job_id)
         _job_lock.release()
 
 
@@ -492,9 +626,13 @@ def _run_annual_return_job(
             message="Launching browser for Annual Returns (GSTR-9 / GSTR-9C)...",
         )
 
+        def ar_progress_cb(event):
+            _report_progress(job_id, event)
+        ar_progress_cb.job_id = job_id
+
         result = annual_return_crawler.crawl_annual_returns(
             account_id=account_id,
-            progress_callback=lambda event: _report_progress(job_id, event),
+            progress_callback=ar_progress_cb,
         )
 
         years_checked = int(result.get("years_checked", 0))

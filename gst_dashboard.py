@@ -233,6 +233,10 @@ class AccountUpdatePayload(BaseModel):
 
 
 
+class PortalCaptchaSolvePayload(BaseModel):
+    solution: str = Field(..., min_length=1, max_length=10)
+
+
 class PortalRetryPayload(BaseModel):
     account_id: str = Field(min_length=1, max_length=120)
     notice_id: str = Field(min_length=1, max_length=180)
@@ -1919,7 +1923,43 @@ def api_portal_job(job_id: str) -> dict[str, Any]:
         ).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Portal job not found")
-    return dict(row)
+    data = dict(row)
+    import gst_portal_worker
+
+    captcha_session = gst_portal_worker.get_active_captcha_session(job_id)
+    if captcha_session and captcha_session.is_active:
+        data["waiting_for_captcha"] = True
+        data["captcha_image"] = captcha_session.image_b64
+        data["captcha_seconds_left"] = captcha_session.seconds_remaining
+        data["captcha_error"] = captcha_session.last_error
+    else:
+        data["waiting_for_captcha"] = False
+    return data
+
+
+@app.post("/api/portal-jobs/{job_id}/solve-captcha")
+@app.post("/api/portal-job/{job_id}/solve-captcha")
+def api_portal_job_solve_captcha(
+    job_id: str,
+    payload: PortalCaptchaSolvePayload,
+) -> dict[str, Any]:
+    import gst_portal_worker
+
+    solution = payload.solution.strip()
+    if not solution:
+        raise HTTPException(
+            status_code=422,
+            detail="Please provide a valid CAPTCHA solution.",
+        )
+    return gst_portal_worker.submit_captcha_solution(job_id, solution)
+
+
+@app.post("/api/portal-jobs/{job_id}/reload-captcha")
+@app.post("/api/portal-job/{job_id}/reload-captcha")
+def api_portal_job_reload_captcha(job_id: str) -> dict[str, Any]:
+    import gst_portal_worker
+
+    return gst_portal_worker.request_captcha_reload(job_id)
 
 
 def create_pdf_archive(

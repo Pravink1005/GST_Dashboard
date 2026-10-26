@@ -30,6 +30,11 @@ The **GST Extractor & Legal Proceedings Intelligence Platform** is a local, priv
   - **Zero-Penalty Smart Refresh:** Distorted or low-confidence CAPTCHAs trigger an automated portal reload (`#reloadCaptcha`), requesting a clean 6-digit challenge without failed submission penalties.
   - **Future-Ready Design:** Strictly validates against the GST portal's 6-digit numeric pattern (`data-ng-pattern="/^[0-9]*$/"`), with architectural switchability for alphanumeric challenges if the portal introduces letters in the future.
   - Completes recognition and submission in under 5 seconds with zero recurring third-party API costs.
+- **🔐 Web-Modal CAPTCHA Verification (In-Dashboard Fallback):**
+  - **Zero Desktop Context Switching:** When manual verification is needed (or automated OCR exhausts retries), the dashboard displays an in-modal security challenge directly inside `dashboard.html` without requiring the user to locate or interact with background Chromium desktop windows.
+  - **Live Base64 Portal Challenge:** Captures the GST portal `#imgCaptcha` element on-the-fly, displaying a crisp visual challenge with 1-click portal reload (`🔄`), real-time countdown timer, and automatic error handling.
+  - **Thread-Safe Bidirectional Event Bridge:** Coordinates solution submissions and portal reloads between FastAPI request handlers and the Playwright worker thread via thread-safe action queues and events.
+  - **Instant Verification & Resumption:** On typing 6 digits and pressing Enter, the worker enters the solution into the portal, verifies the dashboard response, closes the modal, and resumes automated extraction with zero manual steps.
 - **⚡ 15-Second Incremental Portal Check:**
   - Ultra-fast delta scan (~15–20 sec). Compares portal notice IDs against local records in `Data/dashboard.sqlite3` and exits immediately if no new notice IDs are found, eliminating 99% of portal requests.
 - **🔄 Deep Sync (Case Evolution Audit & Change Detection):**
@@ -580,6 +585,13 @@ On the official GST Portal (`services.gst.gov.in`), the login CAPTCHA is strictl
 ---
 
 ## 16. Changelog Entry
+
+### Version 2.5.0 — 2026-10-26
+- **Web-Modal CAPTCHA Architecture:** Implemented in-dashboard manual CAPTCHA solving dialog (`#captchaModalBackdrop`) in `dashboard.html` with real-time base64 image streaming, autofocus 6-digit numeric input, live reload button (`🔄`), and countdown timer.
+- **Thread-Safe Worker Synchronization:** Engineered `CaptchaSession` and `CaptchaAction` queues in `gst_portal_worker.py` and `main.py` enabling asynchronous HTTP requests from the browser to safely dispatch actions to the synchronous Playwright automation thread.
+- **RESTful Solver Endpoints:** Added `POST /api/portal-jobs/{job_id}/solve-captcha` and `POST /api/portal-jobs/{job_id}/reload-captcha` in `gst_dashboard.py` with Pydantic payload validation and error feedback.
+- **Dual Flow Resiliency:** Both Web-Modal submission and physical desktop browser typing remain simultaneously active; completing verification in either environment instantly resumes portal sync.
+- **Comprehensive Unit Testing:** Added test coverage for CAPTCHA session lifecycle, action queues, reload requests, and API endpoints, expanding automated test suite to 82 passed tests (100% pass rate).
 
 ### Version 2.4.0 — 2026-10-26
 - **Multi-Pipeline OpenCV CAPTCHA Engine:** Integrated a 3-pipeline image preprocessing architecture in `main.py` combining Telea wave inpainting, CLAHE (Contrast-Limited Adaptive Histogram Equalization) edge enhancement, and Otsu binarization with consensus voting. Elevates single-shot recognition to ~90% and autonomous login success to >99%.

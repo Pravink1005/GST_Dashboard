@@ -1529,3 +1529,58 @@ def test_annual_return_crawler_parsing():
 
 
 
+
+
+def test_portal_job_captcha_endpoints(tmp_path, monkeypatch):
+    import threading
+    import gst_dashboard
+    import gst_portal_worker
+    from fastapi.testclient import TestClient
+
+    test_db = tmp_path / "dashboard.sqlite3"
+    monkeypatch.setattr("gst_dashboard.DATABASE_PATH", test_db)
+    gst_dashboard.initialize_database(test_db)
+
+    job_id = "job-captcha-test"
+    with gst_dashboard.connect_database(test_db) as conn:
+        conn.execute(
+            """INSERT INTO portal_jobs (
+                job_id, account_id, status, phase, message, started_at, updated_at
+            ) VALUES (?, ?, 'waiting_for_captcha', 'waiting_for_captcha', 'Waiting for captcha', '2026-10-26', '2026-10-26')""",
+            (job_id, "test_account"),
+        )
+
+    client = TestClient(gst_dashboard.app)
+
+    # 1. Without active session, waiting_for_captcha is False
+    res = client.get(f"/api/portal-jobs/{job_id}")
+    assert res.status_code == 200
+    assert res.json()["waiting_for_captcha"] is False
+
+    # 2. Register captcha session
+    b64_dummy = "data:image/png;base64,samplecaptcha"
+    gst_portal_worker.register_captcha_session(job_id, b64_dummy, timeout_seconds=100)
+
+    res = client.get(f"/api/portal-jobs/{job_id}")
+    assert res.status_code == 200
+    job_data = res.json()
+    assert job_data["waiting_for_captcha"] is True
+    assert job_data["captcha_image"] == b64_dummy
+    assert job_data["captcha_seconds_left"] > 0
+
+    # 3. Test solve endpoint
+    def respond_to_solve():
+        action = gst_portal_worker.get_pending_captcha_action(timeout=2.0)
+        if action:
+            action.complete({"success": True, "message": "Login successful!"})
+
+    th = threading.Thread(target=respond_to_solve)
+    th.start()
+
+    solve_res = client.post(f"/api/portal-jobs/{job_id}/solve-captcha", json={"solution": "123456"})
+    assert solve_res.status_code == 200
+    assert solve_res.json()["success"] is True
+    th.join()
+
+    # 4. Clean up
+    gst_portal_worker.clear_captcha_session(job_id)

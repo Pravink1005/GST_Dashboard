@@ -2962,6 +2962,62 @@
     </div>
   </div>
 
+  <!-- WEB-MODAL CAPTCHA DIALOG -->
+  <div class="modal-backdrop" id="captchaModalBackdrop" hidden style="z-index: 10000;">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="captchaModalTitle" style="max-width: 440px; box-shadow: 0 24px 48px rgba(0,0,0,0.38); border: 1px solid var(--border-color);">
+      <div class="modal-header" style="padding: 16px 20px 14px; border-bottom: 1px solid var(--border-color);">
+        <div class="modal-title-stack">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span style="font-size:20px;">🔐</span>
+            <h3 class="modal-title" id="captchaModalTitle" style="font-size:16px;">Portal Security Verification</h3>
+          </div>
+          <p class="modal-subtitle" style="font-size:12px; margin-top:3px; color:var(--text-muted);">
+            Autonomous login requested manual verification. Enter the 6 digits to proceed.
+          </p>
+        </div>
+        <button class="modal-close" id="closeCaptchaModalBtn" type="button" aria-label="Close modal">×</button>
+      </div>
+
+      <div class="modal-body" style="padding: 18px 20px 20px; display:flex; flex-direction:column; gap:16px;">
+        <!-- CAPTCHA Display Card -->
+        <div style="background:var(--bg-panel-subtle, rgba(0,0,0,0.02)); border:1px solid var(--border-color); border-radius:10px; padding:16px; display:flex; flex-direction:column; align-items:center; gap:12px;">
+          <div style="display:flex; align-items:center; justify-content:center; gap:12px; width:100%;">
+            <div id="captchaImgContainer" style="background:#ffffff; padding:6px 14px; border-radius:8px; border:2px solid #cbd5e1; box-shadow:0 2px 6px rgba(0,0,0,0.06); display:flex; align-items:center; min-height:56px;">
+              <img id="captchaModalImg" src="" alt="GST Portal CAPTCHA" style="max-height:48px; min-height:40px; min-width:140px; object-fit:contain; display:block;">
+            </div>
+            <button id="reloadCaptchaModalBtn" type="button" title="Reload fresh CAPTCHA from portal" class="secondary" style="min-height:44px; width:44px; padding:0; display:flex; align-items:center; justify-content:center; border-radius:8px; font-size:18px; cursor:pointer;" aria-label="Reload CAPTCHA">
+              <span id="reloadCaptchaSpinner">🔄</span>
+            </button>
+          </div>
+          <div style="display:flex; justify-content:space-between; width:100%; font-size:11.5px; color:var(--text-muted); padding:0 4px;">
+            <span>GST Portal format: <strong>6 digits</strong></span>
+            <span id="captchaCountdownText" style="font-weight:600; color:var(--accent);">⏳ 180s left</span>
+          </div>
+        </div>
+
+        <!-- CAPTCHA Form -->
+        <form id="captchaModalForm" onsubmit="return false;" style="display:flex; flex-direction:column; gap:12px;">
+          <div>
+            <label for="captchaModalInput" style="font-size:12.5px; font-weight:600; display:block; margin-bottom:6px; color:var(--text-primary);">
+              Enter Numbers Shown Above:
+            </label>
+            <input id="captchaModalInput" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="0 0 0 0 0 0" autocomplete="off" style="font-size:24px; font-weight:700; letter-spacing:8px; text-align:center; height:50px; border-radius:8px; width:100%; border:2px solid var(--border-color); font-family:monospace;" required>
+            <div id="captchaModalError" style="color:var(--danger, #ef4444); font-size:12px; font-weight:600; margin-top:6px; display:none;"></div>
+          </div>
+
+          <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:4px;">
+            <button id="cancelCaptchaBtn" type="button" class="secondary" style="min-height:36px; padding:0 14px; font-size:12.5px;">
+              Dismiss
+            </button>
+            <button id="submitCaptchaBtn" type="submit" class="primary" style="min-height:36px; padding:0 18px; font-weight:600; font-size:12.5px; display:flex; align-items:center; gap:6px;">
+              <span id="submitCaptchaBtnText">Verify & Resume</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script>
@@ -3721,7 +3777,14 @@
         const job = await response.json();
         if (!response.ok) throw new Error(job.detail || 'Could not read portal job status.');
         renderPortalJob(job);
+        if (job.waiting_for_captcha && job.captcha_image) {
+          openCaptchaModal(jobId, job);
+        } else if (captchaModalJobId === jobId) {
+          closeCaptchaModal();
+        }
+
         if (terminalJobStatuses.has(job.status)) {
+          closeCaptchaModal();
           await loadState();
           showToast(job.message);
           return;
@@ -4213,6 +4276,185 @@
       }
     });
 
+    // --- Web-Modal CAPTCHA Logic ---
+    let captchaModalJobId = '';
+    let captchaCountdownInterval = null;
+    let captchaSecondsRemaining = 180;
+
+    const captchaModalBackdrop = document.getElementById('captchaModalBackdrop');
+    const closeCaptchaModalBtn = document.getElementById('closeCaptchaModalBtn');
+    const cancelCaptchaBtn = document.getElementById('cancelCaptchaBtn');
+    const captchaModalImg = document.getElementById('captchaModalImg');
+    const reloadCaptchaModalBtn = document.getElementById('reloadCaptchaModalBtn');
+    const reloadCaptchaSpinner = document.getElementById('reloadCaptchaSpinner');
+    const captchaModalInput = document.getElementById('captchaModalInput');
+    const captchaModalError = document.getElementById('captchaModalError');
+    const captchaModalForm = document.getElementById('captchaModalForm');
+    const submitCaptchaBtn = document.getElementById('submitCaptchaBtn');
+    const submitCaptchaBtnText = document.getElementById('submitCaptchaBtnText');
+    const captchaCountdownText = document.getElementById('captchaCountdownText');
+
+    function openCaptchaModal(jobId, job) {
+      if (!captchaModalBackdrop) return;
+      const isNewJob = captchaModalJobId !== jobId;
+      captchaModalJobId = jobId;
+
+      if (job.captcha_image && captchaModalImg.src !== job.captcha_image) {
+        captchaModalImg.src = job.captcha_image;
+      }
+
+      if (job.captcha_error) {
+        captchaModalError.textContent = job.captcha_error;
+        captchaModalError.style.display = 'block';
+      } else if (isNewJob) {
+        captchaModalError.textContent = '';
+        captchaModalError.style.display = 'none';
+      }
+
+      if (typeof job.captcha_seconds_left === 'number') {
+        captchaSecondsRemaining = job.captcha_seconds_left;
+      }
+
+      updateCaptchaCountdownDisplay();
+      if (!captchaCountdownInterval) {
+        captchaCountdownInterval = setInterval(() => {
+          captchaSecondsRemaining = Math.max(0, captchaSecondsRemaining - 1);
+          updateCaptchaCountdownDisplay();
+          if (captchaSecondsRemaining <= 0) {
+            clearInterval(captchaCountdownInterval);
+            captchaCountdownInterval = null;
+            if (captchaModalError) {
+              captchaModalError.textContent = 'Verification challenge expired. Please rerun.';
+              captchaModalError.style.display = 'block';
+            }
+          }
+        }, 1000);
+      }
+
+      if (captchaModalBackdrop.hidden) {
+        captchaModalBackdrop.hidden = false;
+        captchaModalInput.value = '';
+        submitCaptchaBtn.disabled = false;
+        submitCaptchaBtnText.textContent = 'Verify & Resume';
+        setTimeout(() => captchaModalInput?.focus(), 80);
+      }
+    }
+
+    function updateCaptchaCountdownDisplay() {
+      if (captchaCountdownText) {
+        captchaCountdownText.textContent = `⏳ ${captchaSecondsRemaining}s left`;
+      }
+    }
+
+    function closeCaptchaModal() {
+      if (!captchaModalBackdrop) return;
+      captchaModalBackdrop.hidden = true;
+      captchaModalJobId = '';
+      if (captchaCountdownInterval) {
+        clearInterval(captchaCountdownInterval);
+        captchaCountdownInterval = null;
+      }
+      if (captchaModalError) {
+        captchaModalError.textContent = '';
+        captchaModalError.style.display = 'none';
+      }
+      if (captchaModalInput) {
+        captchaModalInput.value = '';
+      }
+      if (submitCaptchaBtn) {
+        submitCaptchaBtn.disabled = false;
+        submitCaptchaBtnText.textContent = 'Verify & Resume';
+      }
+    }
+
+    if (closeCaptchaModalBtn) closeCaptchaModalBtn.addEventListener('click', closeCaptchaModal);
+    if (cancelCaptchaBtn) cancelCaptchaBtn.addEventListener('click', closeCaptchaModal);
+
+    if (captchaModalInput) {
+      captchaModalInput.addEventListener('input', () => {
+        captchaModalInput.value = captchaModalInput.value.replace(/[^0-9]/g, '');
+        if (captchaModalError && captchaModalError.style.display !== 'none') {
+          captchaModalError.style.display = 'none';
+        }
+      });
+    }
+
+    if (captchaModalForm) {
+      captchaModalForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!captchaModalJobId) return;
+        const solution = (captchaModalInput.value || '').trim();
+        if (!solution || solution.length < 6) {
+          captchaModalError.textContent = 'Please enter all 6 digits of the CAPTCHA.';
+          captchaModalError.style.display = 'block';
+          captchaModalInput.focus();
+          return;
+        }
+
+        submitCaptchaBtn.disabled = true;
+        submitCaptchaBtnText.textContent = 'Verifying...';
+        captchaModalError.style.display = 'none';
+
+        try {
+          const resp = await fetch(`/api/portal-jobs/${encodeURIComponent(captchaModalJobId)}/solve-captcha`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ solution })
+          });
+          const result = await resp.json();
+          if (!resp.ok) {
+            throw new Error(result.detail || 'Could not verify CAPTCHA with portal.');
+          }
+
+          if (result.success) {
+            showToast('✅ Login verified! Resuming extraction...');
+            closeCaptchaModal();
+          } else {
+            submitCaptchaBtn.disabled = false;
+            submitCaptchaBtnText.textContent = 'Verify & Resume';
+            captchaModalError.textContent = result.error || 'Incorrect CAPTCHA code. New code loaded.';
+            captchaModalError.style.display = 'block';
+            if (result.captcha_image) {
+              captchaModalImg.src = result.captcha_image;
+            }
+            captchaModalInput.value = '';
+            captchaModalInput.focus();
+          }
+        } catch (err) {
+          submitCaptchaBtn.disabled = false;
+          submitCaptchaBtnText.textContent = 'Verify & Resume';
+          captchaModalError.textContent = err.message || 'Failed to submit CAPTCHA.';
+          captchaModalError.style.display = 'block';
+        }
+      });
+    }
+
+    if (reloadCaptchaModalBtn) {
+      reloadCaptchaModalBtn.addEventListener('click', async () => {
+        if (!captchaModalJobId) return;
+        reloadCaptchaModalBtn.disabled = true;
+        try {
+          const resp = await fetch(`/api/portal-jobs/${encodeURIComponent(captchaModalJobId)}/reload-captcha`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+          });
+          const result = await resp.json();
+          if (!resp.ok) throw new Error(result.detail || 'Could not reload CAPTCHA.');
+
+          if (result.captcha_image) {
+            captchaModalImg.src = result.captcha_image;
+          }
+          captchaModalInput.value = '';
+          captchaModalInput.focus();
+          captchaModalError.style.display = 'none';
+        } catch (err) {
+          showToast(err.message || 'Failed to reload CAPTCHA.');
+        } finally {
+          reloadCaptchaModalBtn.disabled = false;
+        }
+      });
+    }
+
     // Account Management Modal Logic
     const accountModalBackdrop = document.getElementById('accountModalBackdrop');
     const closeAccountModalBtn = document.getElementById('closeAccountModalBtn');
@@ -4246,6 +4488,7 @@
         if (pdfPreviewModalBackdrop && !pdfPreviewModalBackdrop.hidden) closePdfPreviewModal();
         if (caseJourneyModalBackdrop && !caseJourneyModalBackdrop.hidden) closeCaseJourneyModal();
         if (accountModalBackdrop && !accountModalBackdrop.hidden) closeAccountModal();
+        if (captchaModalBackdrop && !captchaModalBackdrop.hidden) closeCaptchaModal();
       }
     });
 
@@ -5808,7 +6051,14 @@
           jobStats.textContent = `${job.processed_cases || 0} / ${job.total_cases} Years`;
         }
 
+        if (job.waiting_for_captcha && job.captcha_image) {
+          openCaptchaModal(jobId, job);
+        } else if (captchaModalJobId === jobId) {
+          closeCaptchaModal();
+        }
+
         if (terminalJobStatuses.has(job.status)) {
+          closeCaptchaModal();
           if (checkBtn) {
             checkBtn.disabled = false;
             checkBtn.innerHTML = '<span>⚡</span> Check Annual Returns';
