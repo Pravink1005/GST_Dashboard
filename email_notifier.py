@@ -521,6 +521,101 @@ def notify_job_completion(
     )
 
 
+
+def notify_status_changes(
+    account_name: str,
+    status_changes: list[dict],
+    dashboard_url: str = "http://127.0.0.1:8765",
+    config: dict | None = None,
+) -> bool:
+    """Send an urgent alert email when existing case statuses change during Deep Sync."""
+    cfg = config or load_notification_config()
+    if not cfg.get("enabled"):
+        return False
+    if not cfg.get("notify_on_status_change", True):
+        return False
+    if not status_changes:
+        return False
+
+    dash_url = cfg.get("dashboard_url", dashboard_url)
+    count = len(status_changes)
+    subject = f"\u26a0\ufe0f [GST Status Change] {count} Case Status Update(s) Detected \u2014 {account_name}"
+
+    # Build HTML rows
+    rows_tr = []
+    for chg in status_changes:
+        nid = chg.get("notice_id", "-")
+        ctype = chg.get("case_type", "-")
+        idate = chg.get("issue_date", "-")
+        old_s = chg.get("old_status") or "(blank)"
+        new_s = chg.get("new_status", "-")
+        badge = calculate_statutory_badge(idate, new_s)
+        rows_tr.append(f"""
+            <tr style="border-bottom:1px solid #e2e8f0;font-size:13px;">
+              <td style="padding:10px 12px;font-weight:bold;font-family:monospace;color:#0f172a;">{nid}</td>
+              <td style="padding:10px 12px;color:#334155;">{ctype}</td>
+              <td style="padding:10px 12px;color:#dc2626;text-decoration:line-through;">{old_s}</td>
+              <td style="padding:10px 12px;color:#16a34a;font-weight:600;">{new_s}</td>
+              <td style="padding:10px 12px;font-weight:600;color:#1e3a8a;">{badge}</td>
+            </tr>""")
+
+    table_html = f"""
+        <div style="margin-top:20px;overflow-x:auto;">
+          <table style="width:100%;border-collapse:collapse;text-align:left;background:#fff;border:1px solid #cbd5e1;border-radius:6px;">
+            <thead>
+              <tr style="background:#f8fafc;border-bottom:2px solid #cbd5e1;font-size:12px;color:#475569;text-transform:uppercase;">
+                <th style="padding:10px 12px;">Notice / Order ID</th>
+                <th style="padding:10px 12px;">Category</th>
+                <th style="padding:10px 12px;">Previous Status</th>
+                <th style="padding:10px 12px;">New Status</th>
+                <th style="padding:10px 12px;">Statutory Deadline</th>
+              </tr>
+            </thead>
+            <tbody>{''.join(rows_tr)}</tbody>
+          </table>
+        </div>"""
+
+    now_str = datetime.now().strftime("%d-%b-%Y %H:%M")
+    html = f"""<!DOCTYPE html><html><body style="font-family:Arial,sans-serif;background:#f1f5f9;margin:0;padding:20px;">
+  <div style="max-width:700px;margin:0 auto;background:#fff;border-radius:8px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.12);">
+    <div style="background:#b91c1c;padding:20px 28px;">
+      <h2 style="color:#fff;margin:0;font-size:18px;">&#9888; GST Case Status Change Alert</h2>
+      <p style="color:#fecaca;margin:6px 0 0;font-size:13px;">{account_name} &mdash; {now_str}</p>
+    </div>
+    <div style="padding:24px 28px;">
+      <p style="font-size:14px;color:#0f172a;font-weight:600;">{count} case(s) changed status during the last Deep Sync. Immediate review may be required.</p>
+      {table_html}
+      <div style="margin-top:24px;">
+        <a href="{dash_url}" style="background:#1e3a8a;color:#fff;padding:10px 20px;border-radius:5px;text-decoration:none;font-size:13px;font-weight:bold;">Open GST Dashboard</a>
+      </div>
+    </div>
+    <div style="background:#f8fafc;padding:12px 28px;font-size:11px;color:#94a3b8;border-top:1px solid #e2e8f0;">
+      Automated legal compliance alert &mdash; Confidential Taxpayer Data.
+    </div>
+  </div>
+</body></html>"""
+
+    # Plain text fallback
+    lines = [
+        f"GST Case Status Change Alert — {account_name}",
+        "=" * 60,
+        f"Detected: {now_str}",
+        f"{count} case(s) changed status during the last Deep Sync.",
+        "",
+    ]
+    for chg in status_changes:
+        lines.append(f"• {chg.get('notice_id','-')} ({chg.get('case_type','-')})")
+        lines.append(f"  Issued:   {chg.get('issue_date','-')}")
+        lines.append(f"  Before:   {chg.get('old_status') or '(blank)'}")
+        lines.append(f"  After:    {chg.get('new_status','-')}")
+        lines.append(f"  Deadline: {calculate_statutory_badge(chg.get('issue_date',''), chg.get('new_status',''))}")
+        lines.append("")
+    lines.append(f"Open Dashboard: {dash_url}")
+    text = "\n".join(lines)
+
+    return send_email(subject=subject, html_content=html, text_content=text, config=cfg)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Test email notification delivery.")
     parser.add_argument("--test", action="store_true", help="Send a test verification email.")
