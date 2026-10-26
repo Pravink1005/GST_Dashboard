@@ -180,17 +180,29 @@ def build_email_html(
 
     pdfs_html = ""
     if new_pdf_files:
+        case_new_counts: dict[str, int] = {}
+        for p in new_pdf_files:
+            nid = str(p.get("notice_id") or "-")
+            case_new_counts[nid] = case_new_counts.get(nid, 0) + 1
+
         pdfs_tr = []
         for p_item in new_pdf_files:
-            p_nid = p_item.get("notice_id", "-")
+            p_nid = str(p_item.get("notice_id") or "-")
             p_sec = p_item.get("section", "-")
             p_file = p_item.get("filename", "-")
             total_pdfs = get_case_total_pdfs(p_nid)
-            total_badge = (
-                f"{total_pdfs} in case <span style=\"font-size: 11px; color: #16a34a; font-weight: normal;\">(+1 new)</span>"
-                if total_pdfs is not None
-                else "New"
-            )
+            new_for_case = case_new_counts.get(p_nid, 1)
+            if total_pdfs is not None:
+                prev_for_case = max(0, total_pdfs - new_for_case)
+                if prev_for_case > 0:
+                    badge_detail = f"{prev_for_case} previous + {new_for_case} new"
+                else:
+                    badge_detail = f"{new_for_case} new"
+                total_badge = (
+                    f"{total_pdfs} in case <span style=\"font-size: 11px; color: #16a34a; font-weight: normal;\">({badge_detail})</span>"
+                )
+            else:
+                total_badge = f"{new_for_case} new"
             pdfs_tr.append(f"""
             <tr style="border-bottom: 1px solid #e2e8f0; font-size: 13px;">
               <td style="padding: 9px 12px; font-weight: bold; font-family: monospace; color: #0f172a;">{p_nid}</td>
@@ -316,15 +328,29 @@ def build_email_text(
             lines.append(f"  Deadline: {badge}")
             lines.append("")
     if new_pdf_files:
+        case_new_counts: dict[str, int] = {}
+        for p in new_pdf_files:
+            nid = str(p.get("notice_id") or "-")
+            case_new_counts[nid] = case_new_counts.get(nid, 0) + 1
+
         count_lbl = f"{len(new_pdf_files)} File" if len(new_pdf_files) == 1 else f"{len(new_pdf_files)} Files"
         lines.append(f"📥 What's New This Sync ({count_lbl}):")
         lines.append("-" * 60)
         for p_item in new_pdf_files:
-            p_nid = p_item.get("notice_id", "-")
+            p_nid = str(p_item.get("notice_id") or "-")
             p_sec = p_item.get("section", "-")
             p_file = p_item.get("filename", "-")
             total_pdfs = get_case_total_pdfs(p_nid)
-            tot_str = f" | Total in Case: {total_pdfs}" if total_pdfs is not None else ""
+            new_for_case = case_new_counts.get(p_nid, 1)
+            if total_pdfs is not None:
+                prev_for_case = max(0, total_pdfs - new_for_case)
+                if prev_for_case > 0:
+                    badge_detail = f"{prev_for_case} previous + {new_for_case} new"
+                else:
+                    badge_detail = f"{new_for_case} new"
+                tot_str = f" | Total in Case: {total_pdfs} ({badge_detail})"
+            else:
+                tot_str = f" | New files: {new_for_case}"
             lines.append(f"• Case: {p_nid} | Section: {p_sec} | File: {p_file}{tot_str}")
         lines.append("")
         lines.append("Note: Dashboard displays all cumulative PDFs for each case. This list highlights only fresh files downloaded during this sync.")
