@@ -365,7 +365,7 @@ _ocr_engine = None
 
 
 def get_ocr_engine():
-    """Lazily initialize the ddddocr engine with digits-only configuration."""
+    """Lazily initialize the ddddocr offline engine with digits-only configuration (GST Portal standard)."""
     global _ocr_engine
     if _ocr_engine is None:
         try:
@@ -378,51 +378,87 @@ def get_ocr_engine():
     return _ocr_engine
 
 
-def inpaint_red_wave(image_bytes: bytes) -> bytes:
-    """Remove red distortion wave from CAPTCHA image using OpenCV inpainting."""
+def clean_captcha_opencv(image_bytes: bytes) -> tuple[bytes, bytes]:
+    """
+    Apply OpenCV pre-processing to clean GST portal CAPTCHA:
+    1. Inpaint red distortion wave using Navier-Stokes / Telea method.
+    2. Convert to grayscale and apply CLAHE contrast enhancement to sharpen stroke edges.
+    3. Generate clean Otsu thresholded image for secondary consensus verification.
+    """
     try:
         import cv2
         import numpy as np
         nparr = np.frombuffer(image_bytes, np.uint8)
         img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
         if img is None:
-            return image_bytes
+            return image_bytes, image_bytes
+
+        # 1. Inpaint red wave
         hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
         mask1 = cv2.inRange(hsv, np.array([0, 70, 50]), np.array([10, 255, 255]))
         mask2 = cv2.inRange(hsv, np.array([170, 70, 50]), np.array([180, 255, 255]))
         red_mask = mask1 | mask2
         inpainted = cv2.inpaint(img, red_mask, 3, cv2.INPAINT_TELEA)
-        return cv2.imencode(".png", inpainted)[1].tobytes()
+
+        # 2. Grayscale & CLAHE contrast sharpening
+        gray = cv2.cvtColor(inpainted, cv2.COLOR_BGR2GRAY)
+        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(4, 4))
+        enhanced = clahe.apply(gray)
+
+        # 3. Otsu binarization
+        _, otsu = cv2.threshold(enhanced, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+
+        enh_bytes = cv2.imencode(".png", enhanced)[1].tobytes()
+        otsu_bytes = cv2.imencode(".png", otsu)[1].tobytes()
+        return enh_bytes, otsu_bytes
     except Exception:
-        return image_bytes
+        return image_bytes, image_bytes
+
+
+def inpaint_red_wave(image_bytes: bytes) -> bytes:
+    """Backward-compatible helper returning OpenCV enhanced CAPTCHA bytes."""
+    enh_bytes, _ = clean_captcha_opencv(image_bytes)
+    return enh_bytes
 
 
 def predict_captcha(ocr_engine, image_bytes: bytes) -> tuple[str, str]:
     """
-    Predict 6-digit CAPTCHA.
-    Computes both raw and inpaint predictions.
-    When both match -> 100% agreement confidence.
-    Prioritizes inpaint when raw is obscured by the red distortion line.
+    Predict 6-digit numeric CAPTCHA using OpenCV enhanced preprocessing
+    and multi-pipeline consensus agreement (GST Portal strictly uses 6 digits 0-9).
+    Returns (digits, method). If confidence is insufficient or length != 6,
+    the caller triggers Strategy 1 (Smart Refresh on portal).
     """
-    raw = ocr_engine.classification(image_bytes)
-    cleaned_raw = re.sub(r"[^0-9]", "", raw or "")
+    # Pipeline 1: Raw portal image
+    raw = ocr_engine.classification(image_bytes) or ""
+    clean_raw = re.sub(r"[^0-9]", "", raw)
 
-    inpainted_bytes = inpaint_red_wave(image_bytes)
-    inp = ocr_engine.classification(inpainted_bytes)
-    cleaned_inp = re.sub(r"[^0-9]", "", inp or "")
+    # Pipeline 2 & 3: OpenCV Enhanced (CLAHE) & Otsu thresholding
+    enh_bytes, otsu_bytes = clean_captcha_opencv(image_bytes)
+    enh = ocr_engine.classification(enh_bytes) or ""
+    clean_enh = re.sub(r"[^0-9]", "", enh)
 
-    if len(cleaned_raw) == 6 and len(cleaned_inp) == 6:
-        if cleaned_raw == cleaned_inp:
-            return cleaned_raw, "match"
-        return cleaned_inp, "inpaint"
+    otsu = ocr_engine.classification(otsu_bytes) or ""
+    clean_otsu = re.sub(r"[^0-9]", "", otsu)
 
-    if len(cleaned_inp) == 6:
-        return cleaned_inp, "inpaint"
+    # Consensus: 2 or more pipelines agree on the exact 6-digit number
+    candidates = [c for c in (clean_raw, clean_enh, clean_otsu) if len(c) == 6 and c.isdigit()]
+    for c in set(candidates):
+        if candidates.count(c) >= 2:
+            return c, "opencv_consensus"
 
-    if len(cleaned_raw) == 6:
-        return cleaned_raw, "raw"
+    # OpenCV CLAHE enhanced 6-digit result
+    if len(clean_enh) == 6 and clean_enh.isdigit():
+        return clean_enh, "opencv_enhanced"
 
-    best = cleaned_inp if len(cleaned_inp) >= len(cleaned_raw) else cleaned_raw
+    # Otsu thresholded 6-digit result
+    if len(clean_otsu) == 6 and clean_otsu.isdigit():
+        return clean_otsu, "opencv_otsu"
+
+    # Raw 6-digit result
+    if len(clean_raw) == 6 and clean_raw.isdigit():
+        return clean_raw, "raw"
+
+    best = clean_enh if len(clean_enh) >= len(clean_raw) else clean_raw
     return best, "incomplete"
 
 
@@ -623,9 +659,9 @@ def wait_for_manual_login(page, timeout_seconds=180, progress_callback=None):
 
         submission_attempt = 0
         scan_count = 0
-        max_submit_attempts = 3
+        max_submit_attempts = 5
 
-        while submission_attempt < max_submit_attempts and scan_count < 25:
+        while submission_attempt < max_submit_attempts and scan_count < 30:
             scan_count += 1
 
             try:
@@ -652,14 +688,16 @@ def wait_for_manual_login(page, timeout_seconds=180, progress_callback=None):
             is_valid_6digit = len(digits) == 6 and digits.isdigit()
 
             if not is_valid_6digit:
+                # Strategy 1 (Smart Refresh): CAPTCHA is noisy or fewer than 6 digits;
+                # click refresh button on portal to get a clean 6-digit CAPTCHA
                 reload_login_captcha(page)
-                page.wait_for_timeout(600)
+                page.wait_for_timeout(700)
                 continue
 
             submission_attempt += 1
             ensure_login_credentials_filled(page, target_user, target_pass)
 
-            print(f"[CAPTCHA] Attempt {submission_attempt}/{max_submit_attempts}: typing '{digits}' (via {method})...")
+            print(f"[CAPTCHA] Attempt {submission_attempt}/{max_submit_attempts}: typing '{digits}' (via {method}, scan #{scan_count})...")
             fill_and_submit_login_captcha(page, digits)
 
             try:
