@@ -39,7 +39,7 @@ The **GST Extractor & Legal Proceedings Intelligence Platform** is a local, priv
   - Ultra-fast delta scan (~15–20 sec). Compares portal notice IDs against local records in `Data/dashboard.sqlite3` and exits immediately if no new notice IDs are found, eliminating 99% of portal requests.
 - **🔄 Deep Sync (Unified Case Evolution & Change Detection Engine):**
   - Thorough audit across all active proceedings. Re-inspects case folders for newly added tabs (`REPLIES`, `ORDERS`), personal hearing notices, and newly uploaded PDFs without downloading duplicates.
-  - **Status & Date Change Detection:** Autonomously detects when case statuses transition (e.g. SCN $\rightarrow$ Demand Order) OR when statutory dates shift (due date extended with $+X$ days delta, or new order date passed).
+  - **Status & Date Change Detection:** Autonomously detects when case statuses transition (e.g. SCN → Demand Order) OR when statutory dates shift (due date extended with +X days delta, or new order date passed).
   - **Permanent Audit Trail (`case_events`):** Automatically logs timestamped deltas into SQLite and visualizes the complete chronological dispute history inside the web dashboard modal.
   - **Unified Evolution Alert Emails:** Dispatches an urgent email alert displaying side-by-side before/after strikethrough tables for both legal status and statutory date movements.
   - **Context-Aware Email Reporting:** Sync emails dynamically group newly retrieved documents by case, presenting both fresh downloads and cumulative case totals (e.g. `8 in case (3 previous + 5 new)`).
@@ -53,6 +53,8 @@ The **GST Extractor & Legal Proceedings Intelligence Platform** is a local, priv
 - **📅 Dynamic Multi-Year Compliance Filtering:**
   - Dynamic calendar-year dropdown filtering across **Notices & Demands**, **Case Journey & Timeline**, and **Compliance Journey Tracker**.
   - Automatically indexes available historical years (2019 to 2026), isolating current-year proceedings in 1 click without mixed legacy clutter.
+- **📊 Annual Returns Intelligence (GSTR-9 & GSTR-9C):**
+  - Dedicated automated extraction module (`annual_return_crawler.py`) indexing financial year filings, table summaries, and return filing statuses into local SQLite records with multi-year comparative analytics.
 - **⚙️ In-Dashboard Account Management Modal:**
   - Add, inspect, and update client GST credentials directly in the web UI without editing configuration files.
 - **📄 Complete Case Folder Dossier Extraction:**
@@ -170,12 +172,14 @@ flowchart LR
 
 ## 6. Dashboard Guide (What Each Screen & Column Means)
 
-### The 5 Dashboard Screens
+### The 7 Dashboard Screens
 1. **Dashboard Home (`#dashboardView`):** Executive control deck with portal check triggers, 5 KPI cards, live crawler progress monitor, and single-case lookup.
 2. **Notices Register (`#noticeView`):** Searchable, filterable register of every legal document with color guides, copyable IDs, and expandable detail drawers.
 3. **Case IDs (`#caseIdView`):** Chronological proceeding view grouping multi-stage proceedings under their parent Case ID.
-4. **Accounts & Archive (`#archiveView`):** Local file archive organized by Account $\rightarrow$ Category Folders $\rightarrow$ Case Dossiers with 1-click ZIP downloads.
-5. **Filing Tracker (`#submissionView`):** Internal tracking ledger to record reply submission dates, ARN numbers, and notes.
+4. **Compliance Journey Tracker (`#journeyView`):** Comprehensive end-to-end timeline tracing case progression from DRC-01A intimation to DRC-07 order and Section 107 appeals.
+5. **Annual Returns (`#annualReturnView`):** Dedicated ledger tracking multi-year GSTR-9 and GSTR-9C annual return filings, compliance status, and table aggregates.
+6. **Accounts & Archive (`#archiveView`):** Local file archive organized by Account → Category Folders → Case Dossiers with 1-click ZIP downloads.
+7. **Filing Tracker (`#submissionView`):** Internal tracking ledger to record reply submission dates, ARN numbers, and notes.
 
 ---
 
@@ -220,9 +224,9 @@ flowchart LR
 
 | Color | Meaning & Rule | Calculation Formula | Examples in GST Proceedings |
 | :---: | :--- | :--- | :--- |
-| 🔴 **Red** | **Overdue or Urgent ($\le$30 Days):** Statutory deadline has passed or requires immediate emergency action. | `diff_r < 0` or `diff_a <= 30` | `Reply overdue (43d)`, `Appeal: 15d left!`, `Application rejected`. |
-| 🟡 **Amber** | **Approaching ($\le$60 Days):** Response window active; reply drafting or appeal preparation required. | `0 <= diff_r <= 7` or `31 <= diff_a <= 60` | `Reply: 5d left`, `Appeal: 45d left`, `Reminder notice issued`. |
-| 🔵 **Blue** | **Standard Statutory Window (>60 Days):** Order issued; Section 107 90-day appeal limitation window running. | `diff_a > 60` or `diff_r > 7` | `Appeal: 90d left`, `Order for creation of demand issued`. |
+| 🔴 **Red** | **Overdue or Urgent (≤ 30 Days):** Statutory deadline has passed or requires immediate emergency action. | `diff_r < 0` or `diff_a <= 30` | `Reply overdue (43d)`, `Appeal: 15d left!`, `Application rejected`. |
+| 🟡 **Amber** | **Approaching (≤ 60 Days):** Response window active; reply drafting or appeal preparation required. | `0 <= diff_r <= 7` or `31 <= diff_a <= 60` | `Reply: 5d left`, `Appeal: 45d left`, `Reminder notice issued`. |
+| 🔵 **Blue** | **Standard Statutory Window (> 60 Days):** Order issued; Section 107 90-day appeal limitation window running. | `diff_a > 60` or `diff_r > 7` | `Appeal: 90d left`, `Order for creation of demand issued`. |
 | 🟢 **Green** | **Concluded / Dropped:** Proceeding resolved favorably or closed. | Status contains `"drop"`, `"closed"`, `"rectif"` | `Order for dropping proceedings issued`, `Proceedings dropped`. |
 
 #### Statutory Calculations:
@@ -281,7 +285,9 @@ erDiagram
     accounts ||--o{ documents : "owns"
     accounts ||--o{ portal_jobs : "executes"
     accounts ||--o{ runs : "records"
+    accounts ||--o{ case_events : "tracks"
     notices ||--o{ documents : "contains"
+    notices ||--o{ case_events : "logs"
 
     accounts {
         TEXT account_id PK
@@ -311,6 +317,18 @@ erDiagram
         INTEGER file_size
         TEXT sha256
         TEXT first_seen_at
+    }
+    case_events {
+        INTEGER event_id PK
+        TEXT account_id FK
+        TEXT notice_id
+        TEXT case_id
+        TEXT case_type
+        TEXT event_type
+        TEXT old_value
+        TEXT new_value
+        TEXT details
+        TEXT created_at
     }
     portal_jobs {
         TEXT job_id PK
@@ -490,10 +508,10 @@ The repository includes an automated test suite verifying all API endpoints, dat
 python -m pytest -q
 ```
 
-### Coverage (79 Tests Total in `tests/`)
-- `tests/test_gst_dashboard.py`: API responses, statutory deadline math, ZIP archive generation, database queries, and HTML template assertions.
+### Coverage (84 Tests Total in `tests/`)
+- `tests/test_gst_dashboard.py`: API responses, statutory deadline math, date delta detection, case event audit logging, ZIP archive generation, database queries, and HTML template assertions.
 - `tests/test_portal_incremental.py`: Delta detection, new notice ID comparison, and 15-second fast exit paths.
-- `tests/test_portal_worker.py`: Concurrency mutex lock, job state transitions, and background error handling.
+- `tests/test_portal_worker.py`: Concurrency mutex lock, in-dashboard Web-Modal CAPTCHA session lifecycle & action queues, job state transitions, and background error handling.
 - `tests/test_table_selection.py`: Angular table parsing, pagination detection, and PDF folder structure verification.
 
 ---
@@ -503,7 +521,7 @@ python -m pytest -q
 | Problem | Root Cause | What to Do |
 | :--- | :--- | :--- |
 | **Portal "Request Rejected" (Akamai WAF)** | Portal detected high request frequency or rapid page switches. | The crawler's 15-second incremental check avoids full scrapes. If triggered, pause crawls for 15–30 minutes or change network/IP. Keep browser visible. |
-| **CAPTCHA Failures** | Portal rendered heavily distorted background lines. | Neural model retries automatically with inpainting (up to 3 times). If all fail, type the 6 digits in the visible Chrome window within 120 seconds. |
+| **CAPTCHA Failures** | Portal rendered heavily distorted background lines. | Neural model retries automatically with multi-pipeline consensus. If retries exhaust, solve the challenge directly in the in-dashboard Web-Modal dialog (or visible Chrome window) within 120 seconds. |
 | **Expired Login / Session Timeout** | Portal 15-minute inactivity timeout. | The scraper detects the login form redirect and automatically executes the automated CAPTCHA login flow. |
 | **Missing PDFs / Download Failures** | Portal document link was temporarily unavailable. | Retries are capped to 3 attempts without infinite loops. Re-run with Deep Sync to pick up missing files. |
 | **Windows Console Encoding Errors** | PowerShell default code page (cp1252) failing on Unicode emoji symbols. | Set environment variable: `$env:PYTHONIOENCODING="utf-8"`, or run via the web dashboard where encoding is handled natively. |
@@ -571,7 +589,7 @@ d:\GST_Extract\
 
 ### Known Limitations (Current Version)
 - **Headed Browser Required:** Due to GST portal Akamai bot detection, crawling must run in visible headed mode (`headless=False`). Running fully headless triggers HTTP 403 blocks.
-- **Manual CAPTCHA Fallback:** If the neural OCR model fails on 5 consecutive submission attempts (after up to 30 silent smart refreshes), human intervention is provided as a safe visible fallback. In practice, the multi-pipeline consensus engine solves over 99% of challenges autonomously.
+- **In-Dashboard Web-Modal CAPTCHA Fallback:** If the neural OCR model exhausts retries after silent smart refreshes, an interactive in-dashboard challenge dialog displays the live challenge image with 1-click reload and countdown timer, eliminating background window context switching.
 - **Read-Only Operation:** The system extracts and archives records; it does not automatically draft replies or submit legal filings on the portal.
 
 ### Architectural Note: Alphanumeric CAPTCHA Readiness
@@ -581,7 +599,7 @@ On the official GST Portal (`services.gst.gov.in`), the login CAPTCHA is strictl
 
 ### Future Ideas (Clearly Marked as Not Yet Implemented)
 - [ ] **Automated Section 107 Appeal Draft Pre-filler:** Auto-populate Form GST APL-01 with case metadata, demand amounts, and limitation dates extracted from the DRC-07 order.
-- [ ] **WhatsApp Business Alerts:** Extend email notifications to WhatsApp when a statutory limitation deadline enters the red zone ($\le$30 days).
+- [ ] **WhatsApp Business Alerts:** Extend email notifications to WhatsApp when a statutory limitation deadline enters the red zone (≤ 30 days).
 - [ ] **Consolidated Multi-GSTIN Excel Export:** 1-click generation of an executive compliance spreadsheet spanning all configured client accounts.
 
 ---
