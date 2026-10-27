@@ -492,17 +492,20 @@ def _run_portal_job(
         except Exception:
             pass
 
-        # Send separate urgent email if case statuses or statutory dates changed
-        if status_changes or date_changes:
-            try:
-                import email_notifier
-                email_notifier.notify_case_evolution(
-                    account_name=account.get("name") or account_id,
-                    status_changes=status_changes,
-                    date_changes=date_changes,
-                )
-            except Exception:
-                pass
+        # Send separate urgent email if case statuses or statutory dates changed during Deep Sync
+        if sync_mode == "deep_sync" and (status_changes or date_changes):
+            acc_status_changes = [c for c in status_changes if not c.get("account_id") or c.get("account_id") == account_id]
+            acc_date_changes = [c for c in date_changes if not c.get("account_id") or c.get("account_id") == account_id]
+            if acc_status_changes or acc_date_changes:
+                try:
+                    import email_notifier
+                    email_notifier.notify_case_evolution(
+                        account_name=account.get("name") or account_id,
+                        status_changes=acc_status_changes,
+                        date_changes=acc_date_changes,
+                    )
+                except Exception:
+                    pass
     except SystemExit as error:
         message = str(error) or "The scraper exited before completing the portal check."
         _finish_job(job_id, "failed", message)

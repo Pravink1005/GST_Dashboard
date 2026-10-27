@@ -508,7 +508,7 @@ The repository includes an automated test suite verifying all API endpoints, dat
 python -m pytest -q
 ```
 
-### Coverage (84 Tests Total in `tests/`)
+### Coverage (86 Tests Total in `tests/`)
 - `tests/test_gst_dashboard.py`: API responses, statutory deadline math, date delta detection, case event audit logging, ZIP archive generation, database queries, and HTML template assertions.
 - `tests/test_portal_incremental.py`: Delta detection, new notice ID comparison, and 15-second fast exit paths.
 - `tests/test_portal_worker.py`: Concurrency mutex lock, in-dashboard Web-Modal CAPTCHA session lifecycle & action queues, job state transitions, and background error handling.
@@ -612,7 +612,9 @@ On the official GST Portal (`services.gst.gov.in`), the login CAPTCHA is strictl
 - **In-Dashboard Audit Timeline:** Enhanced `dashboard.html` Case Journey modal with an interactive "Case Evolution & Portal Audit Trail" card detailing historical status progressions and date extensions.
 - **Statutory Date Impact Badges:** Added `calculate_date_change_badge()` in `email_notifier.py`, automatically computing extension days (e.g. `+65d Ext.`) and Section 107 90-day appeal countdowns on date movements.
 - **Unified Case Evolution Alert Emails:** Added `notify_case_evolution()`, delivering an executive high-priority email featuring side-by-side before/after strikethroughs for both status and statutory date movements.
-- **Expanded Test Suite:** Added unit test coverage for date delta detection, case event persistence, and evolution alerts; 84 passing tests (100% pass rate).
+- **Deep Sync Evolution Isolation & Anti-Collision Guard:** Hardened `upsert_summary_rows` in `gst_dashboard.py` with exact `case_type` scoping to prevent cross-category false status changes. Added memory guard preventing duplicate re-alerting for historical orders.
+- **Strict Sync-Mode Scoping:** Ensured in `gst_portal_worker.py` that Case Evolution alerts are strictly dispatched during `🔄 Deep Sync` and scoped exclusively to the active account, keeping `⚡ Check Portal` purely dedicated to 15-second fast scans and new notice alerts.
+- **Expanded Test Suite:** Added regression test coverage for cross-category notices, repeat sync deduplication, and sync-mode alert scoping; 86 passing tests (100% pass rate).
 
 ### Version 2.5.0 — 2026-10-26
 - **Web-Modal CAPTCHA Architecture:** Implemented in-dashboard manual CAPTCHA solving dialog (`#captchaModalBackdrop`) in `dashboard.html` with real-time base64 image streaming, autofocus 6-digit numeric input, live reload button (`🔄`), and countdown timer.

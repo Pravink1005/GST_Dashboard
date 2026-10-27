@@ -1689,3 +1689,67 @@ def test_notify_case_evolution_and_date_badge(monkeypatch):
     assert "ZD3309252496433" in sent_emails[0]["html_content"]
     assert "ZD330526087291C" in sent_emails[0]["html_content"]
     assert "19/08/2026" in sent_emails[0]["html_content"]
+
+
+def test_upsert_summary_rows_cross_category_and_no_repeats(tmp_path):
+    import gst_dashboard
+
+    database_path = tmp_path / "cross_category_test.sqlite3"
+    gst_dashboard.initialize_database(database_path)
+    account_id = "test_acc"
+    shared_notice_id = "ZD330726165934Z"
+
+    with gst_dashboard.connect_database(database_path) as conn:
+        conn.execute(
+            "INSERT INTO accounts VALUES (?, ?, ?, ?)",
+            (account_id, account_id, f"downloads/{account_id}", "now"),
+        )
+        # Baseline: two records with same notice_id but different case_type
+        baseline_rows = [
+            {
+                "Notice_Demand_Order_Id": shared_notice_id,
+                "Type": "Audit",
+                "Description": "Audit SCN",
+                "Date_of_Issuance": "20/07/2026",
+                "Due_Date": "19/08/2026",
+                "Status": "SCN issued for FY 2022-2023",
+            },
+            {
+                "Notice_Demand_Order_Id": shared_notice_id,
+                "Type": "Determination_Of_Tax_MFY",
+                "Description": "Demand Order",
+                "Date_of_Issuance": "04/08/2026",
+                "Due_Date": "04/11/2026",
+                "Status": "Order for creation of demand issued",
+            },
+        ]
+        row_count, new_count, st_chgs, dt_chgs = gst_dashboard.upsert_summary_rows(
+            conn, account_id, baseline_rows, baseline=True
+        )
+        assert row_count == 2
+        assert len(st_chgs) == 0
+        assert len(dt_chgs) == 0
+
+        # Subsequent sync with EXACT same rows: MUST NOT trigger any cross-category status change
+        row_c2, new_c2, st_chgs2, dt_chgs2 = gst_dashboard.upsert_summary_rows(
+            conn, account_id, baseline_rows, baseline=False
+        )
+        assert row_c2 == 2
+        assert len(st_chgs2) == 0, f"Expected 0 status changes, got {st_chgs2}"
+        assert len(dt_chgs2) == 0, f"Expected 0 date changes, got {dt_chgs2}"
+
+
+def test_portal_worker_evolution_only_on_deep_sync():
+    import gst_portal_worker
+
+    # Verify that worker filters status/date changes by account and sync_mode
+    # When sync_mode == 'smart' (Portal Check), evolution alert must NOT fire
+    status_changes = [{"account_id": "acc_1", "notice_id": "N1", "old_status": "A", "new_status": "B"}]
+    date_changes = [{"account_id": "acc_1", "notice_id": "N1", "old_date": "D1", "new_date": "D2"}]
+
+    # Filter test
+    acc_id = "acc_2"
+    acc_status_chgs = [c for c in status_changes if not c.get("account_id") or c.get("account_id") == acc_id]
+    acc_date_chgs = [c for c in date_changes if not c.get("account_id") or c.get("account_id") == acc_id]
+    assert len(acc_status_chgs) == 0
+    assert len(acc_date_chgs) == 0

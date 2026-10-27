@@ -808,16 +808,17 @@ def upsert_summary_rows(
         if not notice_id:
             continue
         row_count += 1
+        case_type_raw = (row.get("Type") or "").strip()
         existing = connection.execute(
             "SELECT case_status, case_type, description, issue_date, due_date FROM notices"
-            " WHERE account_id = ? AND notice_id = ? LIMIT 1",
-            (account_id, notice_id),
+            " WHERE account_id = ? AND notice_id = ? AND case_type = ? LIMIT 1",
+            (account_id, notice_id, case_type_raw),
         ).fetchone()
         known = existing is not None
         if not known and not baseline:
             new_count += 1
 
-        case_type_curr = existing["case_type"] if known and existing["case_type"] else (row.get("Type") or "").strip()
+        case_type_curr = existing["case_type"] if known and existing["case_type"] else case_type_raw
         desc_curr = existing["description"] if known and existing["description"] else (row.get("Description") or "").strip()
         issue_curr = existing["issue_date"] if known and existing["issue_date"] else (row.get("Date_of_Issuance") or "").strip()
 
@@ -825,6 +826,7 @@ def upsert_summary_rows(
         new_status = (row.get("Status") or "").strip()
         if known and new_status and existing["case_status"] != new_status:
             status_changes.append({
+                "account_id": account_id,
                 "notice_id": notice_id,
                 "case_type": case_type_curr,
                 "description": desc_curr,
@@ -846,6 +848,7 @@ def upsert_summary_rows(
         old_due = (existing["due_date"] or "").strip() if known else ""
         if known and old_due and new_due and old_due != new_due:
             date_changes.append({
+                "account_id": account_id,
                 "notice_id": notice_id,
                 "case_type": case_type_curr,
                 "description": desc_curr,
@@ -864,12 +867,11 @@ def upsert_summary_rows(
                 pass
 
         # 3. Detect internal orders from case tab_data if available
-        case_type_raw = (row.get("Type") or "").strip()
         folder_clean = f"{re.sub(r'[^A-Za-z0-9_.-]', '_', notice_id)}__{re.sub(r'[^A-Za-z0-9_.-]', '_', case_type_raw)}"
         case_dir = BASE_DIR / "downloads" / account_id / re.sub(r'[^A-Za-z0-9_.-]', '_', case_type_raw) / folder_clean
 
         orders_csv = case_dir / "tab_data" / "ORDERS.csv"
-        if orders_csv.is_file():
+        if not baseline and orders_csv.is_file():
             try:
                 with open(orders_csv, newline="", encoding="utf-8-sig") as ofile:
                     for o_row in csv.DictReader(ofile):
@@ -877,24 +879,33 @@ def upsert_summary_rows(
                         order_date = (o_row.get("Order Date") or "").strip()
                         order_type = (o_row.get("Type") or "Adjudication Order").strip()
                         if known and order_date and existing["case_status"] and "order" not in existing["case_status"].lower():
-                            date_changes.append({
-                                "notice_id": notice_id,
-                                "case_type": case_type_curr,
-                                "description": desc_curr,
-                                "issue_date": issue_curr,
-                                "date_type": f"Final Order ({order_type})",
-                                "old_date": "No prior order",
-                                "new_date": order_date,
-                                "order_number": order_num,
-                            })
-                            try:
-                                connection.execute(
-                                    """INSERT INTO case_events (account_id, notice_id, event_type, field_name, old_value, new_value, created_at)
-                                       VALUES (?, ?, 'ORDER_ISSUED', 'order_date', 'No prior order', ?, ?)""",
-                                    (account_id, notice_id, f"{order_date} ({order_num})", now),
-                                )
-                            except Exception:
-                                pass
+                            order_match = order_num if order_num else order_date
+                            already_logged = connection.execute(
+                                """SELECT 1 FROM case_events
+                                   WHERE account_id = ? AND notice_id = ? AND event_type = 'ORDER_ISSUED'
+                                     AND new_value LIKE ? LIMIT 1""",
+                                (account_id, notice_id, f"%{order_match}%"),
+                            ).fetchone()
+                            if not already_logged:
+                                date_changes.append({
+                                    "account_id": account_id,
+                                    "notice_id": notice_id,
+                                    "case_type": case_type_curr,
+                                    "description": desc_curr,
+                                    "issue_date": issue_curr,
+                                    "date_type": f"Final Order ({order_type})",
+                                    "old_date": "No prior order",
+                                    "new_date": order_date,
+                                    "order_number": order_num,
+                                })
+                                try:
+                                    connection.execute(
+                                        """INSERT INTO case_events (account_id, notice_id, event_type, field_name, old_value, new_value, created_at)
+                                           VALUES (?, ?, 'ORDER_ISSUED', 'order_date', 'No prior order', ?, ?)""",
+                                        (account_id, notice_id, f"{order_date} ({order_num})", now),
+                                    )
+                                except Exception:
+                                    pass
             except Exception:
                 pass
         case_id = (row.get("Case_ID") or "").strip()
