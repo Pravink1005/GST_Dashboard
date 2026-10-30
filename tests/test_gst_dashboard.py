@@ -1783,23 +1783,24 @@ def test_annual_return_vault_lifecycle(tmp_path, monkeypatch):
     assert data["files"] == []
     assert data["is_locked"] is False
 
-    # 2. Upload an Excel file
+    # 2. Upload an Excel file with comment/description
     excel_content = b"Mock Excel binary content for reconciliation"
     res_upload = client.post(
         f"/api/annual-returns/{account_id}/{fy}/upload",
-        data={"category": "Reconciliation"},
+        data={"category": "Reconciliation", "description": "Table 8A vs 2B diff reconciliation"},
         files={"file": ("reconciliation.xlsx", excel_content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
     )
     assert res_upload.status_code == 200
     up_data = res_upload.json()
     assert up_data["status"] == "ok"
+    assert up_data["description"] == "Table 8A vs 2B diff reconciliation"
     file_id = up_data["file_id"]
 
-    # 3. Upload a PDF file
+    # 3. Upload a PDF file with description
     pdf_content = b"%PDF-1.4 Mock PDF content"
     res_upload2 = client.post(
         f"/api/annual-returns/{account_id}/{fy}/upload",
-        data={"category": "DRC-03 Challan"},
+        data={"category": "DRC-03 Challan", "description": "Voluntary tax payment receipt"},
         files={"file": ("drc03_receipt.pdf", pdf_content, "application/pdf")},
     )
     assert res_upload2.status_code == 200
@@ -1814,7 +1815,7 @@ def test_annual_return_vault_lifecycle(tmp_path, monkeypatch):
     assert res_bad.status_code == 400
     assert "not permitted" in res_bad.json()["detail"]
 
-    # 5. List files - should show 2 files
+    # 5. List files - should show 2 files with descriptions
     res_list = client.get(f"/api/annual-returns/{account_id}/{fy}/files")
     assert res_list.status_code == 200
     list_data = res_list.json()
@@ -1822,35 +1823,31 @@ def test_annual_return_vault_lifecycle(tmp_path, monkeypatch):
     filenames = [f["filename"] for f in list_data["files"]]
     assert "reconciliation.xlsx" in filenames
     assert "drc03_receipt.pdf" in filenames
+    assert any(f["description"] == "Table 8A vs 2B diff reconciliation" for f in list_data["files"])
 
     # 6. Download single file
     res_dl = client.get(f"/api/annual-returns/{account_id}/{fy}/download/{file_id}")
     assert res_dl.status_code == 200
     assert res_dl.content == excel_content
 
-    # 7. Update Notes & Lock working papers
+    # 7. Update CA Audit Memo
     res_notes = client.post(
         f"/api/annual-returns/{account_id}/{fy}/notes",
-        json={"notes": "Turnover difference ₹10L reconciled against export turnover.", "is_locked": True},
+        json={"notes": "Turnover difference ₹10L reconciled against export turnover."},
     )
     assert res_notes.status_code == 200
-    assert res_notes.json()["is_locked"] is True
 
-    # 8. Attempt to upload while locked should fail
-    res_locked_up = client.post(
-        f"/api/annual-returns/{account_id}/{fy}/upload",
-        data={"category": "General"},
-        files={"file": ("extra.csv", b"a,b,c", "text/csv")},
-    )
-    assert res_locked_up.status_code == 400
-    assert "locked" in res_locked_up.json()["detail"].lower()
+    # 8. Test single-file lock on file_id
+    res_toggle1 = client.post(f"/api/annual-returns/{account_id}/{fy}/files/{file_id}/toggle-lock")
+    assert res_toggle1.status_code == 200
+    assert res_toggle1.json()["is_locked"] is True
 
-    # 9. Attempt to delete while locked should fail
+    # 9. Attempt to delete locked file should fail with 400
     res_locked_del = client.delete(f"/api/annual-returns/{account_id}/{fy}/files/{file_id}")
     assert res_locked_del.status_code == 400
     assert "locked" in res_locked_del.json()["detail"].lower()
 
-    # 10. Export Audit Binder ZIP
+    # 10. Export Audit Binder ZIP - should include CA memo and file description in summary manifest
     res_zip = client.get(f"/api/annual-returns/{account_id}/{fy}/export-zip")
     assert res_zip.status_code == 200
     assert res_zip.headers["content-type"] == "application/zip"
@@ -1860,38 +1857,22 @@ def test_annual_return_vault_lifecycle(tmp_path, monkeypatch):
         summary_text = z.read("AUDIT_BINDER_SUMMARY.txt").decode("utf-8")
         assert "Turnover difference ₹10L reconciled" in summary_text
         assert "reconciliation.xlsx" in summary_text
+        assert "Table 8A vs 2B diff reconciliation" in summary_text
 
-    # 11. Unlock and delete file
-    client.post(f"/api/annual-returns/{account_id}/{fy}/notes", json={"notes": "Unlocked for adjustments.", "is_locked": False})
-    res_del = client.delete(f"/api/annual-returns/{account_id}/{fy}/files/{file_id}")
-    assert res_del.status_code == 200
+    # 11. Unlock single file and delete it
+    res_unlock1 = client.post(f"/api/annual-returns/{account_id}/{fy}/files/{file_id}/toggle-lock")
+    assert res_unlock1.status_code == 200
+    assert res_unlock1.json()["is_locked"] is False
 
-    res_final_list = client.get(f"/api/annual-returns/{account_id}/{fy}/files")
-    assert res_final_list.json()["total_files"] == 1
+    res_del1 = client.delete(f"/api/annual-returns/{account_id}/{fy}/files/{file_id}")
+    assert res_del1.status_code == 200
 
-    # 12. Test single file lock toggle
-    res_toggle = client.post(f"/api/annual-returns/{account_id}/{fy}/files/{file_id2}/toggle-lock")
-    assert res_toggle.status_code == 200
-    assert res_toggle.json()["is_locked"] is True
+    res_mid_list = client.get(f"/api/annual-returns/{account_id}/{fy}/files")
+    assert res_mid_list.json()["total_files"] == 1
 
-    # 13. Verify single file shows locked in files list
-    res_check = client.get(f"/api/annual-returns/{account_id}/{fy}/files")
-    f2 = next(f for f in res_check.json()["files"] if f["id"] == file_id2)
-    assert f2["is_locked"] is True
-
-    # 14. Attempt to delete individually locked file should fail
-    res_del_locked = client.delete(f"/api/annual-returns/{account_id}/{fy}/files/{file_id2}")
-    assert res_del_locked.status_code == 400
-    assert "locked" in res_del_locked.json()["detail"].lower()
-
-    # 15. Toggle unlock on single file
-    res_toggle_off = client.post(f"/api/annual-returns/{account_id}/{fy}/files/{file_id2}/toggle-lock")
-    assert res_toggle_off.status_code == 200
-    assert res_toggle_off.json()["is_locked"] is False
-
-    # 16. Now deletion should succeed
-    res_del_unlocked = client.delete(f"/api/annual-returns/{account_id}/{fy}/files/{file_id2}")
-    assert res_del_unlocked.status_code == 200
+    # 12. Delete remaining file_id2
+    res_del2 = client.delete(f"/api/annual-returns/{account_id}/{fy}/files/{file_id2}")
+    assert res_del2.status_code == 200
 
     res_empty = client.get(f"/api/annual-returns/{account_id}/{fy}/files")
     assert res_empty.json()["total_files"] == 0

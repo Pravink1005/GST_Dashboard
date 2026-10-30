@@ -3062,19 +3062,25 @@
       <div class="modal-body" style="padding:16px 20px; display:flex; flex-direction:column; gap:16px; overflow-y:auto;">
         <!-- Upload Zone -->
         <div id="arVaultUploadSection" style="background:var(--surface-subtle); border:1px dashed var(--line); border-radius:10px; padding:16px 18px; transition:border-color 0.2s;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:12px;">
             <div style="font-size:13px; font-weight:700; color:var(--text); display:flex; align-items:center; gap:6px;">
               <span>📤</span> Upload Supporting Working Paper
             </div>
-            <div style="display:flex; align-items:center; gap:8px;">
-              <label for="arVaultCategorySelect" style="font-size:11.5px; font-weight:600; color:var(--text-muted);">Category:</label>
-              <select id="arVaultCategorySelect" style="font-size:12px; padding:3px 8px; min-height:30px; border-radius:6px; border:1px solid var(--line); background:var(--surface); color:var(--text);">
-                <option value="Reconciliation">📊 Reconciliation (GSTR-1/3B/2B)</option>
-                <option value="Financials">📑 Audited Financial Statements</option>
-                <option value="DRC-03 Challan">🧾 DRC-03 Payment Proof</option>
-                <option value="CA Notes">📝 CA Working Notes &amp; MRL</option>
-                <option value="General">📁 General Working Papers</option>
-              </select>
+            <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; flex:1; justify-content:flex-end;">
+              <div style="display:flex; align-items:center; gap:6px;">
+                <label for="arVaultCategorySelect" style="font-size:11.5px; font-weight:600; color:var(--text-muted); white-space:nowrap;">Category:</label>
+                <select id="arVaultCategorySelect" style="font-size:12px; padding:3px 8px; min-height:30px; height:30px; border-radius:6px; border:1px solid var(--line); background:var(--surface); color:var(--text);">
+                  <option value="Reconciliation">📊 Reconciliation (GSTR-1/3B/2B)</option>
+                  <option value="Financials">📑 Audited Financial Statements</option>
+                  <option value="DRC-03 Challan">🧾 DRC-03 Payment Proof</option>
+                  <option value="CA Notes">📝 CA Working Notes &amp; MRL</option>
+                  <option value="General">📁 General Working Papers</option>
+                </select>
+              </div>
+              <div style="display:flex; align-items:center; gap:6px; min-width:240px; flex:1; max-width:420px;">
+                <label for="arVaultDescriptionInput" style="font-size:11.5px; font-weight:600; color:var(--text-muted); white-space:nowrap;">Note / Comment:</label>
+                <input type="text" id="arVaultDescriptionInput" placeholder="e.g. Audited balance sheet signed, Table 8A diff..." style="font-size:12px; padding:3px 10px; min-height:30px; height:30px; border-radius:6px; border:1px solid var(--line); background:var(--surface); color:var(--text); width:100%; box-sizing:border-box;">
+              </div>
             </div>
           </div>
 
@@ -3110,12 +3116,10 @@
             <div style="font-size:13px; font-weight:700; color:var(--text); display:flex; align-items:center; gap:6px;">
               <span>📝</span> CA Audit Memo &amp; Filing Notes
             </div>
-            <div style="display:flex; align-items:center; gap:10px;">
-              <label style="display:inline-flex; align-items:center; gap:7px; font-size:12px; font-weight:600; cursor:pointer; user-select:none; color:var(--text); padding:4px 10px; border-radius:6px; background:var(--surface); border:1px solid var(--line);">
-                <input type="checkbox" id="arVaultLockToggle" style="cursor:pointer; width:15px; height:15px; min-height:15px; max-height:15px; padding:0; margin:0; accent-color:var(--accent); flex-shrink:0;">
-                <span>🔒 Lock Working Papers</span>
-              </label>
-              <button class="primary" id="arVaultSaveNotesBtn" type="button" style="min-height:30px; padding:2px 14px; font-size:12px; font-weight:600;">Save Memo</button>
+            <div>
+              <button class="primary" id="arVaultSaveNotesBtn" type="button" style="min-height:30px; padding:2px 16px; font-size:12px; font-weight:600; display:inline-flex; align-items:center; gap:6px;">
+                <span>💾</span> Save Memo
+              </button>
             </div>
           </div>
           <textarea id="arVaultNotesInput" placeholder="Record turnover reconciliation rationale, differential tax adjustments, reasons for lapsed ITC, or audit remarks for future department scrutiny..." style="width:100%; min-height:80px; font-size:12.5px; line-height:1.45; border-radius:6px; padding:8px 10px; border:1px solid var(--line); resize:vertical; background:var(--surface); color:var(--text); box-sizing:border-box;"></textarea>
@@ -6332,17 +6336,12 @@
 
         if (countPill) countPill.textContent = `${files.length} File${files.length === 1 ? '' : 's'}`;
         if (sizePill) sizePill.textContent = formatBytes(data.total_size || 0);
-        if (notesInput) notesInput.value = data.notes || '';
-        if (lockToggle) lockToggle.checked = isLocked;
-        if (lockBadge) lockBadge.style.display = isLocked ? 'inline-flex' : 'none';
-
-        if (uploadSec) {
-          uploadSec.style.opacity = isLocked ? '0.5' : '1';
-          uploadSec.style.pointerEvents = isLocked ? 'none' : 'auto';
+        if (notesInput) {
+          notesInput.value = data.notes || '';
+          notesInput.disabled = false;
         }
-        if (notesInput) notesInput.disabled = isLocked;
 
-        renderVaultFilesList(files, isLocked);
+        renderVaultFilesList(files, false);
       } catch (err) {
         if (container) {
           container.innerHTML = `<div style="padding:16px;text-align:center;color:var(--danger);font-size:12.5px;">${escapeHtml(err.message)}</div>`;
@@ -6420,16 +6419,24 @@
 
         const borderBtm = idx === files.length - 1 ? '' : 'border-bottom:1px solid var(--line);';
 
+        const descHtml = f.description
+          ? `<div style="font-size:11.5px; color:var(--text-muted); margin-top:3px; display:flex; align-items:flex-start; gap:5px;">
+               <span>💬</span>
+               <span style="font-style:italic; word-break:break-word;">${escapeHtml(f.description)}</span>
+             </div>`
+          : '';
+
         return `
-          <div style="display:flex; align-items:center; justify-content:space-between; padding:10px 14px; ${borderBtm} gap:10px; flex-wrap:wrap; background:var(--surface);">
-            <div style="display:flex; align-items:center; gap:10px; min-width:220px; flex:1;">
-              <span style="font-size:18px;">${icon}</span>
-              <div>
-                <div style="font-size:12.5px; font-weight:600; color:var(--text); word-break:break-all; display:flex; align-items:center; gap:6px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; padding:10px 14px; ${borderBtm} gap:12px; flex-wrap:wrap; background:var(--surface);">
+            <div style="display:flex; align-items:flex-start; gap:10px; min-width:220px; flex:1;">
+              <span style="font-size:20px; margin-top:2px;">${icon}</span>
+              <div style="flex:1;">
+                <div style="font-size:13px; font-weight:600; color:var(--text); word-break:break-all; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                   <span>${escapeHtml(f.filename)}</span>
                   ${lockBadge}
                 </div>
-                <div style="display:flex; align-items:center; gap:8px; font-size:11px; color:var(--text-muted); margin-top:2px;">
+                ${descHtml}
+                <div style="display:flex; align-items:center; gap:8px; font-size:11px; color:var(--text-muted); margin-top:3px;">
                   <span>${sizeStr}</span>
                   <span>•</span>
                   ${catBadge}
@@ -6450,14 +6457,12 @@
 
     async function handleVaultUpload(fileList) {
       if (!currentVaultAccount || !currentVaultFy || !fileList || fileList.length === 0) return;
-      if (currentVaultData && currentVaultData.is_locked) {
-        showToast('Working papers are locked. Unlock before uploading new files.');
-        return;
-      }
 
       const prog = document.getElementById('arVaultUploadProgress');
       const catSelect = document.getElementById('arVaultCategorySelect');
+      const descInput = document.getElementById('arVaultDescriptionInput');
       const category = catSelect ? catSelect.value : 'General';
+      const description = descInput ? descInput.value.trim() : '';
 
       if (prog) {
         prog.style.display = 'block';
@@ -6471,6 +6476,7 @@
         const formData = new FormData();
         formData.append('file', file);
         formData.append('category', category);
+        formData.append('description', description);
 
         try {
           const res = await fetch(`/api/annual-returns/${encodeURIComponent(currentVaultAccount)}/${encodeURIComponent(currentVaultFy)}/upload`, {
@@ -6492,6 +6498,7 @@
 
       if (successCount > 0) {
         showToast(`Successfully uploaded ${successCount} file(s).`);
+        if (descInput) descInput.value = '';
         await loadVaultData(currentVaultAccount, currentVaultFy);
         await loadAnnualReturns();
       } else {
@@ -6539,18 +6546,16 @@
     async function saveVaultNotes() {
       if (!currentVaultAccount || !currentVaultFy) return;
       const notesInput = document.getElementById('arVaultNotesInput');
-      const lockToggle = document.getElementById('arVaultLockToggle');
       const notes = notesInput ? notesInput.value.trim() : '';
-      const isLocked = lockToggle ? lockToggle.checked : false;
 
       try {
         const res = await fetch(`/api/annual-returns/${encodeURIComponent(currentVaultAccount)}/${encodeURIComponent(currentVaultFy)}/notes`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ notes: notes, is_locked: isLocked }),
+          body: JSON.stringify({ notes: notes, is_locked: false }),
         });
         if (res.ok) {
-          showToast(isLocked ? 'Audit memo saved and working papers LOCKED.' : 'Audit memo saved successfully.');
+          showToast('Audit memo saved successfully.');
           await loadVaultData(currentVaultAccount, currentVaultFy);
           await loadAnnualReturns();
         } else {

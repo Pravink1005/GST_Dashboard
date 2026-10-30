@@ -190,6 +190,7 @@ CREATE TABLE IF NOT EXISTS annual_return_attachments (
     account_id TEXT NOT NULL,
     financial_year TEXT NOT NULL,
     category TEXT NOT NULL DEFAULT 'General',
+    description TEXT NOT NULL DEFAULT '',
     filename TEXT NOT NULL,
     storage_filename TEXT NOT NULL,
     relative_path TEXT NOT NULL,
@@ -249,6 +250,10 @@ def initialize_database(path: Path | None = None) -> None:
         if "is_locked" not in ar_columns:
             connection.execute(
                 "ALTER TABLE annual_return_attachments ADD COLUMN is_locked INTEGER NOT NULL DEFAULT 0"
+            )
+        if "description" not in ar_columns:
+            connection.execute(
+                "ALTER TABLE annual_return_attachments ADD COLUMN description TEXT NOT NULL DEFAULT ''"
             )
         notice_columns = {
             row["name"]
@@ -1921,7 +1926,7 @@ def api_get_annual_return_files(account_id: str, financial_year: str) -> dict[st
     initialize_database(DATABASE_PATH)
     with connect_database(DATABASE_PATH) as connection:
         rows = connection.execute(
-            """SELECT id, account_id, financial_year, category, filename, storage_filename,
+            """SELECT id, account_id, financial_year, category, description, filename, storage_filename,
                       relative_path, file_size, mime_type, sha256, is_locked, uploaded_at
                FROM annual_return_attachments
                WHERE lower(account_id) = lower(?) AND financial_year = ?
@@ -1975,19 +1980,13 @@ async def api_upload_annual_return_file(
     financial_year: str,
     file: UploadFile = File(...),
     category: str = Form("General"),
+    description: str = Form(""),
 ) -> dict[str, Any]:
     account_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", account_id.strip())
     fy_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", financial_year.strip())
     initialize_database(DATABASE_PATH)
 
-    with connect_database(DATABASE_PATH) as connection:
-        locked_check = connection.execute(
-            """SELECT is_locked FROM annual_return_notes
-               WHERE lower(account_id) = lower(?) AND financial_year = ?""",
-            (account_safe, financial_year.strip()),
-        ).fetchone()
-        if locked_check and locked_check["is_locked"]:
-            raise HTTPException(status_code=400, detail="Working papers are locked for this Financial Year.")
+    # Per-file lock model: users can always upload additional working papers
 
     orig_name = Path(file.filename or "upload").name
     ext = Path(orig_name).suffix.lower()
@@ -2028,9 +2027,9 @@ async def api_upload_annual_return_file(
     with connect_database(DATABASE_PATH) as connection:
         cur = connection.execute(
             """INSERT INTO annual_return_attachments
-               (account_id, financial_year, category, filename, storage_filename, relative_path, file_size, mime_type, sha256, uploaded_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (account_safe, financial_year.strip(), category.strip() or "General", orig_name, storage_name, rel_path, file_size, mime_type, sha_val, now),
+               (account_id, financial_year, category, description, filename, storage_filename, relative_path, file_size, mime_type, sha256, is_locked, uploaded_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)""",
+            (account_safe, financial_year.strip(), category.strip() or "General", description.strip(), orig_name, storage_name, rel_path, file_size, mime_type, sha_val, now),
         )
         att_id = cur.lastrowid
         connection.commit()
@@ -2042,6 +2041,7 @@ async def api_upload_annual_return_file(
         "filename": orig_name,
         "file_size": file_size,
         "category": category.strip() or "General",
+        "description": description.strip(),
     }
 
 
@@ -2085,13 +2085,7 @@ def api_delete_annual_return_attachment(
     account_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", account_id.strip())
     initialize_database(DATABASE_PATH)
     with connect_database(DATABASE_PATH) as connection:
-        locked_check = connection.execute(
-            """SELECT is_locked FROM annual_return_notes
-               WHERE lower(account_id) = lower(?) AND financial_year = ?""",
-            (account_safe, financial_year.strip()),
-        ).fetchone()
-        if locked_check and locked_check["is_locked"]:
-            raise HTTPException(status_code=400, detail="Working papers are locked. Unlock before deleting files.")
+        # Single file lock check is performed on the specific file record below
 
         row = connection.execute(
             """SELECT filename, relative_path, is_locked
@@ -2192,7 +2186,7 @@ def api_export_annual_return_binder_zip(
 
     with connect_database(DATABASE_PATH) as connection:
         attachments = connection.execute(
-            """SELECT category, filename, relative_path, file_size, sha256, uploaded_at
+            """SELECT category, description, filename, relative_path, file_size, sha256, is_locked, uploaded_at
                FROM annual_return_attachments
                WHERE lower(account_id) = lower(?) AND financial_year = ?
                ORDER BY category ASC, filename ASC""",
@@ -2242,7 +2236,9 @@ def api_export_annual_return_binder_zip(
                 cat_folder = re.sub(r"[^A-Za-z0-9_.-]", "_", att["category"] or "General")
                 arc_name = f"Working_Papers/{cat_folder}/{att['filename']}"
                 zip_file.write(src, arcname=arc_name)
-                manifest_lines.append(f"[{att['category']}] {att['filename']} | Size: {att['file_size']}B | SHA-256: {att['sha256'][:16]}...")
+                desc_str = f" | Note: {att['description']}" if att['description'] else ""
+                lock_str = " [LOCKED]" if att['is_locked'] else ""
+                manifest_lines.append(f"[{att['category']}]{lock_str} {att['filename']}{desc_str} | Size: {att['file_size']}B | SHA-256: {att['sha256'][:16]}...")
 
         # 3. Add Manifest Summary
         zip_file.writestr("AUDIT_BINDER_SUMMARY.txt", "\n".join(manifest_lines))
