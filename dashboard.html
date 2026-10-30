@@ -3110,23 +3110,7 @@
           </div>
         </div>
 
-        <!-- CA Audit Memo & Notes Section -->
-        <div style="background:var(--surface-subtle); border:1px solid var(--line); border-radius:10px; padding:14px 16px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
-            <div style="font-size:13px; font-weight:700; color:var(--text); display:flex; align-items:center; gap:6px;">
-              <span>📝</span> CA Audit Memo &amp; Filing Notes
-            </div>
-            <div>
-              <button class="primary" id="arVaultSaveNotesBtn" type="button" style="min-height:30px; padding:2px 16px; font-size:12px; font-weight:600; display:inline-flex; align-items:center; gap:6px;">
-                <span>💾</span> Save Memo
-              </button>
-            </div>
-          </div>
-          <textarea id="arVaultNotesInput" placeholder="Record turnover reconciliation rationale, differential tax adjustments, reasons for lapsed ITC, or audit remarks for future department scrutiny..." style="width:100%; min-height:80px; font-size:12.5px; line-height:1.45; border-radius:6px; padding:8px 10px; border:1px solid var(--line); resize:vertical; background:var(--surface); color:var(--text); box-sizing:border-box;"></textarea>
-          <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">
-            💡 <em>Tip: These notes will be included directly in the 1-click exported Audit Binder summary text file.</em>
-          </div>
-        </div>
+
       </div>
 
       <div class="modal-footer" style="padding:12px 20px; border-top:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; flex-shrink:0; background:var(--surface);">
@@ -6082,14 +6066,9 @@
           ? `<span class="status-pill success" style="padding:2px 8px;font-size:11px;font-weight:600;"><span class="status-dot">●</span><span>📁 ${count} File${count === 1 ? '' : 's'}</span></span>`
           : `<span class="status-pill neutral" style="padding:2px 8px;font-size:11px;color:var(--text-muted);"><span class="status-dot">○</span><span>📁 0 Files</span></span>`;
 
-        const lockIcon = row.is_locked ? '<span title="Working papers locked" style="font-size:12px;">🔒</span>' : '';
-        const notesDot = row.has_notes ? '<span title="Has CA Audit Notes" style="font-size:11px;color:var(--accent);">📝</span>' : '';
-
         const vaultCell = `
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
             ${countBadge}
-            ${lockIcon}
-            ${notesDot}
             <button class="table-action" type="button" onclick="openAnnualReturnVault('${escapeHtml(row.account_id)}', '${escapeHtml(row.financial_year)}')" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;padding:2px 8px;height:24px;">
               <span>📤</span> Vault
             </button>
@@ -6316,9 +6295,6 @@
       const container = document.getElementById('arVaultFileListContainer');
       const countPill = document.getElementById('arVaultFileCountPill');
       const sizePill = document.getElementById('arVaultTotalSize');
-      const notesInput = document.getElementById('arVaultNotesInput');
-      const lockToggle = document.getElementById('arVaultLockToggle');
-      const lockBadge = document.getElementById('arVaultLockBadge');
       const uploadSec = document.getElementById('arVaultUploadSection');
 
       if (container) {
@@ -6336,10 +6312,6 @@
 
         if (countPill) countPill.textContent = `${files.length} File${files.length === 1 ? '' : 's'}`;
         if (sizePill) sizePill.textContent = formatBytes(data.total_size || 0);
-        if (notesInput) {
-          notesInput.value = data.notes || '';
-          notesInput.disabled = false;
-        }
 
         renderVaultFilesList(files, false);
       } catch (err) {
@@ -6543,28 +6515,7 @@
       }
     };
 
-    async function saveVaultNotes() {
-      if (!currentVaultAccount || !currentVaultFy) return;
-      const notesInput = document.getElementById('arVaultNotesInput');
-      const notes = notesInput ? notesInput.value.trim() : '';
 
-      try {
-        const res = await fetch(`/api/annual-returns/${encodeURIComponent(currentVaultAccount)}/${encodeURIComponent(currentVaultFy)}/notes`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ notes: notes, is_locked: false }),
-        });
-        if (res.ok) {
-          showToast('Audit memo saved successfully.');
-          await loadVaultData(currentVaultAccount, currentVaultFy);
-          await loadAnnualReturns();
-        } else {
-          showToast('Could not save notes.');
-        }
-      } catch (err) {
-        showToast(`Error: ${err.message}`);
-      }
-    }
 
     const closeVaultBtn = document.getElementById('closeArVaultModalBtn');
     if (closeVaultBtn) closeVaultBtn.addEventListener('click', closeAnnualReturnVault);
@@ -6608,8 +6559,7 @@
       });
     }
 
-    const saveNotesBtn = document.getElementById('arVaultSaveNotesBtn');
-    if (saveNotesBtn) saveNotesBtn.addEventListener('click', saveVaultNotes);
+
 
     const exportZipBtn = document.getElementById('arVaultExportZipBtn');
     if (exportZipBtn) {
