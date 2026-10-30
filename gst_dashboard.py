@@ -196,6 +196,7 @@ CREATE TABLE IF NOT EXISTS annual_return_attachments (
     file_size INTEGER NOT NULL DEFAULT 0,
     mime_type TEXT NOT NULL DEFAULT '',
     sha256 TEXT NOT NULL DEFAULT '',
+    is_locked INTEGER NOT NULL DEFAULT 0,
     uploaded_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_ar_attachments_acc_fy
@@ -240,6 +241,14 @@ def initialize_database(path: Path | None = None) -> None:
         if "est_seconds_left" not in job_columns:
             connection.execute(
                 "ALTER TABLE portal_jobs ADD COLUMN est_seconds_left INTEGER NOT NULL DEFAULT 0"
+            )
+        ar_columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(annual_return_attachments)")
+        }
+        if "is_locked" not in ar_columns:
+            connection.execute(
+                "ALTER TABLE annual_return_attachments ADD COLUMN is_locked INTEGER NOT NULL DEFAULT 0"
             )
         notice_columns = {
             row["name"]
@@ -1913,7 +1922,7 @@ def api_get_annual_return_files(account_id: str, financial_year: str) -> dict[st
     with connect_database(DATABASE_PATH) as connection:
         rows = connection.execute(
             """SELECT id, account_id, financial_year, category, filename, storage_filename,
-                      relative_path, file_size, mime_type, sha256, uploaded_at
+                      relative_path, file_size, mime_type, sha256, is_locked, uploaded_at
                FROM annual_return_attachments
                WHERE lower(account_id) = lower(?) AND financial_year = ?
                ORDER BY uploaded_at DESC, id DESC""",
@@ -1930,8 +1939,9 @@ def api_get_annual_return_files(account_id: str, financial_year: str) -> dict[st
     files_list = []
     for r in rows:
         d = dict(r)
-        target = (BASE_DIR / d["relative_path"]).resolve()
+        target = resolve_ar_attachment_path(d["relative_path"])
         d["exists_on_disk"] = target.is_file()
+        d["is_locked"] = bool(d.get("is_locked", 0))
         files_list.append(d)
 
     return {
@@ -2084,13 +2094,15 @@ def api_delete_annual_return_attachment(
             raise HTTPException(status_code=400, detail="Working papers are locked. Unlock before deleting files.")
 
         row = connection.execute(
-            """SELECT filename, relative_path
+            """SELECT filename, relative_path, is_locked
                FROM annual_return_attachments
                WHERE id = ? AND lower(account_id) = lower(?) AND financial_year = ?""",
             (file_id, account_safe, financial_year.strip()),
         ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Attachment record not found.")
+        if row["is_locked"]:
+            raise HTTPException(status_code=400, detail="This file is locked. Unlock it before deleting.")
 
         target_path = resolve_ar_attachment_path(row["relative_path"])
         if target_path.is_file() and target_path.is_relative_to(DOWNLOADS_DIR.resolve()):
@@ -2105,6 +2117,39 @@ def api_delete_annual_return_attachment(
     return {
         "status": "ok",
         "message": f"Deleted {row['filename']}",
+    }
+
+
+@app.post("/api/annual-returns/{account_id}/{financial_year}/files/{file_id}/toggle-lock")
+def api_toggle_annual_return_file_lock(
+    account_id: str,
+    financial_year: str,
+    file_id: int,
+) -> dict[str, Any]:
+    account_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", account_id.strip())
+    initialize_database(DATABASE_PATH)
+    with connect_database(DATABASE_PATH) as connection:
+        row = connection.execute(
+            """SELECT id, filename, is_locked FROM annual_return_attachments
+               WHERE id = ? AND lower(account_id) = lower(?) AND financial_year = ?""",
+            (file_id, account_safe, financial_year.strip()),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Attachment record not found.")
+
+        new_status = 0 if row["is_locked"] else 1
+        connection.execute(
+            "UPDATE annual_return_attachments SET is_locked = ? WHERE id = ?",
+            (new_status, file_id),
+        )
+        connection.commit()
+
+    return {
+        "status": "ok",
+        "file_id": file_id,
+        "filename": row["filename"],
+        "is_locked": bool(new_status),
+        "message": f"{'Locked' if new_status else 'Unlocked'} {row['filename']}",
     }
 
 

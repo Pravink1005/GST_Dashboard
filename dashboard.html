@@ -6387,11 +6387,37 @@
         const icon = getVaultFileIcon(f.filename);
         const sizeStr = formatBytes(f.file_size);
         const catBadge = `<span class="tag" style="font-size:10.5px;padding:1px 6px;">${escapeHtml(f.category || 'General')}</span>`;
-        const delBtn = isLocked ? '' : `
-          <button type="button" class="btn-xs btn-xs-danger" onclick="deleteVaultFile(${f.id})" title="Delete file" style="height:26px;padding:0 8px;">
-            🗑 Delete
-          </button>
-        `;
+        const lockBadge = f.is_locked
+          ? '<span class="status-pill neutral" style="font-size:10px;padding:1px 6px;display:inline-flex;align-items:center;gap:3px;" title="This file is locked and protected from deletion">🔒 Locked</span>'
+          : '';
+
+        let actionsHtml = '';
+        if (isLocked) {
+          actionsHtml = `
+            <a href="/api/annual-returns/${encodeURIComponent(f.account_id)}/${encodeURIComponent(f.financial_year)}/download/${f.id}" class="download-button" download style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;padding:2px 8px;height:26px;">
+              ⬇ Download
+            </a>
+          `;
+        } else {
+          const lockBtn = `
+            <button type="button" class="btn-xs" onclick="toggleVaultFileLock(${f.id})" title="${f.is_locked ? 'Unlock this file to allow changes/deletion' : 'Lock this file to protect from deletion'}" style="height:26px;padding:0 8px;font-size:11px;display:inline-flex;align-items:center;gap:3px;">
+              ${f.is_locked ? '🔓 Unlock' : '🔒 Lock'}
+            </button>
+          `;
+          const delBtn = f.is_locked ? '' : `
+            <button type="button" class="btn-xs btn-xs-danger" onclick="deleteVaultFile(${f.id})" title="Delete file" style="height:26px;padding:0 8px;">
+              🗑 Delete
+            </button>
+          `;
+          actionsHtml = `
+            <a href="/api/annual-returns/${encodeURIComponent(f.account_id)}/${encodeURIComponent(f.financial_year)}/download/${f.id}" class="download-button" download style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;padding:2px 8px;height:26px;">
+              ⬇ Download
+            </a>
+            ${lockBtn}
+            ${delBtn}
+          `;
+        }
+
         const borderBtm = idx === files.length - 1 ? '' : 'border-bottom:1px solid var(--line);';
 
         return `
@@ -6399,7 +6425,10 @@
             <div style="display:flex; align-items:center; gap:10px; min-width:220px; flex:1;">
               <span style="font-size:18px;">${icon}</span>
               <div>
-                <div style="font-size:12.5px; font-weight:600; color:var(--text); word-break:break-all;">${escapeHtml(f.filename)}</div>
+                <div style="font-size:12.5px; font-weight:600; color:var(--text); word-break:break-all; display:flex; align-items:center; gap:6px;">
+                  <span>${escapeHtml(f.filename)}</span>
+                  ${lockBadge}
+                </div>
                 <div style="display:flex; align-items:center; gap:8px; font-size:11px; color:var(--text-muted); margin-top:2px;">
                   <span>${sizeStr}</span>
                   <span>•</span>
@@ -6409,11 +6438,8 @@
                 </div>
               </div>
             </div>
-            <div style="display:flex; align-items:center; gap:8px;">
-              <a href="/api/annual-returns/${encodeURIComponent(f.account_id)}/${encodeURIComponent(f.financial_year)}/download/${f.id}" class="download-button" download style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;padding:2px 8px;height:26px;">
-                ⬇ Download
-              </a>
-              ${delBtn}
+            <div style="display:flex; align-items:center; gap:6px;">
+              ${actionsHtml}
             </div>
           </div>
         `;
@@ -6472,6 +6498,24 @@
         showToast(`Upload failed: ${errorMsg}`);
       }
     }
+
+    window.toggleVaultFileLock = async function(fileId) {
+      if (!currentVaultAccount || !currentVaultFy) return;
+      try {
+        const res = await fetch(`/api/annual-returns/${encodeURIComponent(currentVaultAccount)}/${encodeURIComponent(currentVaultFy)}/files/${fileId}/toggle-lock`, {
+          method: 'POST',
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          showToast(data.message || (data.is_locked ? 'File locked' : 'File unlocked'));
+          await loadVaultData(currentVaultAccount, currentVaultFy);
+        } else {
+          showToast(`Could not update lock: ${data.detail || 'Error'}`);
+        }
+      } catch (err) {
+        showToast(`Error updating file lock: ${err.message}`);
+      }
+    };
 
     window.deleteVaultFile = async function(fileId) {
       if (!confirm('Are you sure you want to delete this working paper?')) return;

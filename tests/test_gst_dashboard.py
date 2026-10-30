@@ -1868,3 +1868,30 @@ def test_annual_return_vault_lifecycle(tmp_path, monkeypatch):
 
     res_final_list = client.get(f"/api/annual-returns/{account_id}/{fy}/files")
     assert res_final_list.json()["total_files"] == 1
+
+    # 12. Test single file lock toggle
+    res_toggle = client.post(f"/api/annual-returns/{account_id}/{fy}/files/{file_id2}/toggle-lock")
+    assert res_toggle.status_code == 200
+    assert res_toggle.json()["is_locked"] is True
+
+    # 13. Verify single file shows locked in files list
+    res_check = client.get(f"/api/annual-returns/{account_id}/{fy}/files")
+    f2 = next(f for f in res_check.json()["files"] if f["id"] == file_id2)
+    assert f2["is_locked"] is True
+
+    # 14. Attempt to delete individually locked file should fail
+    res_del_locked = client.delete(f"/api/annual-returns/{account_id}/{fy}/files/{file_id2}")
+    assert res_del_locked.status_code == 400
+    assert "locked" in res_del_locked.json()["detail"].lower()
+
+    # 15. Toggle unlock on single file
+    res_toggle_off = client.post(f"/api/annual-returns/{account_id}/{fy}/files/{file_id2}/toggle-lock")
+    assert res_toggle_off.status_code == 200
+    assert res_toggle_off.json()["is_locked"] is False
+
+    # 16. Now deletion should succeed
+    res_del_unlocked = client.delete(f"/api/annual-returns/{account_id}/{fy}/files/{file_id2}")
+    assert res_del_unlocked.status_code == 200
+
+    res_empty = client.get(f"/api/annual-returns/{account_id}/{fy}/files")
+    assert res_empty.json()["total_files"] == 0
