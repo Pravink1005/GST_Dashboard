@@ -15,7 +15,9 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException
+import hashlib
+import time
+from fastapi import FastAPI, HTTPException, File, UploadFile, Form
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
@@ -183,6 +185,30 @@ CREATE TABLE IF NOT EXISTS case_events (
 );
 CREATE INDEX IF NOT EXISTS idx_case_events_acc_nid
     ON case_events(account_id, notice_id);
+CREATE TABLE IF NOT EXISTS annual_return_attachments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL,
+    financial_year TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'General',
+    filename TEXT NOT NULL,
+    storage_filename TEXT NOT NULL,
+    relative_path TEXT NOT NULL,
+    file_size INTEGER NOT NULL DEFAULT 0,
+    mime_type TEXT NOT NULL DEFAULT '',
+    sha256 TEXT NOT NULL DEFAULT '',
+    uploaded_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ar_attachments_acc_fy
+    ON annual_return_attachments(account_id, financial_year);
+CREATE TABLE IF NOT EXISTS annual_return_notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL,
+    financial_year TEXT NOT NULL,
+    notes_text TEXT NOT NULL DEFAULT '',
+    is_locked INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    UNIQUE(account_id, financial_year)
+);
 """
 
 
@@ -243,6 +269,11 @@ class AccountCredentialsPayload(BaseModel):
 class AccountUpdatePayload(BaseModel):
     password: str = Field(min_length=1, max_length=512)
 
+
+
+class AnnualReturnNotesPayload(BaseModel):
+    notes: str = Field(default="", max_length=5000)
+    is_locked: bool = Field(default=False)
 
 
 class PortalCaptchaSolvePayload(BaseModel):
@@ -1785,9 +1816,38 @@ def api_annual_returns(account: str = "") -> dict[str, Any]:
                    ORDER BY financial_year DESC, return_type ASC"""
             ).fetchall()
 
+        # Query attachment counts and lock status
+        att_counts = {}
+        for r in connection.execute(
+            """SELECT lower(account_id) as acc, financial_year, COUNT(*) as cnt
+               FROM annual_return_attachments
+               GROUP BY lower(account_id), financial_year"""
+        ):
+            att_counts[(r["acc"], r["financial_year"])] = r["cnt"]
+
+        notes_info = {}
+        for r in connection.execute(
+            """SELECT lower(account_id) as acc, financial_year, is_locked, notes_text
+               FROM annual_return_notes"""
+        ):
+            notes_info[(r["acc"], r["financial_year"])] = {
+                "is_locked": bool(r["is_locked"]),
+                "has_notes": bool((r["notes_text"] or "").strip()),
+            }
+
+        annual_returns_list = []
+        for row in rows:
+            d = dict(row)
+            key = (d["account_id"].lower(), d["financial_year"])
+            d["attachment_count"] = att_counts.get(key, 0)
+            n_data = notes_info.get(key, {"is_locked": False, "has_notes": False})
+            d["is_locked"] = n_data["is_locked"]
+            d["has_notes"] = n_data["has_notes"]
+            annual_returns_list.append(d)
+
     return {
         "status": "ok",
-        "annual_returns": [dict(row) for row in rows],
+        "annual_returns": annual_returns_list,
     }
 
 
@@ -1836,6 +1896,317 @@ def api_download_annual_return_pdf(
         media_type="application/pdf",
         filename=file_path.name,
         content_disposition_type="inline" if inline else "attachment",
+    )
+
+
+ALLOWED_AR_EXTENSIONS = {
+    ".xlsx", ".xls", ".csv", ".pdf", ".doc", ".docx",
+    ".txt", ".png", ".jpg", ".jpeg", ".zip"
+}
+
+
+@app.get("/api/annual-returns/{account_id}/{financial_year}/files")
+def api_get_annual_return_files(account_id: str, financial_year: str) -> dict[str, Any]:
+    account_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", account_id.strip())
+    fy_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", financial_year.strip())
+    initialize_database(DATABASE_PATH)
+    with connect_database(DATABASE_PATH) as connection:
+        rows = connection.execute(
+            """SELECT id, account_id, financial_year, category, filename, storage_filename,
+                      relative_path, file_size, mime_type, sha256, uploaded_at
+               FROM annual_return_attachments
+               WHERE lower(account_id) = lower(?) AND financial_year = ?
+               ORDER BY uploaded_at DESC, id DESC""",
+            (account_safe, financial_year.strip()),
+        ).fetchall()
+
+        note_row = connection.execute(
+            """SELECT notes_text, is_locked, updated_at
+               FROM annual_return_notes
+               WHERE lower(account_id) = lower(?) AND financial_year = ?""",
+            (account_safe, financial_year.strip()),
+        ).fetchone()
+
+    files_list = []
+    for r in rows:
+        d = dict(r)
+        target = (BASE_DIR / d["relative_path"]).resolve()
+        d["exists_on_disk"] = target.is_file()
+        files_list.append(d)
+
+    return {
+        "status": "ok",
+        "account_id": account_safe,
+        "financial_year": financial_year.strip(),
+        "total_files": len(files_list),
+        "total_size": sum(f["file_size"] for f in files_list),
+        "files": files_list,
+        "notes": note_row["notes_text"] if note_row else "",
+        "is_locked": bool(note_row["is_locked"]) if note_row else False,
+    }
+
+
+def resolve_ar_attachment_path(rel_str: str) -> Path:
+    p = Path(rel_str)
+    if p.is_absolute():
+        return p.resolve()
+    cand_dl = (DOWNLOADS_DIR / p).resolve()
+    if cand_dl.is_file():
+        return cand_dl
+    cand_base = (BASE_DIR / p).resolve()
+    if cand_base.is_file():
+        return cand_base
+    return cand_dl
+
+
+@app.post("/api/annual-returns/{account_id}/{financial_year}/upload")
+async def api_upload_annual_return_file(
+    account_id: str,
+    financial_year: str,
+    file: UploadFile = File(...),
+    category: str = Form("General"),
+) -> dict[str, Any]:
+    account_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", account_id.strip())
+    fy_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", financial_year.strip())
+    initialize_database(DATABASE_PATH)
+
+    with connect_database(DATABASE_PATH) as connection:
+        locked_check = connection.execute(
+            """SELECT is_locked FROM annual_return_notes
+               WHERE lower(account_id) = lower(?) AND financial_year = ?""",
+            (account_safe, financial_year.strip()),
+        ).fetchone()
+        if locked_check and locked_check["is_locked"]:
+            raise HTTPException(status_code=400, detail="Working papers are locked for this Financial Year.")
+
+    orig_name = Path(file.filename or "upload").name
+    ext = Path(orig_name).suffix.lower()
+    if ext not in ALLOWED_AR_EXTENSIONS:
+        raise HTTPException(status_code=400, detail=f"File extension '{ext}' is not permitted.")
+
+    vault_dir = DOWNLOADS_DIR / account_safe / "Annual_Return" / fy_safe / "Working_Papers"
+    vault_dir.mkdir(parents=True, exist_ok=True)
+
+    base_stem = re.sub(r"[^A-Za-z0-9_.-]", "_", Path(orig_name).stem) or "file"
+    storage_name = f"{base_stem}{ext}"
+    target_path = vault_dir / storage_name
+    counter = 1
+    while target_path.exists():
+        storage_name = f"{base_stem}_{int(time.time())}_{counter}{ext}"
+        target_path = vault_dir / storage_name
+        counter += 1
+
+    hasher = hashlib.sha256()
+    file_size = 0
+    with target_path.open("wb") as out_f:
+        while chunk := await file.read(65536):
+            hasher.update(chunk)
+            out_f.write(chunk)
+            file_size += len(chunk)
+
+    sha_val = hasher.hexdigest()
+    try:
+        rel_path = str(target_path.relative_to(DOWNLOADS_DIR)).replace("\\", "/")
+    except ValueError:
+        try:
+            rel_path = str(target_path.relative_to(BASE_DIR)).replace("\\", "/")
+        except ValueError:
+            rel_path = str(target_path).replace("\\", "/")
+    mime_type = file.content_type or "application/octet-stream"
+    now = utc_now()
+
+    with connect_database(DATABASE_PATH) as connection:
+        cur = connection.execute(
+            """INSERT INTO annual_return_attachments
+               (account_id, financial_year, category, filename, storage_filename, relative_path, file_size, mime_type, sha256, uploaded_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (account_safe, financial_year.strip(), category.strip() or "General", orig_name, storage_name, rel_path, file_size, mime_type, sha_val, now),
+        )
+        att_id = cur.lastrowid
+        connection.commit()
+
+    return {
+        "status": "ok",
+        "message": f"Successfully uploaded {orig_name}",
+        "file_id": att_id,
+        "filename": orig_name,
+        "file_size": file_size,
+        "category": category.strip() or "General",
+    }
+
+
+@app.get("/api/annual-returns/{account_id}/{financial_year}/download/{file_id}")
+def api_download_annual_return_attachment(
+    account_id: str,
+    financial_year: str,
+    file_id: int,
+) -> FileResponse:
+    account_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", account_id.strip())
+    initialize_database(DATABASE_PATH)
+    with connect_database(DATABASE_PATH) as connection:
+        row = connection.execute(
+            """SELECT filename, storage_filename, relative_path, mime_type
+               FROM annual_return_attachments
+               WHERE id = ? AND lower(account_id) = lower(?) AND financial_year = ?""",
+            (file_id, account_safe, financial_year.strip()),
+        ).fetchone()
+
+    if not row:
+        raise HTTPException(status_code=404, detail="Attachment record not found.")
+
+    target_path = resolve_ar_attachment_path(row["relative_path"])
+    if not target_path.is_file() or not target_path.is_relative_to(DOWNLOADS_DIR.resolve()):
+        raise HTTPException(status_code=404, detail="Physical file missing on disk.")
+
+    return FileResponse(
+        target_path,
+        media_type=row["mime_type"] or "application/octet-stream",
+        filename=row["filename"],
+        content_disposition_type="attachment",
+    )
+
+
+@app.delete("/api/annual-returns/{account_id}/{financial_year}/files/{file_id}")
+def api_delete_annual_return_attachment(
+    account_id: str,
+    financial_year: str,
+    file_id: int,
+) -> dict[str, Any]:
+    account_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", account_id.strip())
+    initialize_database(DATABASE_PATH)
+    with connect_database(DATABASE_PATH) as connection:
+        locked_check = connection.execute(
+            """SELECT is_locked FROM annual_return_notes
+               WHERE lower(account_id) = lower(?) AND financial_year = ?""",
+            (account_safe, financial_year.strip()),
+        ).fetchone()
+        if locked_check and locked_check["is_locked"]:
+            raise HTTPException(status_code=400, detail="Working papers are locked. Unlock before deleting files.")
+
+        row = connection.execute(
+            """SELECT filename, relative_path
+               FROM annual_return_attachments
+               WHERE id = ? AND lower(account_id) = lower(?) AND financial_year = ?""",
+            (file_id, account_safe, financial_year.strip()),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Attachment record not found.")
+
+        target_path = resolve_ar_attachment_path(row["relative_path"])
+        if target_path.is_file() and target_path.is_relative_to(DOWNLOADS_DIR.resolve()):
+            try:
+                target_path.unlink()
+            except OSError:
+                pass
+
+        connection.execute("DELETE FROM annual_return_attachments WHERE id = ?", (file_id,))
+        connection.commit()
+
+    return {
+        "status": "ok",
+        "message": f"Deleted {row['filename']}",
+    }
+
+
+@app.post("/api/annual-returns/{account_id}/{financial_year}/notes")
+def api_update_annual_return_notes(
+    account_id: str,
+    financial_year: str,
+    payload: AnnualReturnNotesPayload,
+) -> dict[str, Any]:
+    account_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", account_id.strip())
+    initialize_database(DATABASE_PATH)
+    now = utc_now()
+    with connect_database(DATABASE_PATH) as connection:
+        connection.execute(
+            """INSERT INTO annual_return_notes (account_id, financial_year, notes_text, is_locked, updated_at)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(account_id, financial_year) DO UPDATE SET
+                   notes_text = excluded.notes_text,
+                   is_locked = excluded.is_locked,
+                   updated_at = excluded.updated_at""",
+            (account_safe, financial_year.strip(), payload.notes.strip(), 1 if payload.is_locked else 0, now),
+        )
+        connection.commit()
+
+    return {
+        "status": "ok",
+        "notes": payload.notes.strip(),
+        "is_locked": payload.is_locked,
+    }
+
+
+@app.get("/api/annual-returns/{account_id}/{financial_year}/export-zip")
+def api_export_annual_return_binder_zip(
+    account_id: str,
+    financial_year: str,
+) -> FileResponse:
+    account_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", account_id.strip())
+    fy_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", financial_year.strip())
+    initialize_database(DATABASE_PATH)
+
+    with connect_database(DATABASE_PATH) as connection:
+        attachments = connection.execute(
+            """SELECT category, filename, relative_path, file_size, sha256, uploaded_at
+               FROM annual_return_attachments
+               WHERE lower(account_id) = lower(?) AND financial_year = ?
+               ORDER BY category ASC, filename ASC""",
+            (account_safe, financial_year.strip()),
+        ).fetchall()
+
+        note_row = connection.execute(
+            """SELECT notes_text, is_locked, updated_at
+               FROM annual_return_notes
+               WHERE lower(account_id) = lower(?) AND financial_year = ?""",
+            (account_safe, financial_year.strip()),
+        ).fetchone()
+
+    archives_dir = APP_DATA_DIR / "archives"
+    archives_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = archives_dir / f"GST_Audit_Binder_{account_safe}_{fy_safe}.zip"
+
+    manifest_lines = [
+        "GST ANNUAL RETURN AUDIT BINDER & WORKING PAPERS DOSSIER",
+        "=" * 60,
+        f"Taxpayer Profile : {account_safe}",
+        f"Financial Year   : {financial_year.strip()}",
+        f"Generated At     : {datetime.now().strftime('%d-%b-%Y %H:%M:%S')}",
+        f"Dossier Status   : {'LOCKED (Finalized)' if (note_row and note_row['is_locked']) else 'ACTIVE (Draft/Open)'}",
+        "",
+        "CA AUDIT MEMO / FILING NOTES:",
+        "-" * 60,
+        note_row["notes_text"] if (note_row and note_row["notes_text"]) else "(No specific notes recorded)",
+        "",
+        "INDEX OF ATTACHED WORKING PAPERS & EVIDENCE:",
+        "-" * 60,
+    ]
+
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zip_file:
+        # 1. Add Portal Filed PDFs if available
+        ar_dir = DOWNLOADS_DIR / account_safe / "Annual_Return"
+        if ar_dir.is_dir():
+            for pdf in ar_dir.glob("*.pdf"):
+                if fy_safe in pdf.name or fy_safe.replace("-", "_") in pdf.name:
+                    zip_file.write(pdf, arcname=f"Portal_Filings/{pdf.name}")
+                    manifest_lines.append(f"[Portal Filing] {pdf.name} ({pdf.stat().st_size} bytes)")
+
+        # 2. Add Working Papers
+        for att in attachments:
+            src = resolve_ar_attachment_path(att["relative_path"])
+            if src.is_file() and src.is_relative_to(DOWNLOADS_DIR.resolve()):
+                cat_folder = re.sub(r"[^A-Za-z0-9_.-]", "_", att["category"] or "General")
+                arc_name = f"Working_Papers/{cat_folder}/{att['filename']}"
+                zip_file.write(src, arcname=arc_name)
+                manifest_lines.append(f"[{att['category']}] {att['filename']} | Size: {att['file_size']}B | SHA-256: {att['sha256'][:16]}...")
+
+        # 3. Add Manifest Summary
+        zip_file.writestr("AUDIT_BINDER_SUMMARY.txt", "\n".join(manifest_lines))
+
+    return FileResponse(
+        zip_path,
+        media_type="application/zip",
+        filename=f"GST_Audit_Binder_{account_safe}_{fy_safe}.zip",
+        content_disposition_type="attachment",
     )
 
 

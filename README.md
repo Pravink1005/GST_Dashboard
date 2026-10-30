@@ -55,6 +55,9 @@ The **GST Extractor & Legal Proceedings Intelligence Platform** is a local, priv
   - Automatically indexes available historical years (2019 to 2026), isolating current-year proceedings in 1 click without mixed legacy clutter.
 - **📊 Annual Returns Intelligence (GSTR-9 & GSTR-9C):**
   - Dedicated automated extraction module (`annual_return_crawler.py`) indexing financial year filings, table summaries, and return filing statuses into local SQLite records with multi-year comparative analytics.
+- **📁 Annual Return Audit Vault & Working Papers:**
+  - Integrated working papers and audit dossier repository for each Taxpayer Account and Financial Year. Supports drag-and-drop uploads of `.xlsx`, `.pdf`, `.csv`, `.docx`, `.png`, `.jpg`, and `.zip` files (reconciliations, DRC-03 challans, audited financials, CA memos).
+  - Includes CA audit memo notes, a one-click `🔒 Lock Working Papers` safeguard to freeze finalized audit dossiers, individual file downloads/deletion, and a 1-click `📦 Export Complete Audit Binder (ZIP)` bundling portal returns, categorized working papers, and an automated manifest summary.
 - **⚙️ In-Dashboard Account Management Modal:**
   - Add, inspect, and update client GST credentials directly in the web UI without editing configuration files.
 - **📄 Complete Case Folder Dossier Extraction:**
@@ -638,6 +641,15 @@ On the official GST Portal (`services.gst.gov.in`), the login CAPTCHA is strictl
 - **Dedicated `tests/` Test Suite Architecture:** Reorganized all test files from project root into a dedicated `tests/` package with project-level `pytest.ini` (`pythonpath = .`), simplifying execution to a bare `pytest` invocation.
 - **Repository Hygiene & Asset Cleanup:** Removed obsolete development screenshots (`docs_assets/`, ~7.5 MB) and temporary crawler failure dumps (`debug_screenshots/`), adding explicit ignore rules to `.gitignore`.
 - **Markdown Documentation & Formula Polish:** Fixed KaTeX math-mode syntax errors in statutory calculation equations by adopting clean, universal monospace code blocks for mathematical formulas.
+
+### Version 2.3.0 — 2026-10-30
+- **Annual Return (GSTR-9 & 9C) Working Papers & Audit Vault:**
+  - Added dedicated SQLite tables `annual_return_attachments` and `annual_return_notes` with index optimizations.
+  - Implemented multi-format drag-and-drop file uploader with category tagging (`Reconciliation`, `Financials`, `DRC-03 Challan`, `CA Notes`, `General`).
+  - Added CA filing notes/memo editor with a tamper-resistant `🔒 Lock Working Papers` toggle preventing unauthorized mutations once filed.
+  - Added 1-click `📦 Export Complete Audit Binder (ZIP)` packaging filed portal returns, organized working papers, and `AUDIT_BINDER_SUMMARY.txt` dossier manifest.
+  - Added live file counter badges (`📁 N Files`), lock status indicators (`🔒`), and interactive modal controller to `#annualReturnView`.
+- **Regression Suite Expansion:** Added comprehensive lifecycle test (`test_annual_return_vault_lifecycle`) bringing total verified test suite to **87 passing tests (100% pass rate)**.
 
 ### Version 2.2.0 — 2026-10-22
 - **Anti-Detection Stealth Flags:** Implemented native Chromium concealment arguments (`--disable-blink-features=AutomationControlled`, `--no-sandbox`, `--disable-infobars`, `ignore_default_args=['--enable-automation']`) across `main.py` and `annual_return_crawler.py`. Neutralizes `navigator.webdriver` to `False` and eliminates the test infobar without third-party monkey-patching libraries that conflict with AngularJS.

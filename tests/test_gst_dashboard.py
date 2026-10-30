@@ -1753,3 +1753,118 @@ def test_portal_worker_evolution_only_on_deep_sync():
     acc_date_chgs = [c for c in date_changes if not c.get("account_id") or c.get("account_id") == acc_id]
     assert len(acc_status_chgs) == 0
     assert len(acc_date_chgs) == 0
+
+
+def test_annual_return_vault_lifecycle(tmp_path, monkeypatch):
+    import gst_dashboard
+    from fastapi.testclient import TestClient
+    import zipfile
+    import io
+
+    # Mock databases and directories to temporary path
+    test_db = tmp_path / "vault_test.sqlite3"
+    test_downloads = tmp_path / "downloads"
+    test_downloads.mkdir(parents=True, exist_ok=True)
+
+    monkeypatch.setattr(gst_dashboard, "DATABASE_PATH", test_db)
+    monkeypatch.setattr(gst_dashboard, "DOWNLOADS_DIR", test_downloads)
+    gst_dashboard.initialize_database(test_db)
+
+    client = TestClient(gst_dashboard.app)
+    account_id = "test_acc"
+    fy = "2024-25"
+
+    # 1. Initial list should be empty
+    res = client.get(f"/api/annual-returns/{account_id}/{fy}/files")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["status"] == "ok"
+    assert data["total_files"] == 0
+    assert data["files"] == []
+    assert data["is_locked"] is False
+
+    # 2. Upload an Excel file
+    excel_content = b"Mock Excel binary content for reconciliation"
+    res_upload = client.post(
+        f"/api/annual-returns/{account_id}/{fy}/upload",
+        data={"category": "Reconciliation"},
+        files={"file": ("reconciliation.xlsx", excel_content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert res_upload.status_code == 200
+    up_data = res_upload.json()
+    assert up_data["status"] == "ok"
+    file_id = up_data["file_id"]
+
+    # 3. Upload a PDF file
+    pdf_content = b"%PDF-1.4 Mock PDF content"
+    res_upload2 = client.post(
+        f"/api/annual-returns/{account_id}/{fy}/upload",
+        data={"category": "DRC-03 Challan"},
+        files={"file": ("drc03_receipt.pdf", pdf_content, "application/pdf")},
+    )
+    assert res_upload2.status_code == 200
+    file_id2 = res_upload2.json()["file_id"]
+
+    # 4. Attempt to upload an invalid file extension (e.g. .exe)
+    res_bad = client.post(
+        f"/api/annual-returns/{account_id}/{fy}/upload",
+        data={"category": "General"},
+        files={"file": ("malicious.exe", b"binary", "application/octet-stream")},
+    )
+    assert res_bad.status_code == 400
+    assert "not permitted" in res_bad.json()["detail"]
+
+    # 5. List files - should show 2 files
+    res_list = client.get(f"/api/annual-returns/{account_id}/{fy}/files")
+    assert res_list.status_code == 200
+    list_data = res_list.json()
+    assert list_data["total_files"] == 2
+    filenames = [f["filename"] for f in list_data["files"]]
+    assert "reconciliation.xlsx" in filenames
+    assert "drc03_receipt.pdf" in filenames
+
+    # 6. Download single file
+    res_dl = client.get(f"/api/annual-returns/{account_id}/{fy}/download/{file_id}")
+    assert res_dl.status_code == 200
+    assert res_dl.content == excel_content
+
+    # 7. Update Notes & Lock working papers
+    res_notes = client.post(
+        f"/api/annual-returns/{account_id}/{fy}/notes",
+        json={"notes": "Turnover difference ₹10L reconciled against export turnover.", "is_locked": True},
+    )
+    assert res_notes.status_code == 200
+    assert res_notes.json()["is_locked"] is True
+
+    # 8. Attempt to upload while locked should fail
+    res_locked_up = client.post(
+        f"/api/annual-returns/{account_id}/{fy}/upload",
+        data={"category": "General"},
+        files={"file": ("extra.csv", b"a,b,c", "text/csv")},
+    )
+    assert res_locked_up.status_code == 400
+    assert "locked" in res_locked_up.json()["detail"].lower()
+
+    # 9. Attempt to delete while locked should fail
+    res_locked_del = client.delete(f"/api/annual-returns/{account_id}/{fy}/files/{file_id}")
+    assert res_locked_del.status_code == 400
+    assert "locked" in res_locked_del.json()["detail"].lower()
+
+    # 10. Export Audit Binder ZIP
+    res_zip = client.get(f"/api/annual-returns/{account_id}/{fy}/export-zip")
+    assert res_zip.status_code == 200
+    assert res_zip.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(res_zip.content), "r") as z:
+        names = z.namelist()
+        assert "AUDIT_BINDER_SUMMARY.txt" in names
+        summary_text = z.read("AUDIT_BINDER_SUMMARY.txt").decode("utf-8")
+        assert "Turnover difference ₹10L reconciled" in summary_text
+        assert "reconciliation.xlsx" in summary_text
+
+    # 11. Unlock and delete file
+    client.post(f"/api/annual-returns/{account_id}/{fy}/notes", json={"notes": "Unlocked for adjustments.", "is_locked": False})
+    res_del = client.delete(f"/api/annual-returns/{account_id}/{fy}/files/{file_id}")
+    assert res_del.status_code == 200
+
+    res_final_list = client.get(f"/api/annual-returns/{account_id}/{fy}/files")
+    assert res_final_list.json()["total_files"] == 1
