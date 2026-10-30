@@ -743,6 +743,13 @@
       border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
     }
     input { width: min(340px, 100%); }
+    input[type="checkbox"], input[type="radio"] {
+      width: 16px; min-width: 16px; max-width: 16px;
+      height: 16px; min-height: 16px; max-height: 16px;
+      padding: 0; margin: 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
     select { min-width: 180px; }
     
     .table-wrap {
@@ -3054,14 +3061,14 @@
 
       <div class="modal-body" style="padding:16px 20px; display:flex; flex-direction:column; gap:16px; overflow-y:auto;">
         <!-- Upload Zone -->
-        <div id="arVaultUploadSection" style="background:var(--bg-panel-subtle, rgba(0,0,0,0.02)); border:1px dashed var(--border-color, #cbd5e1); border-radius:10px; padding:16px 18px; transition:border-color 0.2s;">
+        <div id="arVaultUploadSection" style="background:var(--surface-subtle); border:1px dashed var(--line); border-radius:10px; padding:16px 18px; transition:border-color 0.2s;">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
             <div style="font-size:13px; font-weight:700; color:var(--text); display:flex; align-items:center; gap:6px;">
               <span>📤</span> Upload Supporting Working Paper
             </div>
             <div style="display:flex; align-items:center; gap:8px;">
               <label for="arVaultCategorySelect" style="font-size:11.5px; font-weight:600; color:var(--text-muted);">Category:</label>
-              <select id="arVaultCategorySelect" style="font-size:12px; padding:3px 8px; min-height:30px; border-radius:6px;">
+              <select id="arVaultCategorySelect" style="font-size:12px; padding:3px 8px; min-height:30px; border-radius:6px; border:1px solid var(--line); background:var(--surface); color:var(--text);">
                 <option value="Reconciliation">📊 Reconciliation (GSTR-1/3B/2B)</option>
                 <option value="Financials">📑 Audited Financial Statements</option>
                 <option value="DRC-03 Challan">🧾 DRC-03 Payment Proof</option>
@@ -3071,7 +3078,7 @@
             </div>
           </div>
 
-          <div id="arVaultDropZone" style="border:2px dashed var(--accent, #2563eb); border-radius:8px; padding:16px; text-align:center; background:rgba(37,99,235,0.03); cursor:pointer;">
+          <div id="arVaultDropZone" style="border:2px dashed var(--accent, #2563eb); border-radius:8px; padding:18px; text-align:center; background:rgba(37,99,235,0.06); cursor:pointer;">
             <div style="font-size:24px; margin-bottom:4px;">☁️</div>
             <div style="font-size:13px; font-weight:600; color:var(--text);">Drag &amp; drop file here, or <span style="color:var(--accent); text-decoration:underline;">browse computer</span></div>
             <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">Supports Excel (.xlsx, .xls), CSV (.csv), PDF (.pdf), Word (.docx, .doc), Images (.png, .jpg) &amp; ZIP</div>
@@ -3083,7 +3090,7 @@
         </div>
 
         <!-- Files List Section -->
-        <div style="background:var(--card-bg, #fff); border:1px solid var(--border-color); border-radius:10px; padding:14px 16px;">
+        <div style="background:var(--surface-subtle); border:1px solid var(--line); border-radius:10px; padding:14px 16px;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
             <div style="font-size:13px; font-weight:700; color:var(--text); display:flex; align-items:center; gap:8px;">
               <span>📁</span> Attached Working Papers &amp; Evidence
@@ -3098,27 +3105,27 @@
         </div>
 
         <!-- CA Audit Memo & Notes Section -->
-        <div style="background:var(--bg-panel-subtle, rgba(0,0,0,0.02)); border:1px solid var(--border-color); border-radius:10px; padding:14px 16px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
+        <div style="background:var(--surface-subtle); border:1px solid var(--line); border-radius:10px; padding:14px 16px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
             <div style="font-size:13px; font-weight:700; color:var(--text); display:flex; align-items:center; gap:6px;">
               <span>📝</span> CA Audit Memo &amp; Filing Notes
             </div>
             <div style="display:flex; align-items:center; gap:10px;">
-              <label style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:600; cursor:pointer;">
-                <input type="checkbox" id="arVaultLockToggle" style="cursor:pointer;">
+              <label style="display:inline-flex; align-items:center; gap:7px; font-size:12px; font-weight:600; cursor:pointer; user-select:none; color:var(--text); padding:4px 10px; border-radius:6px; background:var(--surface); border:1px solid var(--line);">
+                <input type="checkbox" id="arVaultLockToggle" style="cursor:pointer; width:15px; height:15px; min-height:15px; max-height:15px; padding:0; margin:0; accent-color:var(--accent); flex-shrink:0;">
                 <span>🔒 Lock Working Papers</span>
               </label>
-              <button class="primary" id="arVaultSaveNotesBtn" type="button" style="min-height:30px; padding:2px 12px; font-size:11.5px;">Save Memo</button>
+              <button class="primary" id="arVaultSaveNotesBtn" type="button" style="min-height:30px; padding:2px 14px; font-size:12px; font-weight:600;">Save Memo</button>
             </div>
           </div>
-          <textarea id="arVaultNotesInput" placeholder="Record turnover reconciliation rationale, differential tax adjustments, reasons for lapsed ITC, or audit remarks for future department scrutiny..." style="width:100%; min-height:75px; font-size:12.5px; line-height:1.45; border-radius:6px; padding:8px 10px; border:1px solid var(--border-color); resize:vertical; background:var(--surface, #fff); color:var(--text);"></textarea>
+          <textarea id="arVaultNotesInput" placeholder="Record turnover reconciliation rationale, differential tax adjustments, reasons for lapsed ITC, or audit remarks for future department scrutiny..." style="width:100%; min-height:80px; font-size:12.5px; line-height:1.45; border-radius:6px; padding:8px 10px; border:1px solid var(--line); resize:vertical; background:var(--surface); color:var(--text); box-sizing:border-box;"></textarea>
           <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">
             💡 <em>Tip: These notes will be included directly in the 1-click exported Audit Binder summary text file.</em>
           </div>
         </div>
       </div>
 
-      <div class="modal-footer" style="padding:10px 20px; border-top:1px solid var(--border-color); display:flex; justify-content:space-between; align-items:center; flex-shrink:0; background:var(--card-bg, #fff);">
+      <div class="modal-footer" style="padding:12px 20px; border-top:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; flex-shrink:0; background:var(--surface);">
         <div style="font-size:12px; color:var(--text-muted);">
           All files are stored 100% offline on local disk in <code>downloads/</code>.
         </div>
@@ -6367,7 +6374,7 @@
 
       if (!files || files.length === 0) {
         container.innerHTML = `
-          <div style="padding:24px 16px; text-align:center; color:var(--text-muted); font-size:12.5px; border:1px dashed var(--border-color); border-radius:8px; background:var(--surface-subtle, rgba(0,0,0,0.01));">
+          <div style="padding:24px 16px; text-align:center; color:var(--text-muted); font-size:12.5px; border:1px dashed var(--line); border-radius:8px; background:var(--surface);">
             <div style="font-size:24px; margin-bottom:4px;">📭</div>
             <strong>No supporting working papers uploaded yet.</strong>
             <div style="font-size:11.5px; margin-top:3px;">Drag &amp; drop reconciliation Excel sheets or audit reports above to build this audit binder.</div>
@@ -6376,7 +6383,7 @@
         return;
       }
 
-      const rowsHtml = files.map(f => {
+      const rowsHtml = files.map((f, idx) => {
         const icon = getVaultFileIcon(f.filename);
         const sizeStr = formatBytes(f.file_size);
         const catBadge = `<span class="tag" style="font-size:10.5px;padding:1px 6px;">${escapeHtml(f.category || 'General')}</span>`;
@@ -6385,9 +6392,10 @@
             🗑 Delete
           </button>
         `;
+        const borderBtm = idx === files.length - 1 ? '' : 'border-bottom:1px solid var(--line);';
 
         return `
-          <div style="display:flex; align-items:center; justify-content:space-between; padding:8px 12px; border-bottom:1px solid var(--border-color); gap:10px; flex-wrap:wrap;">
+          <div style="display:flex; align-items:center; justify-content:space-between; padding:10px 14px; ${borderBtm} gap:10px; flex-wrap:wrap; background:var(--surface);">
             <div style="display:flex; align-items:center; gap:10px; min-width:220px; flex:1;">
               <span style="font-size:18px;">${icon}</span>
               <div>
@@ -6411,7 +6419,7 @@
         `;
       }).join('');
 
-      container.innerHTML = `<div style="border:1px solid var(--border-color); border-radius:8px; overflow:hidden;">${rowsHtml}</div>`;
+      container.innerHTML = `<div style="border:1px solid var(--line); border-radius:8px; overflow:hidden; background:var(--surface);">${rowsHtml}</div>`;
     }
 
     async function handleVaultUpload(fileList) {
