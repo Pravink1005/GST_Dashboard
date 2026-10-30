@@ -3452,12 +3452,43 @@ def get_compliance_journey_data(
                     with f.open("r", encoding="utf-8-sig") as fp:
                         for r in csv.DictReader(fp):
                             item_id = (r.get("Notice_Demand_Order_Id") or "").strip()
+                            cid = (r.get("Case_ID") or "").strip()
                             if item_id:
                                 d_map[item_id] = r
+                            if cid and cid not in d_map:
+                                d_map[cid] = r
+                except Exception:
+                    pass
+            f2 = downloads_dir / acc / f"gst_notices_orders_{acc}.csv"
+            if f2.is_file():
+                try:
+                    with f2.open("r", encoding="utf-8-sig") as fp:
+                        for r in csv.DictReader(fp):
+                            item_id = (r.get("Notice_Demand_Order_Id") or "").strip()
+                            cid = (r.get("Case_ID") or "").strip()
+                            if item_id and item_id not in d_map:
+                                d_map[item_id] = r
+                            if cid and cid not in d_map:
+                                d_map[cid] = r
                 except Exception:
                     pass
             dates_cache[acc] = d_map
         return dates_cache[acc].get(nid, {})
+
+    def resolve_tax_period(acc: str, *keys: str) -> str:
+        for k in keys:
+            if not k:
+                continue
+            row = get_dates_row(acc, k)
+            tp = (
+                row.get("Tax_Periods")
+                or row.get("Additional_Banner_Tax_Periods_s")
+                or row.get("Additional_Banner_Tax_Period_s")
+                or ""
+            ).strip()
+            if tp:
+                return tp
+        return ""
 
     def find_pdf_url(acc_dir: Path, folder_nid: str, folder_ctype: str, subfolder: str) -> tuple[str, str]:
         case_folder = acc_dir / folder_ctype / f"{folder_nid}__{folder_ctype}"
@@ -3624,6 +3655,8 @@ def get_compliance_journey_data(
                                 if not pdf_url:
                                     pdf_url, pdf_name = find_pdf_url(acc_dir, folder_nid, folder_ctype, "NOTICES")
 
+                                int_tax_period = resolve_tax_period(acc_id, ref, folder_nid, intimation_cid)
+
                                 journey_intimations.append({
                                     "account_id": acc_id,
                                     "case_id": intimation_cid,
@@ -3631,6 +3664,7 @@ def get_compliance_journey_data(
                                     "case_type": folder_ctype,
                                     "intimation_type": f"{itype} (Sec {sec})" if sec else itype,
                                     "section": sec,
+                                    "tax_period": int_tax_period,
                                     "issue_date": iss_d or "-",
                                     "due_date": due_d or "As Applicable*",
                                     "reply_date": rep_d or "-",
@@ -3723,6 +3757,8 @@ def get_compliance_journey_data(
 
                                 pdf_url, pdf_name = find_pdf_url(acc_dir, folder_nid, folder_ctype, "NOTICES")
 
+                                not_tax_period = resolve_tax_period(acc_id, ref, folder_nid, notice_cid)
+
                                 journey_notices.append({
                                     "account_id": acc_id,
                                     "case_id": notice_cid,
@@ -3730,6 +3766,7 @@ def get_compliance_journey_data(
                                     "case_type": folder_ctype,
                                     "notice_type": f"{ntype} (Sec {sec})" if sec else ntype,
                                     "section": sec,
+                                    "tax_period": not_tax_period,
                                     "issue_date": issue_d,
                                     "due_date": due_d or "As Applicable*",
                                     "reply_date": rep_d or "-",
@@ -3831,12 +3868,15 @@ def get_compliance_journey_data(
 
                                 pdf_url, pdf_name = find_pdf_url(acc_dir, folder_nid, folder_ctype, "ORDERS")
 
+                                ord_tax_period = resolve_tax_period(acc_id, ord_no, folder_nid, order_cid)
+
                                 journey_orders.append({
                                     "account_id": acc_id,
                                     "case_id": order_cid,
                                     "order_id": ord_no,
                                     "case_type": folder_ctype,
                                     "order_type": ord_type,
+                                    "tax_period": ord_tax_period,
                                     "order_date": ord_date,
                                     "appeal_due_date": appeal_limit_str,
                                     "condonation_due_date": condonation_str,
@@ -3956,6 +3996,8 @@ def get_compliance_journey_data(
                 if not pdf_url:
                     pdf_url, pdf_name = find_pdf_url(downloads_dir / acc, nid, ctype, "NOTICES")
 
+                fb_int_tp = resolve_tax_period(acc, nid, cid)
+
                 journey_intimations.append({
                     "account_id": acc,
                     "case_id": cid or nid,
@@ -3963,6 +4005,7 @@ def get_compliance_journey_data(
                     "case_type": ctype,
                     "intimation_type": desc or "Intimation",
                     "section": "",
+                    "tax_period": fb_int_tp,
                     "issue_date": iss_d or "-",
                     "due_date": due_d or "As Applicable*",
                     "reply_date": rep_d or "-",
@@ -4037,12 +4080,14 @@ def get_compliance_journey_data(
                         status_str = "Limitation Period"
 
                 pdf_url, pdf_name = find_pdf_url(downloads_dir / acc, nid, ctype, "ORDERS")
+                fb_ord_tp = resolve_tax_period(acc, nid, cid)
                 journey_orders.append({
                     "account_id": acc,
                     "case_id": cid or nid,
                     "order_id": nid,
                     "case_type": ctype,
                     "order_type": desc or cstatus or "Order",
+                    "tax_period": fb_ord_tp,
                     "order_date": ord_date or "-",
                     "appeal_due_date": appeal_limit_str,
                     "condonation_due_date": condonation_str,
@@ -4115,6 +4160,7 @@ def get_compliance_journey_data(
                                 status_str = "Active"
 
                 pdf_url, pdf_name = find_pdf_url(downloads_dir / acc, nid, ctype, "NOTICES")
+                fb_not_tp = resolve_tax_period(acc, nid, cid)
                 journey_notices.append({
                     "account_id": acc,
                     "case_id": cid or nid,
@@ -4122,6 +4168,7 @@ def get_compliance_journey_data(
                     "case_type": ctype,
                     "notice_type": desc or "Notice",
                     "section": "",
+                    "tax_period": fb_not_tp,
                     "issue_date": iss_d or "-",
                     "due_date": due_d or "As Applicable*",
                     "reply_date": rep_d or "-",
@@ -4152,6 +4199,7 @@ def get_compliance_journey_data(
             or search_q in i["intimation_id"].lower()
             or search_q in i["intimation_type"].lower()
             or search_q in i["account_id"].lower()
+            or search_q in i.get("tax_period", "").lower()
         ]
         journey_notices = [
             n for n in journey_notices
@@ -4159,6 +4207,7 @@ def get_compliance_journey_data(
             or search_q in n["notice_id"].lower()
             or search_q in n["notice_type"].lower()
             or search_q in n["account_id"].lower()
+            or search_q in n.get("tax_period", "").lower()
         ]
         journey_orders = [
             o for o in journey_orders
@@ -4166,6 +4215,7 @@ def get_compliance_journey_data(
             or search_q in o["order_id"].lower()
             or search_q in o["order_type"].lower()
             or search_q in o["account_id"].lower()
+            or search_q in o.get("tax_period", "").lower()
         ]
 
     summary = {

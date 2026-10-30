@@ -2296,10 +2296,10 @@
             <select id="journeyAccountFilter" aria-label="Filter journey by account">
               <option value="">All accounts</option>
             </select>
-            <select id="journeyYearFilter" aria-label="Filter journey by year">
-              <option value="">All years</option>
+            <select id="journeyTaxPeriodFilter" aria-label="Filter journey by tax period" style="min-width:180px;">
+              <option value="">All Tax Periods</option>
             </select>
-            <input id="journeySearchInput" type="search" placeholder="Search Case ID, Notice ID, Order ID, Type..." aria-label="Search Journey">
+            <input id="journeySearchInput" type="search" placeholder="Search Case ID, Notice ID, Order ID, Type, Tax Period..." aria-label="Search Journey">
           </div>
           <label class="journey-closed-toggle" style="display:inline-flex;align-items:center;gap:7px;font-size:13px;cursor:pointer;user-select:none;color:var(--text-muted);font-weight:500;padding:6px 12px;background:var(--bg-card);border:1px solid var(--border);border-radius:8px;">
             <input type="checkbox" id="journeyIncludeClosedToggle" style="cursor:pointer;accent-color:var(--primary);width:15px;height:15px;">
@@ -3150,7 +3150,7 @@
     const caseAccountTitle = document.getElementById('caseAccountTitle');
     const caseCategoryFilter = document.getElementById('caseCategoryFilter');
     const caseYearFilter = document.getElementById('caseYearFilter');
-    const journeyYearFilter = document.getElementById('journeyYearFilter');
+    const journeyTaxPeriodFilter = document.getElementById('journeyTaxPeriodFilter');
     const caseSearchInput = document.getElementById('caseSearchInput');
     const caseCardsContainer = document.getElementById('caseCardsContainer');
     const caseCountBadge = document.getElementById('caseCountBadge');
@@ -5625,51 +5625,62 @@
         const closedCountLabel = document.getElementById('journeyClosedCountLabel');
         if (closedCountLabel) closedCountLabel.textContent = totalClosed;
 
-        if (journeyYearFilter) {
-          const curJYear = journeyYearFilter.value;
-          const jYears = new Set();
+        if (journeyTaxPeriodFilter) {
+          const curTaxPeriod = journeyTaxPeriodFilter.value;
+          const taxPeriods = new Set();
+          let hasEmptyPeriod = false;
           [...rawJourneyIntimationsData, ...rawJourneyNoticesData, ...rawJourneyOrdersData].forEach(item => {
-            const dates = [item.issue_date, item.order_date, item.due_date];
-            dates.forEach(d => {
-              if (!d) return;
-              const s = String(d).split('|')[0].trim();
-              if (s.includes('/')) {
-                const y = s.split('/').pop().trim();
-                if (y.length === 4 && !isNaN(y)) jYears.add(y);
-              } else if (s.includes('-')) {
-                const p = s.split('-');
-                if (p[0].length === 4 && !isNaN(p[0])) jYears.add(p[0]);
-                else if (p[2] && p[2].length === 4 && !isNaN(p[2])) jYears.add(p[2]);
-              }
-            });
+            const tp = (item.tax_period || '').trim();
+            if (tp) {
+              taxPeriods.add(tp);
+            } else {
+              hasEmptyPeriod = true;
+            }
           });
-          const sortedJYears = Array.from(jYears).sort().reverse();
-          const currentJOptions = Array.from(journeyYearFilter.options).map(o => o.value).filter(Boolean);
-          if (JSON.stringify(currentJOptions) !== JSON.stringify(sortedJYears)) {
-            journeyYearFilter.innerHTML = '<option value="">All years</option>' + sortedJYears.map(y => `<option value="${escapeHtml(y)}">${escapeHtml(y)}</option>`).join('');
-            journeyYearFilter.value = sortedJYears.includes(curJYear) ? curJYear : '';
+
+          const parseTpYear = (str) => {
+            const matches = String(str || '').match(/\b(20\d\d)\b/g);
+            if (matches && matches.length) {
+              return Math.max(...matches.map(Number));
+            }
+            return 0;
+          };
+
+          const sortedTaxPeriods = Array.from(taxPeriods).sort((a, b) => {
+            const yA = parseTpYear(a);
+            const yB = parseTpYear(b);
+            if (yA !== yB) return yB - yA;
+            return a.localeCompare(b);
+          });
+
+          const currentOptions = Array.from(journeyTaxPeriodFilter.options).map(o => o.value).filter(Boolean);
+          const newValues = [...sortedTaxPeriods, ...(hasEmptyPeriod ? ['__empty__'] : [])];
+          if (JSON.stringify(currentOptions) !== JSON.stringify(newValues)) {
+            let optsHtml = '<option value="">All Tax Periods</option>';
+            optsHtml += sortedTaxPeriods.map(tp => `<option value="${escapeHtml(tp)}">${escapeHtml(tp)}</option>`).join('');
+            if (hasEmptyPeriod) {
+              optsHtml += '<option value="__empty__">Unspecified / Ad-hoc</option>';
+            }
+            journeyTaxPeriodFilter.innerHTML = optsHtml;
+            journeyTaxPeriodFilter.value = newValues.includes(curTaxPeriod) ? curTaxPeriod : '';
           }
-          if (!journeyYearFilter.dataset.bound) {
-            journeyYearFilter.dataset.bound = 'true';
-            journeyYearFilter.addEventListener('change', renderJourneyTables);
+          if (!journeyTaxPeriodFilter.dataset.bound) {
+            journeyTaxPeriodFilter.dataset.bound = 'true';
+            journeyTaxPeriodFilter.addEventListener('change', renderJourneyTables);
           }
         }
 
         function renderJourneyTables() {
           const includeClosed = Boolean(document.getElementById('journeyIncludeClosedToggle')?.checked);
-          const selectedJYear = journeyYearFilter ? journeyYearFilter.value : '';
-          const matchJYear = (item) => {
-            if (!selectedJYear) return true;
-            const dates = [item.issue_date, item.order_date, item.due_date];
-            return dates.some(d => {
-              if (!d) return false;
-              const s = String(d).split('|')[0].trim();
-              return s.endsWith('/' + selectedJYear) || s.startsWith(selectedJYear + '-') || s.endsWith('-' + selectedJYear);
-            });
+          const selectedTaxPeriod = journeyTaxPeriodFilter ? journeyTaxPeriodFilter.value : '';
+          const matchTaxPeriod = (item) => {
+            if (!selectedTaxPeriod) return true;
+            if (selectedTaxPeriod === '__empty__') return !item.tax_period;
+            return (item.tax_period || '').trim().toLowerCase() === selectedTaxPeriod.trim().toLowerCase();
           };
-          journeyIntimationsData = (includeClosed ? rawJourneyIntimationsData : rawJourneyIntimationsData.filter(i => !i.is_closed)).filter(matchJYear);
-          journeyNoticesData = (includeClosed ? rawJourneyNoticesData : rawJourneyNoticesData.filter(n => !n.is_closed)).filter(matchJYear);
-          journeyOrdersData = (includeClosed ? rawJourneyOrdersData : rawJourneyOrdersData.filter(o => !o.is_closed)).filter(matchJYear);
+          journeyIntimationsData = (includeClosed ? rawJourneyIntimationsData : rawJourneyIntimationsData.filter(i => !i.is_closed)).filter(matchTaxPeriod);
+          journeyNoticesData = (includeClosed ? rawJourneyNoticesData : rawJourneyNoticesData.filter(n => !n.is_closed)).filter(matchTaxPeriod);
+          journeyOrdersData = (includeClosed ? rawJourneyOrdersData : rawJourneyOrdersData.filter(o => !o.is_closed)).filter(matchTaxPeriod);
 
           // Update Card 0: Intimations stats
           const cardIntimationPill = document.getElementById('cardIntimationPill');
@@ -5742,6 +5753,7 @@
                   <td>
                     <div style="font-weight:600;color:var(--text);">${escapeHtml(item.intimation_type || 'Intimation')}</div>
                     <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(item.account_id)} &bull; ${escapeHtml(item.case_type)}</div>
+                    ${item.tax_period ? `<div style="font-size:11px;color:var(--primary);font-weight:500;margin-top:2px;">📅 ${escapeHtml(item.tax_period)}</div>` : ''}
                   </td>
                   <td>${escapeHtml(cleanDateStr(item.issue_date) || '-')}</td>
                   <td><strong>${escapeHtml(cleanDateStr(item.due_date) || '-')}</strong></td>
@@ -5780,6 +5792,7 @@
                   <td>
                     <div style="font-weight:600;color:var(--text);">${escapeHtml(item.notice_type || 'Notice')}</div>
                     <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(item.account_id)} &bull; ${escapeHtml(item.case_type)}</div>
+                    ${item.tax_period ? `<div style="font-size:11px;color:var(--primary);font-weight:500;margin-top:2px;">📅 ${escapeHtml(item.tax_period)}</div>` : ''}
                   </td>
                   <td>${escapeHtml(cleanDateStr(item.issue_date) || '-')}</td>
                   <td><strong>${escapeHtml(cleanDateStr(item.due_date) || '-')}</strong></td>
@@ -5819,6 +5832,7 @@
                   <td>
                     <div style="font-weight:600;color:var(--text);">${escapeHtml(item.order_type || 'Order')}</div>
                     <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(item.account_id)} &bull; ${escapeHtml(item.case_type)}</div>
+                    ${item.tax_period ? `<div style="font-size:11px;color:var(--primary);font-weight:500;margin-top:2px;">📅 ${escapeHtml(item.tax_period)}</div>` : ''}
                   </td>
                   <td>${escapeHtml(cleanDateStr(item.order_date) || '-')}</td>
                   <td><strong style="color:${item.is_closed ? 'var(--text-muted)' : 'var(--primary)'};">${escapeHtml(cleanDateStr(item.appeal_due_date) || '-')}</strong></td>

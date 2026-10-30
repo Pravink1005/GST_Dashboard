@@ -998,9 +998,44 @@ def test_html_contains_journey_view_and_three_cards():
     assert 'id="journeyNoticeRows"' in html
     assert 'id="journeyOrderRows"' in html
     assert 'id="journeyAccountFilter"' in html
+    assert 'id="journeyTaxPeriodFilter"' in html
+    assert 'id="journeyYearFilter"' not in html
+    assert 'id="noticeYearFilter"' in html
+    assert 'id="caseYearFilter"' in html
     assert 'id="journeySearchInput"' in html
     assert 'loadJourneyData' in html
     assert 'filterCaseById' in html
+
+
+def test_compliance_journey_tax_period_extraction(tmp_path):
+    downloads = tmp_path / "downloads"
+    account_root = downloads / "SRS_Imp17"
+    database_path = tmp_path / "dashboard.sqlite3"
+    case_folder = account_root / "Determination_Of_Tax" / "ZD330223038691P__Determination_Of_Tax"
+    tab_data_dir = case_folder / "tab_data"
+    tab_data_dir.mkdir(parents=True)
+
+    dates_csv = account_root / "gst_notices_orders_dates_SRS_Imp17.csv"
+    dates_csv.write_text(
+        "Notice_Demand_Order_Id,Type,Date_of_Issuance,Due_Date,Case_ID,GSTIN,Tax_Periods\n"
+        "ZD330223038691P,SCN,09/02/2023,24/02/2023,ZD330223038691P,33AAAAA0000A1Z5,Apr 2021 to Mar 2022\n",
+        encoding="utf-8-sig",
+    )
+
+    notices_csv = tab_data_dir / "NOTICES.csv"
+    notices_csv.write_text(
+        "Table_Name,Type,Reference Number,Issue Date,Due Date to Reply/PH,Section\n"
+        "NOTICES_1,Show Cause Notice,ZD330223038691P,09/02/2023,24/02/2023,74\n",
+        encoding="utf-8-sig",
+    )
+
+    data = gst_dashboard.get_compliance_journey_data(
+        account="SRS_Imp17",
+        downloads_dir=downloads,
+        database_path=database_path,
+    )
+    assert len(data["notices"]) == 1
+    assert data["notices"][0]["tax_period"] == "Apr 2021 to Mar 2022"
 
 
 def test_journey_intimations_extraction(tmp_path):
