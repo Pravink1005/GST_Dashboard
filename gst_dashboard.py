@@ -3446,32 +3446,34 @@ def get_compliance_journey_data(
     def get_dates_row(acc: str, nid: str) -> dict[str, str]:
         if acc not in dates_cache:
             d_map: dict[str, dict[str, str]] = {}
-            f = downloads_dir / acc / f"gst_notices_orders_dates_{acc}.csv"
-            if f.is_file():
-                try:
-                    with f.open("r", encoding="utf-8-sig") as fp:
-                        for r in csv.DictReader(fp):
-                            item_id = (r.get("Notice_Demand_Order_Id") or "").strip()
-                            cid = (r.get("Case_ID") or "").strip()
-                            if item_id:
-                                d_map[item_id] = r
-                            if cid and cid not in d_map:
-                                d_map[cid] = r
-                except Exception:
-                    pass
-            f2 = downloads_dir / acc / f"gst_notices_orders_{acc}.csv"
-            if f2.is_file():
-                try:
-                    with f2.open("r", encoding="utf-8-sig") as fp:
-                        for r in csv.DictReader(fp):
-                            item_id = (r.get("Notice_Demand_Order_Id") or "").strip()
-                            cid = (r.get("Case_ID") or "").strip()
-                            if item_id and item_id not in d_map:
-                                d_map[item_id] = r
-                            if cid and cid not in d_map:
-                                d_map[cid] = r
-                except Exception:
-                    pass
+            for fname in (f"gst_notices_orders_dates_{acc}.csv", f"gst_notices_orders_{acc}.csv"):
+                f = downloads_dir / acc / fname
+                if f.is_file():
+                    try:
+                        with f.open("r", encoding="utf-8-sig") as fp:
+                            for r in csv.DictReader(fp):
+                                item_id = (r.get("Notice_Demand_Order_Id") or "").strip()
+                                cid = (r.get("Case_ID") or "").strip()
+                                for k in (item_id, cid):
+                                    if not k:
+                                        continue
+                                    if k not in d_map:
+                                        d_map[k] = r
+                                    else:
+                                        ex_tp = (
+                                            d_map[k].get("Tax_Periods")
+                                            or d_map[k].get("Additional_Banner_Tax_Periods_s")
+                                            or ""
+                                        ).strip()
+                                        new_tp = (
+                                            r.get("Tax_Periods")
+                                            or r.get("Additional_Banner_Tax_Periods_s")
+                                            or ""
+                                        ).strip()
+                                        if not ex_tp and new_tp:
+                                            d_map[k] = r
+                    except Exception:
+                        pass
             dates_cache[acc] = d_map
         return dates_cache[acc].get(nid, {})
 

@@ -5682,6 +5682,17 @@
           journeyNoticesData = (includeClosed ? rawJourneyNoticesData : rawJourneyNoticesData.filter(n => !n.is_closed)).filter(matchTaxPeriod);
           journeyOrdersData = (includeClosed ? rawJourneyOrdersData : rawJourneyOrdersData.filter(o => !o.is_closed)).filter(matchTaxPeriod);
 
+          // Update Concluded / Dropped badge count for active Tax Period
+          const closedCountLabel = document.getElementById('journeyClosedCountLabel');
+          if (closedCountLabel) {
+            const closedInFilter = (
+              rawJourneyIntimationsData.filter(i => i.is_closed && matchTaxPeriod(i)).length +
+              rawJourneyNoticesData.filter(n => n.is_closed && matchTaxPeriod(n)).length +
+              rawJourneyOrdersData.filter(o => o.is_closed && matchTaxPeriod(o)).length
+            );
+            closedCountLabel.textContent = closedInFilter;
+          }
+
           // Update Card 0: Intimations stats
           const cardIntimationPill = document.getElementById('cardIntimationPill');
           const cardIntimationTotal = document.getElementById('cardIntimationTotal');
@@ -5689,9 +5700,9 @@
           const cardIntimationPending = document.getElementById('cardIntimationPending');
           const intimationBadge = document.getElementById('journeyIntimationCountBadge');
 
-          const totalIntimations = includeClosed ? (summary.total_intimations ?? rawJourneyIntimationsData.length) : (summary.active_intimations ?? journeyIntimationsData.length);
-          const settledIntimations = summary.settled_intimations ?? 0;
-          const pendingIntimations = summary.pending_intimations ?? 0;
+          const totalIntimations = journeyIntimationsData.length;
+          const settledIntimations = journeyIntimationsData.filter(i => i.is_closed || ['Settled', 'Replied', 'Dropped', 'Proceedings Dropped'].includes(i.status)).length;
+          const pendingIntimations = journeyIntimationsData.filter(i => !i.is_closed && ['Active', 'Urgent', 'Upcoming', 'Overdue'].includes(i.status)).length;
 
           if (cardIntimationPill) cardIntimationPill.textContent = `${totalIntimations} Intimations`;
           if (cardIntimationTotal) cardIntimationTotal.textContent = totalIntimations;
@@ -5706,9 +5717,9 @@
           const cardNoticePending = document.getElementById('cardNoticePending');
           const noticeBadge = document.getElementById('journeyNoticeCountBadge');
 
-          const totalNotices = includeClosed ? (summary.total_notices ?? rawJourneyNoticesData.length) : (summary.active_notices ?? journeyNoticesData.length);
-          const repliedNotices = summary.replied_notices ?? 0;
-          const pendingNotices = summary.pending_notices ?? 0;
+          const totalNotices = journeyNoticesData.length;
+          const repliedNotices = journeyNoticesData.filter(n => n.reply_date && n.reply_date !== '-').length;
+          const pendingNotices = journeyNoticesData.filter(n => (!n.reply_date || n.reply_date === '-') && !n.is_closed).length;
 
           if (cardNoticePill) cardNoticePill.textContent = `${totalNotices} Notices`;
           if (cardNoticeTotal) cardNoticeTotal.textContent = totalNotices;
@@ -5722,8 +5733,8 @@
           const cardOrderActiveAppeals = document.getElementById('cardOrderActiveAppeals');
           const orderBadge = document.getElementById('journeyOrderCountBadge');
 
-          const totalOrders = includeClosed ? (summary.total_orders ?? rawJourneyOrdersData.length) : (summary.active_orders ?? journeyOrdersData.length);
-          const activeAppeals = summary.active_appeals ?? 0;
+          const totalOrders = journeyOrdersData.length;
+          const activeAppeals = journeyOrdersData.filter(o => !o.is_closed && o.days_left !== null && o.days_left >= 0 && o.days_left <= 90).length;
 
           if (cardOrderPill) cardOrderPill.textContent = `${totalOrders} Orders`;
           if (cardOrderTotal) cardOrderTotal.textContent = totalOrders;
