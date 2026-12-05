@@ -3,20 +3,25 @@
 from __future__ import annotations
 
 import csv
+import io
 import json
 import os
 import re
 import shutil
 import sqlite3
 import tempfile
+import xml.etree.ElementTree as ET
 import zipfile
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
+from xml.sax.saxutils import escape as xml_escape
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse
+import hashlib
+import time
+from fastapi import FastAPI, HTTPException, File, UploadFile, Form
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
@@ -171,6 +176,44 @@ CREATE INDEX IF NOT EXISTS idx_submissions_account_status
     ON submissions(account_id, status);
 CREATE INDEX IF NOT EXISTS idx_annual_returns_acc_fy
     ON annual_returns(account_id, financial_year);
+CREATE TABLE IF NOT EXISTS case_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL,
+    notice_id TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    field_name TEXT NOT NULL,
+    old_value TEXT NOT NULL DEFAULT '',
+    new_value TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_case_events_acc_nid
+    ON case_events(account_id, notice_id);
+CREATE TABLE IF NOT EXISTS annual_return_attachments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL,
+    financial_year TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'General',
+    description TEXT NOT NULL DEFAULT '',
+    filename TEXT NOT NULL,
+    storage_filename TEXT NOT NULL,
+    relative_path TEXT NOT NULL,
+    file_size INTEGER NOT NULL DEFAULT 0,
+    mime_type TEXT NOT NULL DEFAULT '',
+    sha256 TEXT NOT NULL DEFAULT '',
+    is_locked INTEGER NOT NULL DEFAULT 0,
+    uploaded_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ar_attachments_acc_fy
+    ON annual_return_attachments(account_id, financial_year);
+CREATE TABLE IF NOT EXISTS annual_return_notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT NOT NULL,
+    financial_year TEXT NOT NULL,
+    notes_text TEXT NOT NULL DEFAULT '',
+    is_locked INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    UNIQUE(account_id, financial_year)
+);
 """
 
 
@@ -203,6 +246,18 @@ def initialize_database(path: Path | None = None) -> None:
             connection.execute(
                 "ALTER TABLE portal_jobs ADD COLUMN est_seconds_left INTEGER NOT NULL DEFAULT 0"
             )
+        ar_columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(annual_return_attachments)")
+        }
+        if "is_locked" not in ar_columns:
+            connection.execute(
+                "ALTER TABLE annual_return_attachments ADD COLUMN is_locked INTEGER NOT NULL DEFAULT 0"
+            )
+        if "description" not in ar_columns:
+            connection.execute(
+                "ALTER TABLE annual_return_attachments ADD COLUMN description TEXT NOT NULL DEFAULT ''"
+            )
         notice_columns = {
             row["name"]
             for row in connection.execute("PRAGMA table_info(notices)")
@@ -231,6 +286,15 @@ class AccountCredentialsPayload(BaseModel):
 class AccountUpdatePayload(BaseModel):
     password: str = Field(min_length=1, max_length=512)
 
+
+
+class AnnualReturnNotesPayload(BaseModel):
+    notes: str = Field(default="", max_length=5000)
+    is_locked: bool = Field(default=False)
+
+
+class PortalCaptchaSolvePayload(BaseModel):
+    solution: str = Field(..., min_length=1, max_length=10)
 
 
 class PortalRetryPayload(BaseModel):
@@ -780,36 +844,118 @@ def upsert_summary_rows(
     account_id: str,
     rows: list[dict[str, str]],
     baseline: bool,
-) -> tuple[int, int, list[dict]]:
-    """Import CSV rows and return (valid row count, IDs first seen, status changes)."""
+) -> tuple[int, int, list[dict], list[dict]]:
+    """Import CSV rows and return (valid row count, IDs first seen, status changes, date changes)."""
     now = utc_now()
     row_count = 0
     new_count = 0
     status_changes: list[dict] = []
+    date_changes: list[dict] = []
     for row in rows:
         notice_id = (row.get("Notice_Demand_Order_Id") or "").strip()
         if not notice_id:
             continue
         row_count += 1
+        case_type_raw = (row.get("Type") or "").strip()
         existing = connection.execute(
-            "SELECT case_status, case_type, description, issue_date FROM notices"
-            " WHERE account_id = ? AND notice_id = ? LIMIT 1",
-            (account_id, notice_id),
+            "SELECT case_status, case_type, description, issue_date, due_date FROM notices"
+            " WHERE account_id = ? AND notice_id = ? AND case_type = ? LIMIT 1",
+            (account_id, notice_id, case_type_raw),
         ).fetchone()
         known = existing is not None
         if not known and not baseline:
             new_count += 1
-        # Detect status change for existing notices
+
+        case_type_curr = existing["case_type"] if known and existing["case_type"] else case_type_raw
+        desc_curr = existing["description"] if known and existing["description"] else (row.get("Description") or "").strip()
+        issue_curr = existing["issue_date"] if known and existing["issue_date"] else (row.get("Date_of_Issuance") or "").strip()
+
+        # 1. Detect status change for existing notices
         new_status = (row.get("Status") or "").strip()
         if known and new_status and existing["case_status"] != new_status:
             status_changes.append({
+                "account_id": account_id,
                 "notice_id": notice_id,
-                "case_type": existing["case_type"] or (row.get("Type") or "").strip(),
-                "description": existing["description"] or (row.get("Description") or "").strip(),
-                "issue_date": existing["issue_date"] or (row.get("Date_of_Issuance") or "").strip(),
+                "case_type": case_type_curr,
+                "description": desc_curr,
+                "issue_date": issue_curr,
                 "old_status": existing["case_status"],
                 "new_status": new_status,
             })
+            try:
+                connection.execute(
+                    """INSERT INTO case_events (account_id, notice_id, event_type, field_name, old_value, new_value, created_at)
+                       VALUES (?, ?, 'STATUS_CHANGE', 'case_status', ?, ?, ?)""",
+                    (account_id, notice_id, existing["case_status"] or "", new_status, now),
+                )
+            except Exception:
+                pass
+
+        # 2. Detect due date change / extension for existing notices
+        new_due = (row.get("Due_Date") or "").strip()
+        old_due = (existing["due_date"] or "").strip() if known else ""
+        if known and old_due and new_due and old_due != new_due:
+            date_changes.append({
+                "account_id": account_id,
+                "notice_id": notice_id,
+                "case_type": case_type_curr,
+                "description": desc_curr,
+                "issue_date": issue_curr,
+                "date_type": "SCN Reply Due Date",
+                "old_date": old_due,
+                "new_date": new_due,
+            })
+            try:
+                connection.execute(
+                    """INSERT INTO case_events (account_id, notice_id, event_type, field_name, old_value, new_value, created_at)
+                       VALUES (?, ?, 'DATE_CHANGE', 'due_date', ?, ?, ?)""",
+                    (account_id, notice_id, old_due, new_due, now),
+                )
+            except Exception:
+                pass
+
+        # 3. Detect internal orders from case tab_data if available
+        folder_clean = f"{re.sub(r'[^A-Za-z0-9_.-]', '_', notice_id)}__{re.sub(r'[^A-Za-z0-9_.-]', '_', case_type_raw)}"
+        case_dir = BASE_DIR / "downloads" / account_id / re.sub(r'[^A-Za-z0-9_.-]', '_', case_type_raw) / folder_clean
+
+        orders_csv = case_dir / "tab_data" / "ORDERS.csv"
+        if not baseline and orders_csv.is_file():
+            try:
+                with open(orders_csv, newline="", encoding="utf-8-sig") as ofile:
+                    for o_row in csv.DictReader(ofile):
+                        order_num = (o_row.get("Order Number") or "").strip()
+                        order_date = (o_row.get("Order Date") or "").strip()
+                        order_type = (o_row.get("Type") or "Adjudication Order").strip()
+                        if known and order_date and existing["case_status"] and "order" not in existing["case_status"].lower():
+                            order_match = order_num if order_num else order_date
+                            already_logged = connection.execute(
+                                """SELECT 1 FROM case_events
+                                   WHERE account_id = ? AND notice_id = ? AND event_type = 'ORDER_ISSUED'
+                                     AND new_value LIKE ? LIMIT 1""",
+                                (account_id, notice_id, f"%{order_match}%"),
+                            ).fetchone()
+                            if not already_logged:
+                                date_changes.append({
+                                    "account_id": account_id,
+                                    "notice_id": notice_id,
+                                    "case_type": case_type_curr,
+                                    "description": desc_curr,
+                                    "issue_date": issue_curr,
+                                    "date_type": f"Final Order ({order_type})",
+                                    "old_date": "No prior order",
+                                    "new_date": order_date,
+                                    "order_number": order_num,
+                                })
+                                try:
+                                    connection.execute(
+                                        """INSERT INTO case_events (account_id, notice_id, event_type, field_name, old_value, new_value, created_at)
+                                           VALUES (?, ?, 'ORDER_ISSUED', 'order_date', 'No prior order', ?, ?)""",
+                                        (account_id, notice_id, f"{order_date} ({order_num})", now),
+                                    )
+                                except Exception:
+                                    pass
+            except Exception:
+                pass
         case_id = (row.get("Case_ID") or "").strip()
         if not case_id:
             case_type_raw = (row.get("Type") or "").strip()
@@ -849,7 +995,7 @@ def upsert_summary_rows(
                 case_id,
             ),
         )
-    return row_count, new_count, status_changes
+    return row_count, new_count, status_changes, date_changes
 
 
 def find_notice_id(path: Path, account_root: Path) -> str:
@@ -973,6 +1119,7 @@ def sync_local_exports(
     errors: list[str] = []
     baseline_accounts: list[str] = []
     all_status_changes: list[dict] = []
+    all_date_changes: list[dict] = []
     account_roots = discover_account_roots(downloads_dir)
 
     with connect_database(database_path) as connection:
@@ -997,7 +1144,7 @@ def sync_local_exports(
                     if not reader.fieldnames or "Notice_Demand_Order_Id" not in reader.fieldnames:
                         raise ValueError("summary CSV has no Notice_Demand_Order_Id column")
                     rows = list(reader)
-                imported_count, account_new_count, account_status_changes = upsert_summary_rows(
+                imported_count, account_new_count, account_status_changes, account_date_changes = upsert_summary_rows(
                     connection,
                     account_id,
                     rows,
@@ -1008,6 +1155,7 @@ def sync_local_exports(
                 notice_count += imported_count
                 new_notice_count += account_new_count
                 all_status_changes.extend(account_status_changes)
+                all_date_changes.extend(account_date_changes)
                 account_count += 1
             except (OSError, csv.Error, UnicodeError, ValueError) as error:
                 errors.append(f"{account_id}: {error}")
@@ -1062,6 +1210,7 @@ def sync_local_exports(
         "message": message,
         "errors": errors,
         "status_changes": all_status_changes,
+        "date_changes": all_date_changes,
     }
 
 
@@ -1425,6 +1574,22 @@ def api_state(q: str = "", account: str = "", case_type: str = "", year: str = "
     )
 
 
+def _normalize_account_id(username: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", str(username or "").strip()).strip("._")
+
+
+def _load_account_config(config_path: Path) -> dict[str, Any]:
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+    except (OSError, json.JSONDecodeError) as error:
+        raise HTTPException(status_code=500, detail="Could not read account configuration.") from error
+    if not isinstance(config, dict) or not isinstance(config.get("accounts", []), list):
+        raise HTTPException(status_code=500, detail="Account configuration has an invalid format.")
+    if "accounts" not in config:
+        config["accounts"] = []
+    return config
+
+
 def _save_account_config(config_path: Path, config: dict[str, Any]) -> None:
     config_path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
@@ -1440,6 +1605,302 @@ def _save_account_config(config_path: Path, config: dict[str, Any]) -> None:
     os.replace(temporary_path, config_path)
 
 
+def _xml_local_tag(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _col_letters_to_index(cell_ref: str) -> int | None:
+    match = re.match(r"^\s*([A-Za-z]+)", str(cell_ref or ""))
+    if not match:
+        return None
+    idx = 0
+    for ch in match.group(1).upper():
+        idx = idx * 26 + (ord(ch) - ord("A") + 1)
+    return idx - 1
+
+
+def _build_accounts_xlsx_template() -> bytes:
+    """Build a minimal, Excel-compatible blank .xlsx template with Text-formatted columns."""
+    content_types_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+        '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+        "</Types>"
+    )
+    rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+        "</Relationships>"
+    )
+    workbook_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        "<sheets>"
+        '<sheet name="GST Accounts" sheetId="1" r:id="rId1"/>'
+        "</sheets>"
+        "</workbook>"
+    )
+    workbook_rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+        "</Relationships>"
+    )
+    # Style 0: default, Style 1: bold header, Style 2: Text (@) numFmtId=49 to preserve numeric passwords/leading zeros
+    styles_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        '<fonts count="2">'
+        '<font><sz val="11"/><name val="Calibri"/></font>'
+        '<font><b/><sz val="11"/><name val="Calibri"/></font>'
+        "</fonts>"
+        '<fills count="2">'
+        '<fill><patternFill patternType="none"/></fill>'
+        '<fill><patternFill patternType="gray125"/></fill>'
+        "</fills>"
+        '<borders count="1">'
+        "<border><left/><right/><top/><bottom/><diagonal/></border>"
+        "</borders>"
+        '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+        '<cellXfs count="3">'
+        '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+        '<xf numFmtId="49" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyNumberFormat="1"/>'
+        '<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+        "</cellXfs>"
+        "</styleSheet>"
+    )
+    sheet1_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        "<cols>"
+        '<col min="1" max="1" width="28" customWidth="1" style="2"/>'
+        '<col min="2" max="2" width="28" customWidth="1" style="2"/>'
+        "</cols>"
+        "<sheetData>"
+        '<row r="1">'
+        f'<c r="A1" t="inlineStr" s="1"><is><t>{xml_escape("username")}</t></is></c>'
+        f'<c r="B1" t="inlineStr" s="1"><is><t>{xml_escape("password")}</t></is></c>'
+        "</row>"
+        "</sheetData>"
+        "</worksheet>"
+    )
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", content_types_xml)
+        zf.writestr("_rels/.rels", rels_xml)
+        zf.writestr("xl/workbook.xml", workbook_xml)
+        zf.writestr("xl/_rels/workbook.xml.rels", workbook_rels_xml)
+        zf.writestr("xl/styles.xml", styles_xml)
+        zf.writestr("xl/worksheets/sheet1.xml", sheet1_xml)
+    return buffer.getvalue()
+
+
+def _parse_xlsx_sheets(raw_bytes: bytes) -> list[list[list[str]]]:
+    if raw_bytes.startswith(b"\xd0\xcf\x11\xe0"):
+        raise ValueError(
+            "Password-protected Excel files and legacy binary .xls files are not supported. "
+            "Please save the workbook as an unencrypted .xlsx or .csv file."
+        )
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(raw_bytes))
+    except zipfile.BadZipFile as error:
+        raise ValueError("Invalid .xlsx file. Please upload a valid Excel (.xlsx) or CSV (.csv) file.") from error
+
+    with archive:
+        names = set(archive.namelist())
+        shared_strings: list[str] = []
+        if "xl/sharedStrings.xml" in names:
+            try:
+                ss_root = ET.fromstring(archive.read("xl/sharedStrings.xml"))
+                for si in ss_root:
+                    if _xml_local_tag(si.tag) == "si":
+                        shared_strings.append(
+                            "".join(el.text or "" for el in si.iter() if _xml_local_tag(el.tag) == "t")
+                        )
+            except ET.ParseError as error:
+                raise ValueError("Could not parse Excel shared strings XML.") from error
+
+        rels_map: dict[str, str] = {}
+        if "xl/_rels/workbook.xml.rels" in names:
+            try:
+                rels_root = ET.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
+                for rel in rels_root:
+                    if _xml_local_tag(rel.tag) == "Relationship":
+                        rid = rel.attrib.get("Id", "")
+                        target = rel.attrib.get("Target", "")
+                        if rid and target:
+                            norm = target.lstrip("/")
+                            if not norm.startswith("xl/"):
+                                norm = f"xl/{norm}"
+                            rels_map[rid] = norm
+            except ET.ParseError:
+                pass
+
+        sheet_paths: list[str] = []
+        if "xl/workbook.xml" in names and rels_map:
+            try:
+                wb_root = ET.fromstring(archive.read("xl/workbook.xml"))
+                for elem in wb_root.iter():
+                    if _xml_local_tag(elem.tag) == "sheet":
+                        rid = ""
+                        for attr_key, attr_val in elem.attrib.items():
+                            if attr_key == "id" or attr_key.endswith("}id"):
+                                rid = attr_val
+                                break
+                        target = rels_map.get(rid, "")
+                        if target and target in names and target not in sheet_paths:
+                            sheet_paths.append(target)
+            except ET.ParseError:
+                pass
+
+        if not sheet_paths:
+            sheet_paths = sorted(n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))
+
+        if not sheet_paths:
+            raise ValueError("No worksheets found inside the uploaded .xlsx file.")
+
+        sheets_data: list[list[list[str]]] = []
+        for sheet_path in sheet_paths:
+            try:
+                ws_root = ET.fromstring(archive.read(sheet_path))
+            except ET.ParseError as error:
+                raise ValueError(f"Could not read worksheet XML ({sheet_path}).") from error
+
+            rows_out: list[list[str]] = []
+            for elem in ws_root.iter():
+                if _xml_local_tag(elem.tag) != "row":
+                    continue
+                row_cells: dict[int, str] = {}
+                next_idx = 0
+                for cell in elem:
+                    if _xml_local_tag(cell.tag) != "c":
+                        continue
+                    col_idx = _col_letters_to_index(cell.attrib.get("r", ""))
+                    if col_idx is None:
+                        col_idx = next_idx
+                    next_idx = col_idx + 1
+
+                    ctype = cell.attrib.get("t", "")
+                    val_text = ""
+                    if ctype == "inlineStr":
+                        for child in cell:
+                            if _xml_local_tag(child.tag) == "is":
+                                val_text = "".join(
+                                    t.text or "" for t in child.iter() if _xml_local_tag(t.tag) == "t"
+                                )
+                                break
+                    else:
+                        raw_v = ""
+                        for child in cell:
+                            if _xml_local_tag(child.tag) == "v":
+                                raw_v = child.text or ""
+                                break
+                        if ctype == "s":
+                            try:
+                                val_text = shared_strings[int(raw_v)]
+                            except (ValueError, IndexError):
+                                val_text = ""
+                        elif ctype == "b":
+                            val_text = "TRUE" if raw_v == "1" else "FALSE"
+                        else:
+                            val_text = raw_v
+                    row_cells[col_idx] = val_text
+
+                if row_cells:
+                    max_col = max(row_cells.keys())
+                    rows_out.append([row_cells.get(i, "") for i in range(max_col + 1)])
+                else:
+                    rows_out.append([])
+            sheets_data.append(rows_out)
+        return sheets_data
+
+
+def _parse_csv_rows(raw_bytes: bytes) -> list[list[str]]:
+    text: str | None = None
+    for encoding in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
+        try:
+            text = raw_bytes.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    if text is None:
+        raise ValueError("Could not decode CSV file. Save it using UTF-8 encoding.")
+
+    sample = "\n".join(line for line in text.splitlines()[:10] if line.strip())
+    delimiter = ","
+    if sample:
+        try:
+            dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
+            delimiter = dialect.delimiter
+        except csv.Error:
+            if ";" in sample.splitlines()[0] and "," not in sample.splitlines()[0]:
+                delimiter = ";"
+    return list(csv.reader(io.StringIO(text), delimiter=delimiter))
+
+
+def _extract_bulk_account_entries(sheets: list[list[list[str]]]) -> list[tuple[int, str, str]]:
+    primary_user_headers = {
+        "username", "gstusername", "gstuserid", "userid", "user",
+        "login", "portalusername", "gstusernamegstin",
+    }
+    fallback_user_headers = {"gstin", "account", "accountid"}
+    password_headers = {"password", "gstpassword", "pass", "pwd", "passcode", "portalpassword"}
+
+    def _norm_header(cell: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", str(cell or "").strip().lower())
+
+    for rows in sheets:
+        header_row_idx: int | None = None
+        user_col: int | None = None
+        pass_col: int | None = None
+
+        non_empty_checked = 0
+        for idx, row in enumerate(rows):
+            if not any(str(c or "").strip() for c in row):
+                continue
+            non_empty_checked += 1
+            norm_cells = [_norm_header(c) for c in row]
+
+            p_col = next((i for i, h in enumerate(norm_cells) if h in password_headers), None)
+            u_col = next((i for i, h in enumerate(norm_cells) if h in primary_user_headers), None)
+            if u_col is None:
+                u_col = next((i for i, h in enumerate(norm_cells) if h in fallback_user_headers), None)
+
+            if u_col is not None and p_col is not None and u_col != p_col:
+                header_row_idx = idx
+                user_col = u_col
+                pass_col = p_col
+                break
+            if non_empty_checked >= 10:
+                break
+
+        if header_row_idx is None or user_col is None or pass_col is None:
+            continue
+
+        entries: list[tuple[int, str, str]] = []
+        for idx in range(header_row_idx + 1, len(rows)):
+            row = rows[idx]
+            if not any(str(c or "").strip() for c in row):
+                continue
+            raw_user = str(row[user_col] if user_col < len(row) else "")
+            raw_pass = str(row[pass_col] if pass_col < len(row) else "")
+            entries.append((idx + 1, raw_user, raw_pass))
+        return entries
+
+    raise ValueError(
+        "Could not find 'username' and 'password' columns in the uploaded sheet. "
+        "Please download the blank template or rename your headers to 'username' and 'password'."
+    )
+
+
 @app.get("/api/accounts/config")
 def api_list_configured_accounts() -> dict[str, Any]:
     config_path = ACCOUNT_CONFIG_PATH
@@ -1453,7 +1914,7 @@ def api_list_configured_accounts() -> dict[str, Any]:
         if isinstance(item, dict):
             uname = str(item.get("username") or "").strip()
             if uname:
-                acc_id = re.sub(r"[^A-Za-z0-9_.-]", "_", uname).strip("._")
+                acc_id = _normalize_account_id(uname)
                 result.append({
                     "username": uname,
                     "account_id": acc_id,
@@ -1462,26 +1923,159 @@ def api_list_configured_accounts() -> dict[str, Any]:
     return {"accounts": result}
 
 
+@app.get("/api/accounts/import-template")
+def api_download_accounts_import_template(format: str = "xlsx") -> Response:
+    fmt = format.strip().lower()
+    if fmt == "csv":
+        return Response(
+            content=b"\xef\xbb\xbfusername,password\r\n",
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="justax_accounts_template.csv"'},
+        )
+    if fmt == "xlsx":
+        return Response(
+            content=_build_accounts_xlsx_template(),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": 'attachment; filename="justax_accounts_template.xlsx"'},
+        )
+    raise HTTPException(status_code=422, detail="Template format must be 'xlsx' or 'csv'.")
+
+
+@app.post("/api/accounts/bulk-import")
+async def api_bulk_import_accounts(
+    file: UploadFile = File(...),
+    on_duplicate: str = Form("skip"),
+) -> dict[str, Any]:
+    filename = Path(file.filename or "accounts").name
+    ext = Path(filename).suffix.lower()
+    if ext == ".xls":
+        raise HTTPException(
+            status_code=422,
+            detail="Legacy .xls format is not supported. Please save your spreadsheet as .xlsx or .csv.",
+        )
+    if ext not in (".xlsx", ".csv"):
+        raise HTTPException(
+            status_code=422,
+            detail="Only .xlsx (Excel) and .csv files are supported for bulk account import.",
+        )
+
+    duplicate_mode = on_duplicate.strip().lower()
+    if duplicate_mode not in ("skip", "overwrite"):
+        raise HTTPException(status_code=422, detail="Invalid duplicate handling mode. Use 'skip' or 'overwrite'.")
+
+    max_bytes = 5 * 1024 * 1024
+    raw_bytes = await file.read(max_bytes + 1)
+    if len(raw_bytes) > max_bytes:
+        raise HTTPException(status_code=413, detail="Uploaded file exceeds the 5 MB limit.")
+    if not raw_bytes.strip():
+        raise HTTPException(status_code=422, detail="Uploaded file is empty.")
+
+    try:
+        if ext == ".xlsx":
+            sheets = _parse_xlsx_sheets(raw_bytes)
+        else:
+            sheets = [_parse_csv_rows(raw_bytes)]
+        entries = _extract_bulk_account_entries(sheets)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+    if not entries:
+        raise HTTPException(status_code=422, detail="No account rows found below the header row.")
+
+    config_path = ACCOUNT_CONFIG_PATH
+    config = _load_account_config(config_path)
+    accounts = list(config.get("accounts", []))
+
+    existing_index_by_id: dict[str, int] = {}
+    for idx, configured in enumerate(accounts):
+        if isinstance(configured, dict):
+            cid = _normalize_account_id(configured.get("username") or "")
+            if cid:
+                existing_index_by_id[cid] = idx
+
+    added_accounts: list[dict[str, str]] = []
+    updated_accounts: list[dict[str, str]] = []
+    skipped_rows: list[dict[str, Any]] = []
+    error_rows: list[dict[str, Any]] = []
+    seen_in_file: set[str] = set()
+
+    for row_num, raw_user, raw_pass in entries:
+        username = raw_user.strip()
+        password = raw_pass
+        account_id = _normalize_account_id(username)
+
+        if not username or not account_id:
+            error_rows.append({"row": row_num, "username": username, "reason": "Missing or invalid GST username."})
+            continue
+        if len(username) > 120:
+            error_rows.append({"row": row_num, "username": username[:40], "reason": "Username exceeds 120 characters."})
+            continue
+        if not password or not password.strip():
+            error_rows.append({"row": row_num, "username": username, "reason": "Password cannot be empty."})
+            continue
+        if len(password) > 512:
+            error_rows.append({"row": row_num, "username": username, "reason": "Password exceeds 512 characters."})
+            continue
+
+        if account_id in seen_in_file:
+            skipped_rows.append({
+                "row": row_num,
+                "username": username,
+                "account_id": account_id,
+                "reason": "Duplicate row inside the uploaded file.",
+            })
+            continue
+        seen_in_file.add(account_id)
+
+        if account_id in existing_index_by_id:
+            if duplicate_mode == "overwrite":
+                target_idx = existing_index_by_id[account_id]
+                accounts[target_idx] = {"username": username, "password": password}
+                updated_accounts.append({"username": username, "account_id": account_id})
+            else:
+                skipped_rows.append({
+                    "row": row_num,
+                    "username": username,
+                    "account_id": account_id,
+                    "reason": "Already configured.",
+                })
+        else:
+            existing_index_by_id[account_id] = len(accounts)
+            accounts.append({"username": username, "password": password})
+            added_accounts.append({"username": username, "account_id": account_id})
+
+    if added_accounts or updated_accounts:
+        config["accounts"] = accounts
+        _save_account_config(config_path, config)
+
+    return {
+        "status": "ok",
+        "filename": filename,
+        "total_rows": len(entries),
+        "added_count": len(added_accounts),
+        "updated_count": len(updated_accounts),
+        "skipped_count": len(skipped_rows),
+        "error_count": len(error_rows),
+        "added_accounts": added_accounts,
+        "updated_accounts": updated_accounts,
+        "skipped_rows": skipped_rows,
+        "error_rows": error_rows,
+    }
+
+
 @app.post("/api/accounts")
 def api_add_account(payload: AccountCredentialsPayload) -> dict[str, str]:
     username = payload.username.strip()
-    account_id = re.sub(r"[^A-Za-z0-9_.-]", "_", username).strip("._")
+    account_id = _normalize_account_id(username)
     if not username or not account_id:
         raise HTTPException(status_code=422, detail="Enter a valid GST username.")
 
     config_path = ACCOUNT_CONFIG_PATH
-    try:
-        config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
-    except (OSError, json.JSONDecodeError) as error:
-        raise HTTPException(status_code=500, detail="Could not read account configuration.") from error
-    if not isinstance(config, dict) or not isinstance(config.get("accounts", []), list):
-        raise HTTPException(status_code=500, detail="Account configuration has an invalid format.")
-
+    config = _load_account_config(config_path)
     accounts = config.get("accounts", [])
     for configured in accounts:
         configured_username = str(configured.get("username") or "").strip() if isinstance(configured, dict) else ""
-        configured_id = re.sub(r"[^A-Za-z0-9_.-]", "_", configured_username).strip("._")
-        if configured_id == account_id:
+        if _normalize_account_id(configured_username) == account_id:
             raise HTTPException(status_code=409, detail="That GST username is already configured.")
 
     config["accounts"] = [*accounts, {"username": username, "password": payload.password}]
@@ -1495,20 +2089,13 @@ def api_update_account(account_id: str, payload: AccountUpdatePayload) -> dict[s
     if not payload.password:
         raise HTTPException(status_code=422, detail="Password cannot be empty.")
     config_path = ACCOUNT_CONFIG_PATH
-    try:
-        config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
-    except (OSError, json.JSONDecodeError) as error:
-        raise HTTPException(status_code=500, detail="Could not read account configuration.") from error
-    if not isinstance(config, dict) or not isinstance(config.get("accounts", []), list):
-        raise HTTPException(status_code=500, detail="Account configuration has an invalid format.")
-
+    config = _load_account_config(config_path)
     accounts = config.get("accounts", [])
     found = False
     for configured in accounts:
         if isinstance(configured, dict):
             configured_username = str(configured.get("username") or "").strip()
-            configured_id = re.sub(r"[^A-Za-z0-9_.-]", "_", configured_username).strip("._")
-            if configured_id == account_id:
+            if _normalize_account_id(configured_username) == account_id:
                 configured["password"] = payload.password
                 found = True
                 break
@@ -1523,21 +2110,14 @@ def api_update_account(account_id: str, payload: AccountUpdatePayload) -> dict[s
 def api_delete_account(account_id: str) -> dict[str, str]:
     account_id = account_id.strip()
     config_path = ACCOUNT_CONFIG_PATH
-    try:
-        config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
-    except (OSError, json.JSONDecodeError) as error:
-        raise HTTPException(status_code=500, detail="Could not read account configuration.") from error
-    if not isinstance(config, dict) or not isinstance(config.get("accounts", []), list):
-        raise HTTPException(status_code=500, detail="Account configuration has an invalid format.")
-
+    config = _load_account_config(config_path)
     accounts = config.get("accounts", [])
     filtered = []
     found = False
     for configured in accounts:
         if isinstance(configured, dict):
             configured_username = str(configured.get("username") or "").strip()
-            configured_id = re.sub(r"[^A-Za-z0-9_.-]", "_", configured_username).strip("._")
-            if configured_id == account_id:
+            if _normalize_account_id(configured_username) == account_id:
                 found = True
                 continue
         filtered.append(configured)
@@ -1684,9 +2264,38 @@ def api_annual_returns(account: str = "") -> dict[str, Any]:
                    ORDER BY financial_year DESC, return_type ASC"""
             ).fetchall()
 
+        # Query attachment counts and lock status
+        att_counts = {}
+        for r in connection.execute(
+            """SELECT lower(account_id) as acc, financial_year, COUNT(*) as cnt
+               FROM annual_return_attachments
+               GROUP BY lower(account_id), financial_year"""
+        ):
+            att_counts[(r["acc"], r["financial_year"])] = r["cnt"]
+
+        notes_info = {}
+        for r in connection.execute(
+            """SELECT lower(account_id) as acc, financial_year, is_locked, notes_text
+               FROM annual_return_notes"""
+        ):
+            notes_info[(r["acc"], r["financial_year"])] = {
+                "is_locked": bool(r["is_locked"]),
+                "has_notes": bool((r["notes_text"] or "").strip()),
+            }
+
+        annual_returns_list = []
+        for row in rows:
+            d = dict(row)
+            key = (d["account_id"].lower(), d["financial_year"])
+            d["attachment_count"] = att_counts.get(key, 0)
+            n_data = notes_info.get(key, {"is_locked": False, "has_notes": False})
+            d["is_locked"] = n_data["is_locked"]
+            d["has_notes"] = n_data["has_notes"]
+            annual_returns_list.append(d)
+
     return {
         "status": "ok",
-        "annual_returns": [dict(row) for row in rows],
+        "annual_returns": annual_returns_list,
     }
 
 
@@ -1735,6 +2344,344 @@ def api_download_annual_return_pdf(
         media_type="application/pdf",
         filename=file_path.name,
         content_disposition_type="inline" if inline else "attachment",
+    )
+
+
+ALLOWED_AR_EXTENSIONS = {
+    ".xlsx", ".xls", ".csv", ".pdf", ".doc", ".docx",
+    ".txt", ".png", ".jpg", ".jpeg", ".zip"
+}
+
+
+@app.get("/api/annual-returns/{account_id}/{financial_year}/files")
+def api_get_annual_return_files(account_id: str, financial_year: str) -> dict[str, Any]:
+    account_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", account_id.strip())
+    fy_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", financial_year.strip())
+    initialize_database(DATABASE_PATH)
+    with connect_database(DATABASE_PATH) as connection:
+        rows = connection.execute(
+            """SELECT id, account_id, financial_year, category, description, filename, storage_filename,
+                      relative_path, file_size, mime_type, sha256, is_locked, uploaded_at
+               FROM annual_return_attachments
+               WHERE lower(account_id) = lower(?) AND financial_year = ?
+               ORDER BY uploaded_at DESC, id DESC""",
+            (account_safe, financial_year.strip()),
+        ).fetchall()
+
+        note_row = connection.execute(
+            """SELECT notes_text, is_locked, updated_at
+               FROM annual_return_notes
+               WHERE lower(account_id) = lower(?) AND financial_year = ?""",
+            (account_safe, financial_year.strip()),
+        ).fetchone()
+
+    files_list = []
+    for r in rows:
+        d = dict(r)
+        target = resolve_ar_attachment_path(d["relative_path"])
+        d["exists_on_disk"] = target.is_file()
+        d["is_locked"] = bool(d.get("is_locked", 0))
+        files_list.append(d)
+
+    return {
+        "status": "ok",
+        "account_id": account_safe,
+        "financial_year": financial_year.strip(),
+        "total_files": len(files_list),
+        "total_size": sum(f["file_size"] for f in files_list),
+        "files": files_list,
+        "notes": note_row["notes_text"] if note_row else "",
+        "is_locked": bool(note_row["is_locked"]) if note_row else False,
+    }
+
+
+def resolve_ar_attachment_path(rel_str: str) -> Path:
+    p = Path(rel_str)
+    if p.is_absolute():
+        return p.resolve()
+    cand_dl = (DOWNLOADS_DIR / p).resolve()
+    if cand_dl.is_file():
+        return cand_dl
+    cand_base = (BASE_DIR / p).resolve()
+    if cand_base.is_file():
+        return cand_base
+    return cand_dl
+
+
+@app.post("/api/annual-returns/{account_id}/{financial_year}/upload")
+async def api_upload_annual_return_file(
+    account_id: str,
+    financial_year: str,
+    file: UploadFile = File(...),
+    category: str = Form("General"),
+    description: str = Form(""),
+) -> dict[str, Any]:
+    account_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", account_id.strip())
+    fy_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", financial_year.strip())
+    initialize_database(DATABASE_PATH)
+
+    # Per-file lock model: users can always upload additional working papers
+
+    orig_name = Path(file.filename or "upload").name
+    ext = Path(orig_name).suffix.lower()
+    if ext not in ALLOWED_AR_EXTENSIONS:
+        raise HTTPException(status_code=400, detail=f"File extension '{ext}' is not permitted.")
+
+    vault_dir = DOWNLOADS_DIR / account_safe / "Annual_Return" / fy_safe / "Working_Papers"
+    vault_dir.mkdir(parents=True, exist_ok=True)
+
+    base_stem = re.sub(r"[^A-Za-z0-9_.-]", "_", Path(orig_name).stem) or "file"
+    storage_name = f"{base_stem}{ext}"
+    target_path = vault_dir / storage_name
+    counter = 1
+    while target_path.exists():
+        storage_name = f"{base_stem}_{int(time.time())}_{counter}{ext}"
+        target_path = vault_dir / storage_name
+        counter += 1
+
+    hasher = hashlib.sha256()
+    file_size = 0
+    with target_path.open("wb") as out_f:
+        while chunk := await file.read(65536):
+            hasher.update(chunk)
+            out_f.write(chunk)
+            file_size += len(chunk)
+
+    sha_val = hasher.hexdigest()
+    try:
+        rel_path = str(target_path.relative_to(DOWNLOADS_DIR)).replace("\\", "/")
+    except ValueError:
+        try:
+            rel_path = str(target_path.relative_to(BASE_DIR)).replace("\\", "/")
+        except ValueError:
+            rel_path = str(target_path).replace("\\", "/")
+    mime_type = file.content_type or "application/octet-stream"
+    now = utc_now()
+
+    with connect_database(DATABASE_PATH) as connection:
+        cur = connection.execute(
+            """INSERT INTO annual_return_attachments
+               (account_id, financial_year, category, description, filename, storage_filename, relative_path, file_size, mime_type, sha256, is_locked, uploaded_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)""",
+            (account_safe, financial_year.strip(), category.strip() or "General", description.strip(), orig_name, storage_name, rel_path, file_size, mime_type, sha_val, now),
+        )
+        att_id = cur.lastrowid
+        connection.commit()
+
+    return {
+        "status": "ok",
+        "message": f"Successfully uploaded {orig_name}",
+        "file_id": att_id,
+        "filename": orig_name,
+        "file_size": file_size,
+        "category": category.strip() or "General",
+        "description": description.strip(),
+    }
+
+
+@app.get("/api/annual-returns/{account_id}/{financial_year}/download/{file_id}")
+def api_download_annual_return_attachment(
+    account_id: str,
+    financial_year: str,
+    file_id: int,
+) -> FileResponse:
+    account_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", account_id.strip())
+    initialize_database(DATABASE_PATH)
+    with connect_database(DATABASE_PATH) as connection:
+        row = connection.execute(
+            """SELECT filename, storage_filename, relative_path, mime_type
+               FROM annual_return_attachments
+               WHERE id = ? AND lower(account_id) = lower(?) AND financial_year = ?""",
+            (file_id, account_safe, financial_year.strip()),
+        ).fetchone()
+
+    if not row:
+        raise HTTPException(status_code=404, detail="Attachment record not found.")
+
+    target_path = resolve_ar_attachment_path(row["relative_path"])
+    if not target_path.is_file() or not target_path.is_relative_to(DOWNLOADS_DIR.resolve()):
+        raise HTTPException(status_code=404, detail="Physical file missing on disk.")
+
+    return FileResponse(
+        target_path,
+        media_type=row["mime_type"] or "application/octet-stream",
+        filename=row["filename"],
+        content_disposition_type="attachment",
+    )
+
+
+@app.delete("/api/annual-returns/{account_id}/{financial_year}/files/{file_id}")
+def api_delete_annual_return_attachment(
+    account_id: str,
+    financial_year: str,
+    file_id: int,
+) -> dict[str, Any]:
+    account_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", account_id.strip())
+    initialize_database(DATABASE_PATH)
+    with connect_database(DATABASE_PATH) as connection:
+        # Single file lock check is performed on the specific file record below
+
+        row = connection.execute(
+            """SELECT filename, relative_path, is_locked
+               FROM annual_return_attachments
+               WHERE id = ? AND lower(account_id) = lower(?) AND financial_year = ?""",
+            (file_id, account_safe, financial_year.strip()),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Attachment record not found.")
+        if row["is_locked"]:
+            raise HTTPException(status_code=400, detail="This file is locked. Unlock it before deleting.")
+
+        target_path = resolve_ar_attachment_path(row["relative_path"])
+        if target_path.is_file() and target_path.is_relative_to(DOWNLOADS_DIR.resolve()):
+            try:
+                target_path.unlink()
+            except OSError:
+                pass
+
+        connection.execute("DELETE FROM annual_return_attachments WHERE id = ?", (file_id,))
+        connection.commit()
+
+    return {
+        "status": "ok",
+        "message": f"Deleted {row['filename']}",
+    }
+
+
+@app.post("/api/annual-returns/{account_id}/{financial_year}/files/{file_id}/toggle-lock")
+def api_toggle_annual_return_file_lock(
+    account_id: str,
+    financial_year: str,
+    file_id: int,
+) -> dict[str, Any]:
+    account_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", account_id.strip())
+    initialize_database(DATABASE_PATH)
+    with connect_database(DATABASE_PATH) as connection:
+        row = connection.execute(
+            """SELECT id, filename, is_locked FROM annual_return_attachments
+               WHERE id = ? AND lower(account_id) = lower(?) AND financial_year = ?""",
+            (file_id, account_safe, financial_year.strip()),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Attachment record not found.")
+
+        new_status = 0 if row["is_locked"] else 1
+        connection.execute(
+            "UPDATE annual_return_attachments SET is_locked = ? WHERE id = ?",
+            (new_status, file_id),
+        )
+        connection.commit()
+
+    return {
+        "status": "ok",
+        "file_id": file_id,
+        "filename": row["filename"],
+        "is_locked": bool(new_status),
+        "message": f"{'Locked' if new_status else 'Unlocked'} {row['filename']}",
+    }
+
+
+@app.post("/api/annual-returns/{account_id}/{financial_year}/notes")
+def api_update_annual_return_notes(
+    account_id: str,
+    financial_year: str,
+    payload: AnnualReturnNotesPayload,
+) -> dict[str, Any]:
+    account_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", account_id.strip())
+    initialize_database(DATABASE_PATH)
+    now = utc_now()
+    with connect_database(DATABASE_PATH) as connection:
+        connection.execute(
+            """INSERT INTO annual_return_notes (account_id, financial_year, notes_text, is_locked, updated_at)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(account_id, financial_year) DO UPDATE SET
+                   notes_text = excluded.notes_text,
+                   is_locked = excluded.is_locked,
+                   updated_at = excluded.updated_at""",
+            (account_safe, financial_year.strip(), payload.notes.strip(), 1 if payload.is_locked else 0, now),
+        )
+        connection.commit()
+
+    return {
+        "status": "ok",
+        "notes": payload.notes.strip(),
+        "is_locked": payload.is_locked,
+    }
+
+
+@app.get("/api/annual-returns/{account_id}/{financial_year}/export-zip")
+def api_export_annual_return_binder_zip(
+    account_id: str,
+    financial_year: str,
+) -> FileResponse:
+    account_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", account_id.strip())
+    fy_safe = re.sub(r"[^A-Za-z0-9_.-]", "_", financial_year.strip())
+    initialize_database(DATABASE_PATH)
+
+    with connect_database(DATABASE_PATH) as connection:
+        attachments = connection.execute(
+            """SELECT category, description, filename, relative_path, file_size, sha256, is_locked, uploaded_at
+               FROM annual_return_attachments
+               WHERE lower(account_id) = lower(?) AND financial_year = ?
+               ORDER BY category ASC, filename ASC""",
+            (account_safe, financial_year.strip()),
+        ).fetchall()
+
+        note_row = connection.execute(
+            """SELECT notes_text, is_locked, updated_at
+               FROM annual_return_notes
+               WHERE lower(account_id) = lower(?) AND financial_year = ?""",
+            (account_safe, financial_year.strip()),
+        ).fetchone()
+
+    archives_dir = APP_DATA_DIR / "archives"
+    archives_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = archives_dir / f"GST_Audit_Binder_{account_safe}_{fy_safe}.zip"
+
+    manifest_lines = [
+        "GST ANNUAL RETURN AUDIT BINDER & WORKING PAPERS DOSSIER",
+        "=" * 60,
+        f"Taxpayer Profile : {account_safe}",
+        f"Financial Year   : {financial_year.strip()}",
+        f"Generated At     : {datetime.now().strftime('%d-%b-%Y %H:%M:%S')}",
+        f"Dossier Status   : {'LOCKED (Finalized)' if (note_row and note_row['is_locked']) else 'ACTIVE (Draft/Open)'}",
+        "",
+        "CA AUDIT MEMO / FILING NOTES:",
+        "-" * 60,
+        note_row["notes_text"] if (note_row and note_row["notes_text"]) else "(No specific notes recorded)",
+        "",
+        "INDEX OF ATTACHED WORKING PAPERS & EVIDENCE:",
+        "-" * 60,
+    ]
+
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zip_file:
+        # 1. Add Portal Filed PDFs if available
+        ar_dir = DOWNLOADS_DIR / account_safe / "Annual_Return"
+        if ar_dir.is_dir():
+            for pdf in ar_dir.glob("*.pdf"):
+                if fy_safe in pdf.name or fy_safe.replace("-", "_") in pdf.name:
+                    zip_file.write(pdf, arcname=f"Portal_Filings/{pdf.name}")
+                    manifest_lines.append(f"[Portal Filing] {pdf.name} ({pdf.stat().st_size} bytes)")
+
+        # 2. Add Working Papers
+        for att in attachments:
+            src = resolve_ar_attachment_path(att["relative_path"])
+            if src.is_file() and src.is_relative_to(DOWNLOADS_DIR.resolve()):
+                cat_folder = re.sub(r"[^A-Za-z0-9_.-]", "_", att["category"] or "General")
+                arc_name = f"Working_Papers/{cat_folder}/{att['filename']}"
+                zip_file.write(src, arcname=arc_name)
+                desc_str = f" | Note: {att['description']}" if att['description'] else ""
+                lock_str = " [LOCKED]" if att['is_locked'] else ""
+                manifest_lines.append(f"[{att['category']}]{lock_str} {att['filename']}{desc_str} | Size: {att['file_size']}B | SHA-256: {att['sha256'][:16]}...")
+
+        # 3. Add Manifest Summary
+        zip_file.writestr("AUDIT_BINDER_SUMMARY.txt", "\n".join(manifest_lines))
+
+    return FileResponse(
+        zip_path,
+        media_type="application/zip",
+        filename=f"GST_Audit_Binder_{account_safe}_{fy_safe}.zip",
+        content_disposition_type="attachment",
     )
 
 
@@ -1919,7 +2866,43 @@ def api_portal_job(job_id: str) -> dict[str, Any]:
         ).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Portal job not found")
-    return dict(row)
+    data = dict(row)
+    import gst_portal_worker
+
+    captcha_session = gst_portal_worker.get_active_captcha_session(job_id)
+    if captcha_session and captcha_session.is_active:
+        data["waiting_for_captcha"] = True
+        data["captcha_image"] = captcha_session.image_b64
+        data["captcha_seconds_left"] = captcha_session.seconds_remaining
+        data["captcha_error"] = captcha_session.last_error
+    else:
+        data["waiting_for_captcha"] = False
+    return data
+
+
+@app.post("/api/portal-jobs/{job_id}/solve-captcha")
+@app.post("/api/portal-job/{job_id}/solve-captcha")
+def api_portal_job_solve_captcha(
+    job_id: str,
+    payload: PortalCaptchaSolvePayload,
+) -> dict[str, Any]:
+    import gst_portal_worker
+
+    solution = payload.solution.strip()
+    if not solution:
+        raise HTTPException(
+            status_code=422,
+            detail="Please provide a valid CAPTCHA solution.",
+        )
+    return gst_portal_worker.submit_captcha_solution(job_id, solution)
+
+
+@app.post("/api/portal-jobs/{job_id}/reload-captcha")
+@app.post("/api/portal-job/{job_id}/reload-captcha")
+def api_portal_job_reload_captcha(job_id: str) -> dict[str, Any]:
+    import gst_portal_worker
+
+    return gst_portal_worker.request_captcha_reload(job_id)
 
 
 def create_pdf_archive(
@@ -2751,6 +3734,12 @@ def get_case_timeline_data(
         "tab_tables": tab_data_tables,
         "deadline_info": deadline_info,
         "journey": journey,
+        "case_events": [
+            dict(r) for r in connection.execute(
+                "SELECT event_type, field_name, old_value, new_value, created_at FROM case_events WHERE account_id = ? AND notice_id = ? ORDER BY id ASC",
+                (account_id, notice_id),
+            ).fetchall()
+        ],
         "dossier_zip_url": f"/api/download-case-dossier?account={account_id}&notice={notice_id}&case_type={resolved_case_type}",
         "all_pdfs_zip_url": f"/api/download-pdf-folder?account={account_id}&notice={notice_id}&case_type={resolved_case_type}",
     }
@@ -2891,18 +3880,51 @@ def get_compliance_journey_data(
     def get_dates_row(acc: str, nid: str) -> dict[str, str]:
         if acc not in dates_cache:
             d_map: dict[str, dict[str, str]] = {}
-            f = downloads_dir / acc / f"gst_notices_orders_dates_{acc}.csv"
-            if f.is_file():
-                try:
-                    with f.open("r", encoding="utf-8-sig") as fp:
-                        for r in csv.DictReader(fp):
-                            item_id = (r.get("Notice_Demand_Order_Id") or "").strip()
-                            if item_id:
-                                d_map[item_id] = r
-                except Exception:
-                    pass
+            for fname in (f"gst_notices_orders_dates_{acc}.csv", f"gst_notices_orders_{acc}.csv"):
+                f = downloads_dir / acc / fname
+                if f.is_file():
+                    try:
+                        with f.open("r", encoding="utf-8-sig") as fp:
+                            for r in csv.DictReader(fp):
+                                item_id = (r.get("Notice_Demand_Order_Id") or "").strip()
+                                cid = (r.get("Case_ID") or "").strip()
+                                for k in (item_id, cid):
+                                    if not k:
+                                        continue
+                                    if k not in d_map:
+                                        d_map[k] = r
+                                    else:
+                                        ex_tp = (
+                                            d_map[k].get("Tax_Periods")
+                                            or d_map[k].get("Additional_Banner_Tax_Periods_s")
+                                            or ""
+                                        ).strip()
+                                        new_tp = (
+                                            r.get("Tax_Periods")
+                                            or r.get("Additional_Banner_Tax_Periods_s")
+                                            or ""
+                                        ).strip()
+                                        if not ex_tp and new_tp:
+                                            d_map[k] = r
+                    except Exception:
+                        pass
             dates_cache[acc] = d_map
         return dates_cache[acc].get(nid, {})
+
+    def resolve_tax_period(acc: str, *keys: str) -> str:
+        for k in keys:
+            if not k:
+                continue
+            row = get_dates_row(acc, k)
+            tp = (
+                row.get("Tax_Periods")
+                or row.get("Additional_Banner_Tax_Periods_s")
+                or row.get("Additional_Banner_Tax_Period_s")
+                or ""
+            ).strip()
+            if tp:
+                return tp
+        return ""
 
     def find_pdf_url(acc_dir: Path, folder_nid: str, folder_ctype: str, subfolder: str) -> tuple[str, str]:
         case_folder = acc_dir / folder_ctype / f"{folder_nid}__{folder_ctype}"
@@ -3069,6 +4091,8 @@ def get_compliance_journey_data(
                                 if not pdf_url:
                                     pdf_url, pdf_name = find_pdf_url(acc_dir, folder_nid, folder_ctype, "NOTICES")
 
+                                int_tax_period = resolve_tax_period(acc_id, ref, folder_nid, intimation_cid)
+
                                 journey_intimations.append({
                                     "account_id": acc_id,
                                     "case_id": intimation_cid,
@@ -3076,6 +4100,7 @@ def get_compliance_journey_data(
                                     "case_type": folder_ctype,
                                     "intimation_type": f"{itype} (Sec {sec})" if sec else itype,
                                     "section": sec,
+                                    "tax_period": int_tax_period,
                                     "issue_date": iss_d or "-",
                                     "due_date": due_d or "As Applicable*",
                                     "reply_date": rep_d or "-",
@@ -3168,6 +4193,8 @@ def get_compliance_journey_data(
 
                                 pdf_url, pdf_name = find_pdf_url(acc_dir, folder_nid, folder_ctype, "NOTICES")
 
+                                not_tax_period = resolve_tax_period(acc_id, ref, folder_nid, notice_cid)
+
                                 journey_notices.append({
                                     "account_id": acc_id,
                                     "case_id": notice_cid,
@@ -3175,6 +4202,7 @@ def get_compliance_journey_data(
                                     "case_type": folder_ctype,
                                     "notice_type": f"{ntype} (Sec {sec})" if sec else ntype,
                                     "section": sec,
+                                    "tax_period": not_tax_period,
                                     "issue_date": issue_d,
                                     "due_date": due_d or "As Applicable*",
                                     "reply_date": rep_d or "-",
@@ -3276,12 +4304,15 @@ def get_compliance_journey_data(
 
                                 pdf_url, pdf_name = find_pdf_url(acc_dir, folder_nid, folder_ctype, "ORDERS")
 
+                                ord_tax_period = resolve_tax_period(acc_id, ord_no, folder_nid, order_cid)
+
                                 journey_orders.append({
                                     "account_id": acc_id,
                                     "case_id": order_cid,
                                     "order_id": ord_no,
                                     "case_type": folder_ctype,
                                     "order_type": ord_type,
+                                    "tax_period": ord_tax_period,
                                     "order_date": ord_date,
                                     "appeal_due_date": appeal_limit_str,
                                     "condonation_due_date": condonation_str,
@@ -3401,6 +4432,8 @@ def get_compliance_journey_data(
                 if not pdf_url:
                     pdf_url, pdf_name = find_pdf_url(downloads_dir / acc, nid, ctype, "NOTICES")
 
+                fb_int_tp = resolve_tax_period(acc, nid, cid)
+
                 journey_intimations.append({
                     "account_id": acc,
                     "case_id": cid or nid,
@@ -3408,6 +4441,7 @@ def get_compliance_journey_data(
                     "case_type": ctype,
                     "intimation_type": desc or "Intimation",
                     "section": "",
+                    "tax_period": fb_int_tp,
                     "issue_date": iss_d or "-",
                     "due_date": due_d or "As Applicable*",
                     "reply_date": rep_d or "-",
@@ -3482,12 +4516,14 @@ def get_compliance_journey_data(
                         status_str = "Limitation Period"
 
                 pdf_url, pdf_name = find_pdf_url(downloads_dir / acc, nid, ctype, "ORDERS")
+                fb_ord_tp = resolve_tax_period(acc, nid, cid)
                 journey_orders.append({
                     "account_id": acc,
                     "case_id": cid or nid,
                     "order_id": nid,
                     "case_type": ctype,
                     "order_type": desc or cstatus or "Order",
+                    "tax_period": fb_ord_tp,
                     "order_date": ord_date or "-",
                     "appeal_due_date": appeal_limit_str,
                     "condonation_due_date": condonation_str,
@@ -3560,6 +4596,7 @@ def get_compliance_journey_data(
                                 status_str = "Active"
 
                 pdf_url, pdf_name = find_pdf_url(downloads_dir / acc, nid, ctype, "NOTICES")
+                fb_not_tp = resolve_tax_period(acc, nid, cid)
                 journey_notices.append({
                     "account_id": acc,
                     "case_id": cid or nid,
@@ -3567,6 +4604,7 @@ def get_compliance_journey_data(
                     "case_type": ctype,
                     "notice_type": desc or "Notice",
                     "section": "",
+                    "tax_period": fb_not_tp,
                     "issue_date": iss_d or "-",
                     "due_date": due_d or "As Applicable*",
                     "reply_date": rep_d or "-",
@@ -3597,6 +4635,7 @@ def get_compliance_journey_data(
             or search_q in i["intimation_id"].lower()
             or search_q in i["intimation_type"].lower()
             or search_q in i["account_id"].lower()
+            or search_q in i.get("tax_period", "").lower()
         ]
         journey_notices = [
             n for n in journey_notices
@@ -3604,6 +4643,7 @@ def get_compliance_journey_data(
             or search_q in n["notice_id"].lower()
             or search_q in n["notice_type"].lower()
             or search_q in n["account_id"].lower()
+            or search_q in n.get("tax_period", "").lower()
         ]
         journey_orders = [
             o for o in journey_orders
@@ -3611,6 +4651,7 @@ def get_compliance_journey_data(
             or search_q in o["order_id"].lower()
             or search_q in o["order_type"].lower()
             or search_q in o["account_id"].lower()
+            or search_q in o.get("tax_period", "").lower()
         ]
 
     summary = {

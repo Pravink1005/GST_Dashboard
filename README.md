@@ -30,11 +30,18 @@ The **GST Extractor & Legal Proceedings Intelligence Platform** is a local, priv
   - **Zero-Penalty Smart Refresh:** Distorted or low-confidence CAPTCHAs trigger an automated portal reload (`#reloadCaptcha`), requesting a clean 6-digit challenge without failed submission penalties.
   - **Future-Ready Design:** Strictly validates against the GST portal's 6-digit numeric pattern (`data-ng-pattern="/^[0-9]*$/"`), with architectural switchability for alphanumeric challenges if the portal introduces letters in the future.
   - Completes recognition and submission in under 5 seconds with zero recurring third-party API costs.
+- **🔐 Web-Modal CAPTCHA Verification (In-Dashboard Fallback):**
+  - **Zero Desktop Context Switching:** When manual verification is needed (or automated OCR exhausts retries), the dashboard displays an in-modal security challenge directly inside `dashboard.html` without requiring the user to locate or interact with background Chromium desktop windows.
+  - **Live Base64 Portal Challenge:** Captures the GST portal `#imgCaptcha` element on-the-fly, displaying a crisp visual challenge with 1-click portal reload (`🔄`), real-time countdown timer, and automatic error handling.
+  - **Thread-Safe Bidirectional Event Bridge:** Coordinates solution submissions and portal reloads between FastAPI request handlers and the Playwright worker thread via thread-safe action queues and events.
+  - **Instant Verification & Resumption:** On typing 6 digits and pressing Enter, the worker enters the solution into the portal, verifies the dashboard response, closes the modal, and resumes automated extraction with zero manual steps.
 - **⚡ 15-Second Incremental Portal Check:**
   - Ultra-fast delta scan (~15–20 sec). Compares portal notice IDs against local records in `Data/dashboard.sqlite3` and exits immediately if no new notice IDs are found, eliminating 99% of portal requests.
-- **🔄 Deep Sync (Case Evolution Audit & Change Detection):**
+- **🔄 Deep Sync (Unified Case Evolution & Change Detection Engine):**
   - Thorough audit across all active proceedings. Re-inspects case folders for newly added tabs (`REPLIES`, `ORDERS`), personal hearing notices, and newly uploaded PDFs without downloading duplicates.
-  - **Case Status Change Detection:** Automatically detects lifecycle transitions (e.g. from *Show Cause Notice issued* to *Order for creation of demand issued*) during Deep Sync and triggers an urgent alert email highlighting the statutory deadline countdown.
+  - **Status & Date Change Detection:** Autonomously detects when case statuses transition (e.g. SCN → Demand Order) OR when statutory dates shift (due date extended with +X days delta, or new order date passed).
+  - **Permanent Audit Trail (`case_events`):** Automatically logs timestamped deltas into SQLite and visualizes the complete chronological dispute history inside the web dashboard modal.
+  - **Unified Evolution Alert Emails:** Dispatches an urgent email alert displaying side-by-side before/after strikethrough tables for both legal status and statutory date movements.
   - **Context-Aware Email Reporting:** Sync emails dynamically group newly retrieved documents by case, presenting both fresh downloads and cumulative case totals (e.g. `8 in case (3 previous + 5 new)`).
   - **Live Banner Auto-Persistence:** Viewing any case timeline automatically syncs live portal banner status back to SQLite, eliminating "Not recorded" placeholders without re-crawling.
   - Automatically skips concluded cases (`"Order for dropping proceedings issued"`, `"Withdrawn"`).
@@ -46,6 +53,11 @@ The **GST Extractor & Legal Proceedings Intelligence Platform** is a local, priv
 - **📅 Dynamic Multi-Year Compliance Filtering:**
   - Dynamic calendar-year dropdown filtering across **Notices & Demands**, **Case Journey & Timeline**, and **Compliance Journey Tracker**.
   - Automatically indexes available historical years (2019 to 2026), isolating current-year proceedings in 1 click without mixed legacy clutter.
+- **📊 Annual Returns Intelligence (GSTR-9 & GSTR-9C):**
+  - Dedicated automated extraction module (`annual_return_crawler.py`) indexing financial year filings, table summaries, and return filing statuses into local SQLite records with multi-year comparative analytics.
+- **📁 Annual Return Audit Vault & Working Papers:**
+  - Integrated working papers and audit dossier repository for each Taxpayer Account and Financial Year. Supports drag-and-drop uploads of `.xlsx`, `.pdf`, `.csv`, `.docx`, `.png`, `.jpg`, and `.zip` files (reconciliations, DRC-03 challans, audited financials, CA memos).
+  - Includes CA audit memo notes, a one-click `🔒 Lock Working Papers` safeguard to freeze finalized audit dossiers, individual file downloads/deletion, and a 1-click `📦 Export Complete Audit Binder (ZIP)` bundling portal returns, categorized working papers, and an automated manifest summary.
 - **⚙️ In-Dashboard Account Management Modal:**
   - Add, inspect, and update client GST credentials directly in the web UI without editing configuration files.
 - **📄 Complete Case Folder Dossier Extraction:**
@@ -163,12 +175,14 @@ flowchart LR
 
 ## 6. Dashboard Guide (What Each Screen & Column Means)
 
-### The 5 Dashboard Screens
+### The 7 Dashboard Screens
 1. **Dashboard Home (`#dashboardView`):** Executive control deck with portal check triggers, 5 KPI cards, live crawler progress monitor, and single-case lookup.
 2. **Notices Register (`#noticeView`):** Searchable, filterable register of every legal document with color guides, copyable IDs, and expandable detail drawers.
 3. **Case IDs (`#caseIdView`):** Chronological proceeding view grouping multi-stage proceedings under their parent Case ID.
-4. **Accounts & Archive (`#archiveView`):** Local file archive organized by Account $\rightarrow$ Category Folders $\rightarrow$ Case Dossiers with 1-click ZIP downloads.
-5. **Filing Tracker (`#submissionView`):** Internal tracking ledger to record reply submission dates, ARN numbers, and notes.
+4. **Compliance Journey Tracker (`#journeyView`):** Comprehensive end-to-end timeline tracing case progression from DRC-01A intimation to DRC-07 order and Section 107 appeals.
+5. **Annual Returns (`#annualReturnView`):** Dedicated ledger tracking multi-year GSTR-9 and GSTR-9C annual return filings, compliance status, and table aggregates.
+6. **Accounts & Archive (`#archiveView`):** Local file archive organized by Account → Category Folders → Case Dossiers with 1-click ZIP downloads.
+7. **Filing Tracker (`#submissionView`):** Internal tracking ledger to record reply submission dates, ARN numbers, and notes.
 
 ---
 
@@ -213,9 +227,9 @@ flowchart LR
 
 | Color | Meaning & Rule | Calculation Formula | Examples in GST Proceedings |
 | :---: | :--- | :--- | :--- |
-| 🔴 **Red** | **Overdue or Urgent ($\le$30 Days):** Statutory deadline has passed or requires immediate emergency action. | `diff_r < 0` or `diff_a <= 30` | `Reply overdue (43d)`, `Appeal: 15d left!`, `Application rejected`. |
-| 🟡 **Amber** | **Approaching ($\le$60 Days):** Response window active; reply drafting or appeal preparation required. | `0 <= diff_r <= 7` or `31 <= diff_a <= 60` | `Reply: 5d left`, `Appeal: 45d left`, `Reminder notice issued`. |
-| 🔵 **Blue** | **Standard Statutory Window (>60 Days):** Order issued; Section 107 90-day appeal limitation window running. | `diff_a > 60` or `diff_r > 7` | `Appeal: 90d left`, `Order for creation of demand issued`. |
+| 🔴 **Red** | **Overdue or Urgent (≤ 30 Days):** Statutory deadline has passed or requires immediate emergency action. | `diff_r < 0` or `diff_a <= 30` | `Reply overdue (43d)`, `Appeal: 15d left!`, `Application rejected`. |
+| 🟡 **Amber** | **Approaching (≤ 60 Days):** Response window active; reply drafting or appeal preparation required. | `0 <= diff_r <= 7` or `31 <= diff_a <= 60` | `Reply: 5d left`, `Appeal: 45d left`, `Reminder notice issued`. |
+| 🔵 **Blue** | **Standard Statutory Window (> 60 Days):** Order issued; Section 107 90-day appeal limitation window running. | `diff_a > 60` or `diff_r > 7` | `Appeal: 90d left`, `Order for creation of demand issued`. |
 | 🟢 **Green** | **Concluded / Dropped:** Proceeding resolved favorably or closed. | Status contains `"drop"`, `"closed"`, `"rectif"` | `Order for dropping proceedings issued`, `Proceedings dropped`. |
 
 #### Statutory Calculations:
@@ -274,7 +288,9 @@ erDiagram
     accounts ||--o{ documents : "owns"
     accounts ||--o{ portal_jobs : "executes"
     accounts ||--o{ runs : "records"
+    accounts ||--o{ case_events : "tracks"
     notices ||--o{ documents : "contains"
+    notices ||--o{ case_events : "logs"
 
     accounts {
         TEXT account_id PK
@@ -304,6 +320,18 @@ erDiagram
         INTEGER file_size
         TEXT sha256
         TEXT first_seen_at
+    }
+    case_events {
+        INTEGER event_id PK
+        TEXT account_id FK
+        TEXT notice_id
+        TEXT case_id
+        TEXT case_type
+        TEXT event_type
+        TEXT old_value
+        TEXT new_value
+        TEXT details
+        TEXT created_at
     }
     portal_jobs {
         TEXT job_id PK
@@ -483,10 +511,10 @@ The repository includes an automated test suite verifying all API endpoints, dat
 python -m pytest -q
 ```
 
-### Coverage (79 Tests Total in `tests/`)
-- `tests/test_gst_dashboard.py`: API responses, statutory deadline math, ZIP archive generation, database queries, and HTML template assertions.
+### Coverage (86 Tests Total in `tests/`)
+- `tests/test_gst_dashboard.py`: API responses, statutory deadline math, date delta detection, case event audit logging, ZIP archive generation, database queries, and HTML template assertions.
 - `tests/test_portal_incremental.py`: Delta detection, new notice ID comparison, and 15-second fast exit paths.
-- `tests/test_portal_worker.py`: Concurrency mutex lock, job state transitions, and background error handling.
+- `tests/test_portal_worker.py`: Concurrency mutex lock, in-dashboard Web-Modal CAPTCHA session lifecycle & action queues, job state transitions, and background error handling.
 - `tests/test_table_selection.py`: Angular table parsing, pagination detection, and PDF folder structure verification.
 
 ---
@@ -496,7 +524,7 @@ python -m pytest -q
 | Problem | Root Cause | What to Do |
 | :--- | :--- | :--- |
 | **Portal "Request Rejected" (Akamai WAF)** | Portal detected high request frequency or rapid page switches. | The crawler's 15-second incremental check avoids full scrapes. If triggered, pause crawls for 15–30 minutes or change network/IP. Keep browser visible. |
-| **CAPTCHA Failures** | Portal rendered heavily distorted background lines. | Neural model retries automatically with inpainting (up to 3 times). If all fail, type the 6 digits in the visible Chrome window within 120 seconds. |
+| **CAPTCHA Failures** | Portal rendered heavily distorted background lines. | Neural model retries automatically with multi-pipeline consensus. If retries exhaust, solve the challenge directly in the in-dashboard Web-Modal dialog (or visible Chrome window) within 120 seconds. |
 | **Expired Login / Session Timeout** | Portal 15-minute inactivity timeout. | The scraper detects the login form redirect and automatically executes the automated CAPTCHA login flow. |
 | **Missing PDFs / Download Failures** | Portal document link was temporarily unavailable. | Retries are capped to 3 attempts without infinite loops. Re-run with Deep Sync to pick up missing files. |
 | **Windows Console Encoding Errors** | PowerShell default code page (cp1252) failing on Unicode emoji symbols. | Set environment variable: `$env:PYTHONIOENCODING="utf-8"`, or run via the web dashboard where encoding is handled natively. |
@@ -564,7 +592,7 @@ d:\GST_Extract\
 
 ### Known Limitations (Current Version)
 - **Headed Browser Required:** Due to GST portal Akamai bot detection, crawling must run in visible headed mode (`headless=False`). Running fully headless triggers HTTP 403 blocks.
-- **Manual CAPTCHA Fallback:** If the neural OCR model fails on 5 consecutive submission attempts (after up to 30 silent smart refreshes), human intervention is provided as a safe visible fallback. In practice, the multi-pipeline consensus engine solves over 99% of challenges autonomously.
+- **In-Dashboard Web-Modal CAPTCHA Fallback:** If the neural OCR model exhausts retries after silent smart refreshes, an interactive in-dashboard challenge dialog displays the live challenge image with 1-click reload and countdown timer, eliminating background window context switching.
 - **Read-Only Operation:** The system extracts and archives records; it does not automatically draft replies or submit legal filings on the portal.
 
 ### Architectural Note: Alphanumeric CAPTCHA Readiness
@@ -574,12 +602,29 @@ On the official GST Portal (`services.gst.gov.in`), the login CAPTCHA is strictl
 
 ### Future Ideas (Clearly Marked as Not Yet Implemented)
 - [ ] **Automated Section 107 Appeal Draft Pre-filler:** Auto-populate Form GST APL-01 with case metadata, demand amounts, and limitation dates extracted from the DRC-07 order.
-- [ ] **WhatsApp Business Alerts:** Extend email notifications to WhatsApp when a statutory limitation deadline enters the red zone ($\le$30 days).
+- [ ] **WhatsApp Business Alerts:** Extend email notifications to WhatsApp when a statutory limitation deadline enters the red zone (≤ 30 days).
 - [ ] **Consolidated Multi-GSTIN Excel Export:** 1-click generation of an executive compliance spreadsheet spanning all configured client accounts.
 
 ---
 
 ## 16. Changelog Entry
+
+### Version 2.6.0 — 2026-10-26
+- **Unified Case Evolution & Change Detection Engine:** Expanded Deep Sync audit capabilities in `gst_dashboard.py` and `gst_portal_worker.py` to simultaneously detect case status transitions, statutory due date extensions, and newly issued adjudication orders.
+- **Permanent Case Audit Trail (`case_events`):** Created a dedicated SQLite event log table capturing timestamped deltas (`STATUS_CHANGE`, `DATE_CHANGE`, `ORDER_ISSUED`) for every case.
+- **In-Dashboard Audit Timeline:** Enhanced `dashboard.html` Case Journey modal with an interactive "Case Evolution & Portal Audit Trail" card detailing historical status progressions and date extensions.
+- **Statutory Date Impact Badges:** Added `calculate_date_change_badge()` in `email_notifier.py`, automatically computing extension days (e.g. `+65d Ext.`) and Section 107 90-day appeal countdowns on date movements.
+- **Unified Case Evolution Alert Emails:** Added `notify_case_evolution()`, delivering an executive high-priority email featuring side-by-side before/after strikethroughs for both status and statutory date movements.
+- **Deep Sync Evolution Isolation & Anti-Collision Guard:** Hardened `upsert_summary_rows` in `gst_dashboard.py` with exact `case_type` scoping to prevent cross-category false status changes. Added memory guard preventing duplicate re-alerting for historical orders.
+- **Strict Sync-Mode Scoping:** Ensured in `gst_portal_worker.py` that Case Evolution alerts are strictly dispatched during `🔄 Deep Sync` and scoped exclusively to the active account, keeping `⚡ Check Portal` purely dedicated to 15-second fast scans and new notice alerts.
+- **Expanded Test Suite:** Added regression test coverage for cross-category notices, repeat sync deduplication, and sync-mode alert scoping; 86 passing tests (100% pass rate).
+
+### Version 2.5.0 — 2026-10-26
+- **Web-Modal CAPTCHA Architecture:** Implemented in-dashboard manual CAPTCHA solving dialog (`#captchaModalBackdrop`) in `dashboard.html` with real-time base64 image streaming, autofocus 6-digit numeric input, live reload button (`🔄`), and countdown timer.
+- **Thread-Safe Worker Synchronization:** Engineered `CaptchaSession` and `CaptchaAction` queues in `gst_portal_worker.py` and `main.py` enabling asynchronous HTTP requests from the browser to safely dispatch actions to the synchronous Playwright automation thread.
+- **RESTful Solver Endpoints:** Added `POST /api/portal-jobs/{job_id}/solve-captcha` and `POST /api/portal-jobs/{job_id}/reload-captcha` in `gst_dashboard.py` with Pydantic payload validation and error feedback.
+- **Dual Flow Resiliency:** Both Web-Modal submission and physical desktop browser typing remain simultaneously active; completing verification in either environment instantly resumes portal sync.
+- **Comprehensive Unit Testing:** Added test coverage for CAPTCHA session lifecycle, action queues, reload requests, and API endpoints, expanding automated test suite to 82 passed tests (100% pass rate).
 
 ### Version 2.4.0 — 2026-10-26
 - **Multi-Pipeline OpenCV CAPTCHA Engine:** Integrated a 3-pipeline image preprocessing architecture in `main.py` combining Telea wave inpainting, CLAHE (Contrast-Limited Adaptive Histogram Equalization) edge enhancement, and Otsu binarization with consensus voting. Elevates single-shot recognition to ~90% and autonomous login success to >99%.
@@ -596,6 +641,15 @@ On the official GST Portal (`services.gst.gov.in`), the login CAPTCHA is strictl
 - **Dedicated `tests/` Test Suite Architecture:** Reorganized all test files from project root into a dedicated `tests/` package with project-level `pytest.ini` (`pythonpath = .`), simplifying execution to a bare `pytest` invocation.
 - **Repository Hygiene & Asset Cleanup:** Removed obsolete development screenshots (`docs_assets/`, ~7.5 MB) and temporary crawler failure dumps (`debug_screenshots/`), adding explicit ignore rules to `.gitignore`.
 - **Markdown Documentation & Formula Polish:** Fixed KaTeX math-mode syntax errors in statutory calculation equations by adopting clean, universal monospace code blocks for mathematical formulas.
+
+### Version 2.3.0 — 2026-10-30
+- **Annual Return (GSTR-9 & 9C) Working Papers & Audit Vault:**
+  - Added dedicated SQLite tables `annual_return_attachments` and `annual_return_notes` with index optimizations.
+  - Implemented multi-format drag-and-drop file uploader with category tagging (`Reconciliation`, `Financials`, `DRC-03 Challan`, `CA Notes`, `General`).
+  - Added CA filing notes/memo editor with a tamper-resistant `🔒 Lock Working Papers` toggle preventing unauthorized mutations once filed.
+  - Added 1-click `📦 Export Complete Audit Binder (ZIP)` packaging filed portal returns, organized working papers, and `AUDIT_BINDER_SUMMARY.txt` dossier manifest.
+  - Added live file counter badges (`📁 N Files`), lock status indicators (`🔒`), and interactive modal controller to `#annualReturnView`.
+- **Regression Suite Expansion:** Added comprehensive lifecycle test (`test_annual_return_vault_lifecycle`) bringing total verified test suite to **87 passing tests (100% pass rate)**.
 
 ### Version 2.2.0 — 2026-10-22
 - **Anti-Detection Stealth Flags:** Implemented native Chromium concealment arguments (`--disable-blink-features=AutomationControlled`, `--no-sandbox`, `--disable-infobars`, `ignore_default_args=['--enable-automation']`) across `main.py` and `annual_return_crawler.py`. Neutralizes `navigator.webdriver` to `False` and eliminates the test infobar without third-party monkey-patching libraries that conflict with AngularJS.

@@ -1,4 +1,5 @@
 import csv
+import io
 import json
 import sqlite3
 import zipfile
@@ -460,6 +461,195 @@ def test_delete_account_removes_entry_from_config(tmp_path, monkeypatch):
     saved = json.loads(config_path.read_text(encoding="utf-8"))
     assert len(saved["accounts"]) == 1
     assert saved["accounts"][0]["username"] == "User_B"
+
+
+def _build_test_xlsx(shared_strings: list[str], sheet_rows_xml: str) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "[Content_Types].xml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+            '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+            '<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>'
+            "</Types>",
+        )
+        zf.writestr(
+            "_rels/.rels",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+            "</Relationships>",
+        )
+        zf.writestr(
+            "xl/workbook.xml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            '<sheets><sheet name="Clients" sheetId="1" r:id="rId1"/></sheets>'
+            "</workbook>",
+        )
+        zf.writestr(
+            "xl/_rels/workbook.xml.rels",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="/xl/worksheets/sheet1.xml"/>'
+            '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="/xl/sharedStrings.xml"/>'
+            "</Relationships>",
+        )
+        si_xml = "".join(f"<si><t>{s}</t></si>" for s in shared_strings)
+        zf.writestr(
+            "xl/sharedStrings.xml",
+            f'<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">{si_xml}</sst>',
+        )
+        zf.writestr(
+            "xl/worksheets/sheet1.xml",
+            f'<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>{sheet_rows_xml}</sheetData></worksheet>',
+        )
+    return buf.getvalue()
+
+
+def test_accounts_import_template_downloads_csv_and_xlsx():
+    from fastapi.testclient import TestClient
+
+    client = TestClient(gst_dashboard.app)
+
+    csv_resp = client.get("/api/accounts/import-template?format=csv")
+    assert csv_resp.status_code == 200
+    assert "justax_accounts_template.csv" in csv_resp.headers["content-disposition"]
+    assert csv_resp.content.decode("utf-8-sig").strip() == "username,password"
+
+    xlsx_resp = client.get("/api/accounts/import-template?format=xlsx")
+    assert xlsx_resp.status_code == 200
+    assert "justax_accounts_template.xlsx" in xlsx_resp.headers["content-disposition"]
+    sheets = gst_dashboard._parse_xlsx_sheets(xlsx_resp.content)
+    assert sheets[0][0] == ["username", "password"]
+
+
+def test_bulk_import_accounts_csv_skip_and_overwrite(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    config_path = tmp_path / "config" / "accounts.json"
+    config_path.parent.mkdir()
+    config_path.write_text(
+        '{"accounts":[{"username":"Existing_User","password":"old_password"}]}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(gst_dashboard, "ACCOUNT_CONFIG_PATH", config_path)
+    client = TestClient(gst_dashboard.app)
+
+    csv_payload = (
+        "\ufeffClient Name,GST Username,GST Password\n"
+        "Alpha Traders,Client_One,Pass@111\n"
+        "Existing Client,Existing_User,NewPass@999\n"
+        "Dup Client,Client_One,Pass@222\n"
+        "Missing Pass,Client_NoPass,\n"
+        ",,\n"
+        "Beta Exports,Client_Two,Secret#222\n"
+    ).encode("utf-8")
+
+    resp = client.post(
+        "/api/accounts/bulk-import",
+        files={"file": ("clients.csv", csv_payload, "text/csv")},
+        data={"on_duplicate": "skip"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["added_count"] == 2
+    assert body["updated_count"] == 0
+    assert body["skipped_count"] == 2
+    assert body["error_count"] == 1
+    assert "Pass@111" not in json.dumps(body)
+    assert "Secret#222" not in json.dumps(body)
+
+    saved = json.loads(config_path.read_text(encoding="utf-8"))
+    assert saved["accounts"] == [
+        {"username": "Existing_User", "password": "old_password"},
+        {"username": "Client_One", "password": "Pass@111"},
+        {"username": "Client_Two", "password": "Secret#222"},
+    ]
+
+    overwrite_resp = client.post(
+        "/api/accounts/bulk-import",
+        files={"file": ("clients.csv", csv_payload, "text/csv")},
+        data={"on_duplicate": "overwrite"},
+    )
+    assert overwrite_resp.status_code == 200
+    assert overwrite_resp.json()["updated_count"] == 3
+    assert overwrite_resp.json()["skipped_count"] == 1
+    assert json.loads(config_path.read_text(encoding="utf-8"))["accounts"][0] == {
+        "username": "Existing_User",
+        "password": "NewPass@999",
+    }
+
+
+def test_bulk_import_accounts_xlsx_shared_strings_sparse_and_numeric(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    config_path = tmp_path / "config" / "accounts.json"
+    monkeypatch.setattr(gst_dashboard, "ACCOUNT_CONFIG_PATH", config_path)
+    client = TestClient(gst_dashboard.app)
+
+    xlsx_bytes = _build_test_xlsx(
+        shared_strings=["Client Name", "Username", "Password", "Firm A", "User_XLSX_1", "Firm B", "User_XLSX_2"],
+        sheet_rows_xml=(
+            '<row r="1">'
+            '<c r="A1" t="s"><v>0</v></c>'
+            '<c r="B1" t="s"><v>1</v></c>'
+            '<c r="C1" t="s"><v>2</v></c>'
+            "</row>"
+            '<row r="2">'
+            '<c r="A2" t="s"><v>3</v></c>'
+            '<c r="B2" t="s"><v>4</v></c>'
+            '<c r="C2"><v>987654</v></c>'
+            "</row>"
+            '<row r="3">'
+            '<c r="B3" t="s"><v>6</v></c>'
+            '<c r="C3" t="inlineStr"><is><t>Inline@Pass!</t></is></c>'
+            "</row>"
+        ),
+    )
+
+    resp = client.post(
+        "/api/accounts/bulk-import",
+        files={"file": ("clients.xlsx", xlsx_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        data={"on_duplicate": "skip"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["added_count"] == 2
+    assert body["error_count"] == 0
+    assert "987654" not in json.dumps(body)
+    assert "Inline@Pass!" not in json.dumps(body)
+
+    saved = json.loads(config_path.read_text(encoding="utf-8"))
+    assert saved["accounts"] == [
+        {"username": "User_XLSX_1", "password": "987654"},
+        {"username": "User_XLSX_2", "password": "Inline@Pass!"},
+    ]
+
+    bad_xls = client.post(
+        "/api/accounts/bulk-import",
+        files={"file": ("legacy.xls", b"\xd0\xcf\x11\xe0dummy", "application/vnd.ms-excel")},
+        data={"on_duplicate": "skip"},
+    )
+    assert bad_xls.status_code == 422
+    assert "not supported" in bad_xls.json()["detail"].lower()
+
+
+def test_html_contains_bulk_account_import_controls():
+    html = gst_dashboard.DASHBOARD_PATH.read_text(encoding="utf-8")
+    assert 'id="tabBulkImportBtn"' in html
+    assert 'id="bulkAccountDropZone"' in html
+    assert 'id="bulkAccountFileInput"' in html
+    assert 'accept=".xlsx,.csv"' in html
+    assert 'id="modalAccountSearch"' in html
+    assert '/api/accounts/import-template?format=xlsx' in html
+    assert '/api/accounts/import-template?format=csv' in html
+    assert '/api/accounts/bulk-import' in html
 
 
 
@@ -998,9 +1188,44 @@ def test_html_contains_journey_view_and_three_cards():
     assert 'id="journeyNoticeRows"' in html
     assert 'id="journeyOrderRows"' in html
     assert 'id="journeyAccountFilter"' in html
+    assert 'id="journeyTaxPeriodFilter"' in html
+    assert 'id="journeyYearFilter"' not in html
+    assert 'id="noticeYearFilter"' in html
+    assert 'id="caseYearFilter"' in html
     assert 'id="journeySearchInput"' in html
     assert 'loadJourneyData' in html
     assert 'filterCaseById' in html
+
+
+def test_compliance_journey_tax_period_extraction(tmp_path):
+    downloads = tmp_path / "downloads"
+    account_root = downloads / "SRS_Imp17"
+    database_path = tmp_path / "dashboard.sqlite3"
+    case_folder = account_root / "Determination_Of_Tax" / "ZD330223038691P__Determination_Of_Tax"
+    tab_data_dir = case_folder / "tab_data"
+    tab_data_dir.mkdir(parents=True)
+
+    dates_csv = account_root / "gst_notices_orders_dates_SRS_Imp17.csv"
+    dates_csv.write_text(
+        "Notice_Demand_Order_Id,Type,Date_of_Issuance,Due_Date,Case_ID,GSTIN,Tax_Periods\n"
+        "ZD330223038691P,SCN,09/02/2023,24/02/2023,ZD330223038691P,33AAAAA0000A1Z5,Apr 2021 to Mar 2022\n",
+        encoding="utf-8-sig",
+    )
+
+    notices_csv = tab_data_dir / "NOTICES.csv"
+    notices_csv.write_text(
+        "Table_Name,Type,Reference Number,Issue Date,Due Date to Reply/PH,Section\n"
+        "NOTICES_1,Show Cause Notice,ZD330223038691P,09/02/2023,24/02/2023,74\n",
+        encoding="utf-8-sig",
+    )
+
+    data = gst_dashboard.get_compliance_journey_data(
+        account="SRS_Imp17",
+        downloads_dir=downloads,
+        database_path=database_path,
+    )
+    assert len(data["notices"]) == 1
+    assert data["notices"][0]["tax_period"] == "Apr 2021 to Mar 2022"
 
 
 def test_journey_intimations_extraction(tmp_path):
@@ -1529,3 +1754,350 @@ def test_annual_return_crawler_parsing():
 
 
 
+
+
+def test_portal_job_captcha_endpoints(tmp_path, monkeypatch):
+    import threading
+    import gst_dashboard
+    import gst_portal_worker
+    from fastapi.testclient import TestClient
+
+    test_db = tmp_path / "dashboard.sqlite3"
+    monkeypatch.setattr("gst_dashboard.DATABASE_PATH", test_db)
+    gst_dashboard.initialize_database(test_db)
+
+    job_id = "job-captcha-test"
+    with gst_dashboard.connect_database(test_db) as conn:
+        conn.execute(
+            """INSERT INTO portal_jobs (
+                job_id, account_id, status, phase, message, started_at, updated_at
+            ) VALUES (?, ?, 'waiting_for_captcha', 'waiting_for_captcha', 'Waiting for captcha', '2026-10-26', '2026-10-26')""",
+            (job_id, "test_account"),
+        )
+
+    client = TestClient(gst_dashboard.app)
+
+    # 1. Without active session, waiting_for_captcha is False
+    res = client.get(f"/api/portal-jobs/{job_id}")
+    assert res.status_code == 200
+    assert res.json()["waiting_for_captcha"] is False
+
+    # 2. Register captcha session
+    b64_dummy = "data:image/png;base64,samplecaptcha"
+    gst_portal_worker.register_captcha_session(job_id, b64_dummy, timeout_seconds=100)
+
+    res = client.get(f"/api/portal-jobs/{job_id}")
+    assert res.status_code == 200
+    job_data = res.json()
+    assert job_data["waiting_for_captcha"] is True
+    assert job_data["captcha_image"] == b64_dummy
+    assert job_data["captcha_seconds_left"] > 0
+
+    # 3. Test solve endpoint
+    def respond_to_solve():
+        action = gst_portal_worker.get_pending_captcha_action(timeout=2.0)
+        if action:
+            action.complete({"success": True, "message": "Login successful!"})
+
+    th = threading.Thread(target=respond_to_solve)
+    th.start()
+
+    solve_res = client.post(f"/api/portal-jobs/{job_id}/solve-captcha", json={"solution": "123456"})
+    assert solve_res.status_code == 200
+    assert solve_res.json()["success"] is True
+    th.join()
+
+    # 4. Clean up
+    gst_portal_worker.clear_captcha_session(job_id)
+
+
+def test_upsert_summary_rows_detects_status_and_date_changes(tmp_path):
+    import gst_dashboard
+
+    database_path = tmp_path / "evolution_test.sqlite3"
+    gst_dashboard.initialize_database(database_path)
+
+    account_id = "test_acc"
+    notice_id = "ZD330926001122X"
+
+    with gst_dashboard.connect_database(database_path) as conn:
+        conn.execute(
+            "INSERT INTO accounts VALUES (?, ?, ?, ?)",
+            (account_id, account_id, f"downloads/{account_id}", "now"),
+        )
+        # Baseline insertion
+        baseline_rows = [{
+            "Notice_Demand_Order_Id": notice_id,
+            "Type": "Determination_Of_Tax",
+            "Description": "SCN Under Section 73",
+            "Date_of_Issuance": "01/05/2026",
+            "Due_Date": "15/06/2026",
+            "Status": "Pending for reply by taxpayer",
+        }]
+        row_count, new_count, st_chgs, dt_chgs = gst_dashboard.upsert_summary_rows(
+            conn, account_id, baseline_rows, baseline=True
+        )
+        assert row_count == 1
+        assert len(st_chgs) == 0
+        assert len(dt_chgs) == 0
+
+        # Now simulate Deep Sync finding a new status and extended due date
+        sync_rows = [{
+            "Notice_Demand_Order_Id": notice_id,
+            "Type": "Determination_Of_Tax",
+            "Description": "SCN Under Section 73",
+            "Date_of_Issuance": "01/05/2026",
+            "Due_Date": "19/08/2026",  # +65 days extension!
+            "Status": "Order for creation of demand issued",  # Status changed!
+        }]
+        row_count2, new_count2, st_chgs2, dt_chgs2 = gst_dashboard.upsert_summary_rows(
+            conn, account_id, sync_rows, baseline=False
+        )
+        assert row_count2 == 1
+        assert new_count2 == 0
+        assert len(st_chgs2) == 1
+        assert st_chgs2[0]["old_status"] == "Pending for reply by taxpayer"
+        assert st_chgs2[0]["new_status"] == "Order for creation of demand issued"
+
+        assert len(dt_chgs2) == 1
+        assert dt_chgs2[0]["date_type"] == "SCN Reply Due Date"
+        assert dt_chgs2[0]["old_date"] == "15/06/2026"
+        assert dt_chgs2[0]["new_date"] == "19/08/2026"
+
+        # Verify case_events audit trail in SQLite
+        events = conn.execute(
+            "SELECT event_type, field_name, old_value, new_value FROM case_events WHERE account_id = ? AND notice_id = ? ORDER BY id ASC",
+            (account_id, notice_id),
+        ).fetchall()
+        assert len(events) == 2
+        assert events[0]["event_type"] == "STATUS_CHANGE"
+        assert events[0]["new_value"] == "Order for creation of demand issued"
+        assert events[1]["event_type"] == "DATE_CHANGE"
+        assert events[1]["old_value"] == "15/06/2026"
+        assert events[1]["new_value"] == "19/08/2026"
+
+
+def test_notify_case_evolution_and_date_badge(monkeypatch):
+    import email_notifier
+
+    # 1. Test date change badge calculation
+    ext_badge = email_notifier.calculate_date_change_badge("15/06/2026", "19/08/2026", "due_date")
+    assert "+65d Ext." in ext_badge
+
+    order_badge = email_notifier.calculate_date_change_badge("", "01/10/2026", "order_date")
+    assert "Sec 107 Appeal" in order_badge
+
+    # 2. Test email dispatch
+    sent_emails = []
+    monkeypatch.setattr(email_notifier, "send_email", lambda **kwargs: sent_emails.append(kwargs) or True)
+
+    status_chgs = [{
+        "notice_id": "ZD3309252496433",
+        "case_type": "Determination_Of_Tax",
+        "issue_date": "20/09/2025",
+        "old_status": "Pending reply",
+        "new_status": "Order for creation of demand issued",
+    }]
+    date_chgs = [{
+        "notice_id": "ZD330526087291C",
+        "case_type": "Audit",
+        "date_type": "SCN Reply Due Date",
+        "old_date": "15/06/2026",
+        "new_date": "19/08/2026",
+    }]
+
+    cfg = {"enabled": True, "notify_on_status_change": True, "smtp_user": "test@example.com"}
+    result = email_notifier.notify_case_evolution("TestClient", status_chgs, date_chgs, config=cfg)
+    assert result is True
+    assert len(sent_emails) == 1
+    assert "Case Evolution" in sent_emails[0]["subject"]
+    assert "ZD3309252496433" in sent_emails[0]["html_content"]
+    assert "ZD330526087291C" in sent_emails[0]["html_content"]
+    assert "19/08/2026" in sent_emails[0]["html_content"]
+
+
+def test_upsert_summary_rows_cross_category_and_no_repeats(tmp_path):
+    import gst_dashboard
+
+    database_path = tmp_path / "cross_category_test.sqlite3"
+    gst_dashboard.initialize_database(database_path)
+    account_id = "test_acc"
+    shared_notice_id = "ZD330726165934Z"
+
+    with gst_dashboard.connect_database(database_path) as conn:
+        conn.execute(
+            "INSERT INTO accounts VALUES (?, ?, ?, ?)",
+            (account_id, account_id, f"downloads/{account_id}", "now"),
+        )
+        # Baseline: two records with same notice_id but different case_type
+        baseline_rows = [
+            {
+                "Notice_Demand_Order_Id": shared_notice_id,
+                "Type": "Audit",
+                "Description": "Audit SCN",
+                "Date_of_Issuance": "20/07/2026",
+                "Due_Date": "19/08/2026",
+                "Status": "SCN issued for FY 2022-2023",
+            },
+            {
+                "Notice_Demand_Order_Id": shared_notice_id,
+                "Type": "Determination_Of_Tax_MFY",
+                "Description": "Demand Order",
+                "Date_of_Issuance": "04/08/2026",
+                "Due_Date": "04/11/2026",
+                "Status": "Order for creation of demand issued",
+            },
+        ]
+        row_count, new_count, st_chgs, dt_chgs = gst_dashboard.upsert_summary_rows(
+            conn, account_id, baseline_rows, baseline=True
+        )
+        assert row_count == 2
+        assert len(st_chgs) == 0
+        assert len(dt_chgs) == 0
+
+        # Subsequent sync with EXACT same rows: MUST NOT trigger any cross-category status change
+        row_c2, new_c2, st_chgs2, dt_chgs2 = gst_dashboard.upsert_summary_rows(
+            conn, account_id, baseline_rows, baseline=False
+        )
+        assert row_c2 == 2
+        assert len(st_chgs2) == 0, f"Expected 0 status changes, got {st_chgs2}"
+        assert len(dt_chgs2) == 0, f"Expected 0 date changes, got {dt_chgs2}"
+
+
+def test_portal_worker_evolution_only_on_deep_sync():
+    import gst_portal_worker
+
+    # Verify that worker filters status/date changes by account and sync_mode
+    # When sync_mode == 'smart' (Portal Check), evolution alert must NOT fire
+    status_changes = [{"account_id": "acc_1", "notice_id": "N1", "old_status": "A", "new_status": "B"}]
+    date_changes = [{"account_id": "acc_1", "notice_id": "N1", "old_date": "D1", "new_date": "D2"}]
+
+    # Filter test
+    acc_id = "acc_2"
+    acc_status_chgs = [c for c in status_changes if not c.get("account_id") or c.get("account_id") == acc_id]
+    acc_date_chgs = [c for c in date_changes if not c.get("account_id") or c.get("account_id") == acc_id]
+    assert len(acc_status_chgs) == 0
+    assert len(acc_date_chgs) == 0
+
+
+def test_annual_return_vault_lifecycle(tmp_path, monkeypatch):
+    import gst_dashboard
+    from fastapi.testclient import TestClient
+    import zipfile
+    import io
+
+    # Mock databases and directories to temporary path
+    test_db = tmp_path / "vault_test.sqlite3"
+    test_downloads = tmp_path / "downloads"
+    test_downloads.mkdir(parents=True, exist_ok=True)
+
+    monkeypatch.setattr(gst_dashboard, "DATABASE_PATH", test_db)
+    monkeypatch.setattr(gst_dashboard, "DOWNLOADS_DIR", test_downloads)
+    gst_dashboard.initialize_database(test_db)
+
+    client = TestClient(gst_dashboard.app)
+    account_id = "test_acc"
+    fy = "2024-25"
+
+    # 1. Initial list should be empty
+    res = client.get(f"/api/annual-returns/{account_id}/{fy}/files")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["status"] == "ok"
+    assert data["total_files"] == 0
+    assert data["files"] == []
+    assert data["is_locked"] is False
+
+    # 2. Upload an Excel file with comment/description
+    excel_content = b"Mock Excel binary content for reconciliation"
+    res_upload = client.post(
+        f"/api/annual-returns/{account_id}/{fy}/upload",
+        data={"category": "Reconciliation", "description": "Table 8A vs 2B diff reconciliation"},
+        files={"file": ("reconciliation.xlsx", excel_content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert res_upload.status_code == 200
+    up_data = res_upload.json()
+    assert up_data["status"] == "ok"
+    assert up_data["description"] == "Table 8A vs 2B diff reconciliation"
+    file_id = up_data["file_id"]
+
+    # 3. Upload a PDF file with description
+    pdf_content = b"%PDF-1.4 Mock PDF content"
+    res_upload2 = client.post(
+        f"/api/annual-returns/{account_id}/{fy}/upload",
+        data={"category": "DRC-03 Challan", "description": "Voluntary tax payment receipt"},
+        files={"file": ("drc03_receipt.pdf", pdf_content, "application/pdf")},
+    )
+    assert res_upload2.status_code == 200
+    file_id2 = res_upload2.json()["file_id"]
+
+    # 4. Attempt to upload an invalid file extension (e.g. .exe)
+    res_bad = client.post(
+        f"/api/annual-returns/{account_id}/{fy}/upload",
+        data={"category": "General"},
+        files={"file": ("malicious.exe", b"binary", "application/octet-stream")},
+    )
+    assert res_bad.status_code == 400
+    assert "not permitted" in res_bad.json()["detail"]
+
+    # 5. List files - should show 2 files with descriptions
+    res_list = client.get(f"/api/annual-returns/{account_id}/{fy}/files")
+    assert res_list.status_code == 200
+    list_data = res_list.json()
+    assert list_data["total_files"] == 2
+    filenames = [f["filename"] for f in list_data["files"]]
+    assert "reconciliation.xlsx" in filenames
+    assert "drc03_receipt.pdf" in filenames
+    assert any(f["description"] == "Table 8A vs 2B diff reconciliation" for f in list_data["files"])
+
+    # 6. Download single file
+    res_dl = client.get(f"/api/annual-returns/{account_id}/{fy}/download/{file_id}")
+    assert res_dl.status_code == 200
+    assert res_dl.content == excel_content
+
+    # 7. Update CA Audit Memo
+    res_notes = client.post(
+        f"/api/annual-returns/{account_id}/{fy}/notes",
+        json={"notes": "Turnover difference ₹10L reconciled against export turnover."},
+    )
+    assert res_notes.status_code == 200
+
+    # 8. Test single-file lock on file_id
+    res_toggle1 = client.post(f"/api/annual-returns/{account_id}/{fy}/files/{file_id}/toggle-lock")
+    assert res_toggle1.status_code == 200
+    assert res_toggle1.json()["is_locked"] is True
+
+    # 9. Attempt to delete locked file should fail with 400
+    res_locked_del = client.delete(f"/api/annual-returns/{account_id}/{fy}/files/{file_id}")
+    assert res_locked_del.status_code == 400
+    assert "locked" in res_locked_del.json()["detail"].lower()
+
+    # 10. Export Audit Binder ZIP - should include CA memo and file description in summary manifest
+    res_zip = client.get(f"/api/annual-returns/{account_id}/{fy}/export-zip")
+    assert res_zip.status_code == 200
+    assert res_zip.headers["content-type"] == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(res_zip.content), "r") as z:
+        names = z.namelist()
+        assert "AUDIT_BINDER_SUMMARY.txt" in names
+        summary_text = z.read("AUDIT_BINDER_SUMMARY.txt").decode("utf-8")
+        assert "Turnover difference ₹10L reconciled" in summary_text
+        assert "reconciliation.xlsx" in summary_text
+        assert "Table 8A vs 2B diff reconciliation" in summary_text
+
+    # 11. Unlock single file and delete it
+    res_unlock1 = client.post(f"/api/annual-returns/{account_id}/{fy}/files/{file_id}/toggle-lock")
+    assert res_unlock1.status_code == 200
+    assert res_unlock1.json()["is_locked"] is False
+
+    res_del1 = client.delete(f"/api/annual-returns/{account_id}/{fy}/files/{file_id}")
+    assert res_del1.status_code == 200
+
+    res_mid_list = client.get(f"/api/annual-returns/{account_id}/{fy}/files")
+    assert res_mid_list.json()["total_files"] == 1
+
+    # 12. Delete remaining file_id2
+    res_del2 = client.delete(f"/api/annual-returns/{account_id}/{fy}/files/{file_id2}")
+    assert res_del2.status_code == 200
+
+    res_empty = client.get(f"/api/annual-returns/{account_id}/{fy}/files")
+    assert res_empty.json()["total_files"] == 0

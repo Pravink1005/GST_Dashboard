@@ -374,3 +374,67 @@ def test_initialize_adds_retry_counter_to_existing_job_table(tmp_path):
 
     assert "retry_cases" in columns
     assert "est_seconds_left" in columns
+
+
+def test_captcha_session_registration_and_action_flow():
+    import threading
+    import gst_portal_worker
+
+    job_id = "test-job-captcha-1"
+    b64_img = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+
+    # 1. Register session
+    session = gst_portal_worker.register_captcha_session(job_id, b64_img, timeout_seconds=120)
+    assert session.job_id == job_id
+    assert session.image_b64 == b64_img
+    assert session.is_active is True
+    assert session.seconds_remaining > 0
+    assert session.is_expired is False
+
+    # 2. Retrieve session
+    active = gst_portal_worker.get_active_captcha_session(job_id)
+    assert active is session
+
+    # 3. Simulate reload action from separate thread
+    def reload_request():
+        res = gst_portal_worker.request_captcha_reload(job_id, timeout=5.0)
+        assert res.get("status") == "ok"
+        assert res.get("captcha_image") == "data:image/png;base64,new_image_bytes"
+
+    th = threading.Thread(target=reload_request)
+    th.start()
+
+    action = gst_portal_worker.get_pending_captcha_action(timeout=2.0)
+    assert action is not None
+    assert action.action_type == "reload"
+    action.complete({"status": "ok", "captcha_image": "data:image/png;base64,new_image_bytes"})
+    th.join()
+
+    # 4. Simulate solve action
+    def solve_request():
+        res = gst_portal_worker.submit_captcha_solution(job_id, "654321", timeout=5.0)
+        assert res.get("success") is True
+
+    th = threading.Thread(target=solve_request)
+    th.start()
+
+    action = gst_portal_worker.get_pending_captcha_action(timeout=2.0)
+    assert action is not None
+    assert action.action_type == "solve"
+    assert action.payload == "654321"
+    action.complete({"success": True})
+    th.join()
+
+    # 5. Clear session
+    gst_portal_worker.clear_captcha_session(job_id)
+    assert gst_portal_worker.get_active_captcha_session(job_id) is None
+
+
+def test_captcha_session_expiry_and_cleanup():
+    import gst_portal_worker
+
+    job_id = "test-job-captcha-expired"
+    session = gst_portal_worker.register_captcha_session(job_id, "data:image/png;base64,abc", timeout_seconds=0)
+    assert session.is_expired is True
+    assert gst_portal_worker.get_active_captcha_session(job_id) is None
+    gst_portal_worker.clear_captcha_session(job_id)

@@ -25,6 +25,7 @@ Setup:
     GST_PASSWORD=your_password
 """
 
+import base64
 import csv
 import json
 import os
@@ -628,6 +629,135 @@ def open_login_page(page, max_retries: int = 3, wait_seconds: int = 5) -> bool:
         return False
 
 
+def capture_captcha_image_b64(page) -> str | None:
+    """Capture base64-encoded PNG data URI of #imgCaptcha element."""
+    try:
+        page.wait_for_function(
+            """() => {
+                const el = document.querySelector('#imgCaptcha');
+                return el && el.complete && el.naturalWidth > 20 && el.naturalHeight > 20;
+            }""",
+            timeout=8000,
+        )
+        raw_bytes = page.locator("#imgCaptcha").screenshot()
+        if raw_bytes:
+            return "data:image/png;base64," + base64.b64encode(raw_bytes).decode("ascii")
+    except Exception as err:
+        print(f"  [!] Failed to screenshot #imgCaptcha: {err}")
+    return None
+
+
+def handle_web_modal_login(
+    page,
+    target_user: str,
+    target_pass: str,
+    timeout_seconds: int = 180,
+    progress_callback=None,
+) -> bool:
+    """
+    Coordinate Web-Modal CAPTCHA entry: captures CAPTCHA image, notifies dashboard,
+    and processes user submissions/reloads directly from the Web UI.
+    """
+    try:
+        import gst_portal_worker
+    except ImportError:
+        return False
+
+    print("\n>>> WEB-MODAL CAPTCHA: Requesting verification in Dashboard...")
+    img_b64 = capture_captcha_image_b64(page)
+    if not img_b64:
+        reload_login_captcha(page)
+        page.wait_for_timeout(600)
+        img_b64 = capture_captcha_image_b64(page)
+
+    if not img_b64:
+        print("  [!] Could not capture CAPTCHA image for Web-Modal.")
+        return False
+
+    active_job_id = getattr(progress_callback, "job_id", "") or ""
+    session = gst_portal_worker.register_captcha_session(
+        active_job_id,
+        img_b64,
+        timeout_seconds=timeout_seconds,
+    )
+
+    emit_progress(
+        progress_callback,
+        phase="waiting_for_captcha",
+        status="waiting_for_captcha",
+        message="Manual CAPTCHA entry required. Please enter 6 digits in Dashboard modal.",
+    )
+
+    deadline = time.time() + timeout_seconds
+    login_success = False
+
+    try:
+        while time.time() < deadline:
+            # Check if login was completed in desktop browser window directly
+            try:
+                if "/services/login" not in (page.url or "").lower():
+                    if page.locator("text=Dashboard").count() > 0 or page.locator("text=User Services").count() > 0:
+                        login_success = True
+                        break
+            except Exception:
+                pass
+
+            action = gst_portal_worker.get_pending_captcha_action(timeout=0.8)
+            if not action:
+                continue
+
+            if action.action_type == "reload":
+                print("  [CAPTCHA Web-Modal] Reload requested from Dashboard...")
+                reload_login_captcha(page)
+                page.wait_for_timeout(600)
+                new_b64 = capture_captcha_image_b64(page) or ""
+                gst_portal_worker.update_captcha_session_image(new_b64)
+                emit_progress(
+                    progress_callback,
+                    phase="waiting_for_captcha",
+                    status="waiting_for_captcha",
+                    message="CAPTCHA reloaded. Please enter the new code.",
+                )
+                action.complete({"status": "ok", "captcha_image": new_b64})
+
+            elif action.action_type == "solve":
+                digits = str(action.payload or "").strip()
+                print(f"  [CAPTCHA Web-Modal] User entered digits: '{digits}'")
+                ensure_login_credentials_filled(page, target_user, target_pass)
+                fill_and_submit_login_captcha(page, digits)
+
+                try:
+                    page.wait_for_url(lambda u: "/services/login" not in u.lower(), timeout=10000)
+                    page.wait_for_selector("text=Dashboard", timeout=8000)
+                    login_success = True
+                    print("  [OK] Web-Modal CAPTCHA login successful!")
+                    action.complete({"success": True, "message": "Login successful!"})
+                    break
+                except PWTimeout:
+                    err_msg = read_login_error(page) or "Invalid CAPTCHA code. Please try again."
+                    print(f"  [-] Login rejected: {err_msg}")
+                    ensure_login_credentials_filled(page, target_user, target_pass)
+                    reload_login_captcha(page)
+                    page.wait_for_timeout(600)
+                    new_b64 = capture_captcha_image_b64(page) or ""
+                    gst_portal_worker.update_captcha_session_image(new_b64, error=err_msg)
+                    emit_progress(
+                        progress_callback,
+                        phase="waiting_for_captcha",
+                        status="waiting_for_captcha",
+                        message=f"Incorrect CAPTCHA ({err_msg}). New challenge loaded.",
+                    )
+                    action.complete({
+                        "success": False,
+                        "error": err_msg,
+                        "captcha_image": new_b64,
+                    })
+    finally:
+        gst_portal_worker.clear_captcha_session(active_job_id)
+
+    return login_success
+
+
 def wait_for_manual_login(page, timeout_seconds=180, progress_callback=None):
     """
     Automated CAPTCHA solver and login sequence using ddddocr with fallback to manual entry.
@@ -726,21 +856,36 @@ def wait_for_manual_login(page, timeout_seconds=180, progress_callback=None):
         except Exception:
             pass
 
-        print("\n>>> MANUAL FALLBACK: Password is entered. Please type ONLY the CAPTCHA")
-        print(">>> and click LOGIN in the browser window now.")
-        print(f">>> Waiting up to {timeout_seconds}s for login to complete...\n")
+        # Strategy: Web-Modal CAPTCHA for Dashboard background jobs
         if progress_callback:
-            emit_progress(
-                progress_callback,
-                phase="waiting_login",
-                message="Please complete CAPTCHA in browser window.",
-            )
+            try:
+                login_success = handle_web_modal_login(
+                    page,
+                    target_user=target_user,
+                    target_pass=target_pass,
+                    timeout_seconds=timeout_seconds,
+                    progress_callback=progress_callback,
+                )
+            except Exception as err:
+                print(f"  [!] Web-Modal CAPTCHA error: {err}")
 
-        try:
-            page.wait_for_selector("text=Dashboard", timeout=timeout_seconds * 1000)
-            login_success = True
-        except PWTimeout:
-            sys.exit("Login was not detected within the timeout. Try again.")
+        # Desktop browser window manual typing fallback
+        if not login_success:
+            print("\n>>> MANUAL FALLBACK: Password is entered. Please type ONLY the CAPTCHA")
+            print(">>> and click LOGIN in the browser window now.")
+            print(f">>> Waiting up to {timeout_seconds}s for login to complete...\n")
+            if progress_callback:
+                emit_progress(
+                    progress_callback,
+                    phase="waiting_login",
+                    message="Please complete CAPTCHA in browser window.",
+                )
+
+            try:
+                page.wait_for_selector("text=Dashboard", timeout=timeout_seconds * 1000)
+                login_success = True
+            except PWTimeout:
+                sys.exit("Login was not detected within the timeout. Try again.")
 
     print(">>> Login detected. Continuing automatically...\n")
 

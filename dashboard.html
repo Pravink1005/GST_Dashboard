@@ -743,6 +743,13 @@
       border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
     }
     input { width: min(340px, 100%); }
+    input[type="checkbox"], input[type="radio"] {
+      width: 16px; min-width: 16px; max-width: 16px;
+      height: 16px; min-height: 16px; max-height: 16px;
+      padding: 0; margin: 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
     select { min-width: 180px; }
     
     .table-wrap {
@@ -1129,6 +1136,52 @@
     }
     .modal-account-list {
       display: flex; flex-direction: column; gap: 8px;
+      max-height: 230px; overflow-y: auto; padding-right: 4px;
+    }
+    .modal-account-search {
+      width: 100%; height: 34px; box-sizing: border-box;
+      border: 1px solid var(--line); border-radius: 8px;
+      padding: 0 11px; font-size: 12.5px;
+      background: var(--surface); color: var(--text);
+    }
+    .modal-account-search:focus { outline: 2px solid var(--accent); }
+    .modal-mode-tabs {
+      display: flex; gap: 6px; padding: 4px;
+      background: var(--surface-subtle); border: 1px solid var(--line);
+      border-radius: 9px;
+    }
+    .modal-mode-tab {
+      flex: 1; padding: 7px 10px; font-size: 12px; font-weight: 700;
+      border: none; border-radius: 6px; cursor: pointer;
+      background: transparent; color: var(--text-muted);
+      transition: all 0.15s ease;
+    }
+    .modal-mode-tab.active {
+      background: var(--surface); color: var(--accent);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+      border: 1px solid var(--line);
+    }
+    .modal-bulk-dropzone {
+      border: 2px dashed var(--accent, #2563eb);
+      border-radius: 8px; padding: 16px 14px; text-align: center;
+      background: rgba(37, 99, 235, 0.05); cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .modal-bulk-dropzone:hover, .modal-bulk-dropzone.dragover {
+      background: rgba(37, 99, 235, 0.1);
+    }
+    .modal-bulk-result {
+      padding: 12px 14px; border-radius: 8px;
+      background: var(--surface); border: 1px solid var(--line);
+      font-size: 12px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .modal-bulk-stats {
+      display: flex; flex-wrap: wrap; gap: 6px;
+    }
+    .modal-bulk-details {
+      max-height: 110px; overflow-y: auto; font-size: 11.5px;
+      color: var(--text-muted); border-top: 1px solid var(--line);
+      padding-top: 6px; display: flex; flex-direction: column; gap: 3px;
     }
     .modal-account-row {
       display: flex; flex-direction: column; gap: 10px;
@@ -2181,16 +2234,17 @@
           <table id="annualReturnTable" aria-label="Annual Return GSTR-9 and GSTR-9C Register">
             <thead>
               <tr>
-                <th style="width:140px;">Financial Year</th>
-                <th style="width:160px;">Taxpayer Account</th>
-                <th style="min-width:220px;">Annual Return (GSTR-9)</th>
-                <th style="min-width:240px;">Reconciliation Statement (GSTR-9C)</th>
+                <th style="width:130px;">Financial Year</th>
+                <th style="width:150px;">Taxpayer Account</th>
+                <th style="min-width:200px;">Annual Return (GSTR-9)</th>
+                <th style="min-width:220px;">Reconciliation Statement (GSTR-9C)</th>
+                <th style="min-width:190px;">Audit Vault &amp; Working Papers</th>
                 <th>Statutory Due Date / Remarks</th>
               </tr>
             </thead>
             <tbody id="annualReturnTableBody">
               <tr>
-                <td colspan="5" class="archive-empty">
+                <td colspan="6" class="archive-empty">
                   No Annual Return (GSTR-9) or Reconciliation Statement (GSTR-9C) records found yet.
                 </td>
               </tr>
@@ -2288,10 +2342,10 @@
             <select id="journeyAccountFilter" aria-label="Filter journey by account">
               <option value="">All accounts</option>
             </select>
-            <select id="journeyYearFilter" aria-label="Filter journey by year">
-              <option value="">All years</option>
+            <select id="journeyTaxPeriodFilter" aria-label="Filter journey by tax period" style="min-width:180px;">
+              <option value="">All Tax Periods</option>
             </select>
-            <input id="journeySearchInput" type="search" placeholder="Search Case ID, Notice ID, Order ID, Type..." aria-label="Search Journey">
+            <input id="journeySearchInput" type="search" placeholder="Search Case ID, Notice ID, Order ID, Type, Tax Period..." aria-label="Search Journey">
           </div>
           <label class="journey-closed-toggle" style="display:inline-flex;align-items:center;gap:7px;font-size:13px;cursor:pointer;user-select:none;color:var(--text-muted);font-weight:500;padding:6px 12px;background:var(--bg-card);border:1px solid var(--border);border-radius:8px;">
             <input type="checkbox" id="journeyIncludeClosedToggle" style="cursor:pointer;accent-color:var(--primary);width:15px;height:15px;">
@@ -2595,6 +2649,7 @@
             <span>Configured Accounts</span>
             <span id="modalAccountCount" style="color:var(--accent);font-weight:700;">0 saved</span>
           </div>
+          <input id="modalAccountSearch" class="modal-account-search" type="search" placeholder="Search saved accounts..." aria-label="Search configured GST accounts" autocomplete="off" hidden>
           <div class="modal-account-list" id="modalAccountList">
             <div style="font-size:12.5px;color:var(--text-muted);padding:8px 0;">Loading accounts...</div>
           </div>
@@ -2603,30 +2658,78 @@
         <!-- Add Account Section -->
         <div class="modal-section">
           <div class="modal-section-title">
-            <span>Add New GST Account</span>
+            <span>Add GST Accounts</span>
           </div>
-          <form class="modal-add-form" id="modalAddAccountForm">
-            <div class="modal-form-grid">
-              <label class="modal-form-field">
-                GST Username / GSTIN
-                <input id="modalAddUsername" name="username" type="text" placeholder="e.g. MyGSTUsername" maxlength="120" required autocomplete="username">
-              </label>
-              <label class="modal-form-field">
-                GST Password
-                <div class="modal-pw-wrap">
-                  <input id="modalAddPassword" name="password" type="password" placeholder="Enter password" maxlength="512" required autocomplete="new-password">
-                  <button class="modal-pw-toggle" id="toggleAddPwBtn" type="button" title="Show/hide password">👁️</button>
+          <div class="modal-mode-tabs" role="tablist" aria-label="Account addition mode">
+            <button type="button" class="modal-mode-tab active" id="tabSingleAccountBtn" role="tab" aria-selected="true">+ Single Account</button>
+            <button type="button" class="modal-mode-tab" id="tabBulkImportBtn" role="tab" aria-selected="false">📥 Bulk Import (.xlsx / .csv)</button>
+          </div>
+
+          <div id="singleAccountPanel">
+            <form class="modal-add-form" id="modalAddAccountForm">
+              <div class="modal-form-grid">
+                <label class="modal-form-field">
+                  GST Username / GSTIN
+                  <input id="modalAddUsername" name="username" type="text" placeholder="e.g. MyGSTUsername" maxlength="120" required autocomplete="username">
+                </label>
+                <label class="modal-form-field">
+                  GST Password
+                  <div class="modal-pw-wrap">
+                    <input id="modalAddPassword" name="password" type="password" placeholder="Enter password" maxlength="512" required autocomplete="new-password">
+                    <button class="modal-pw-toggle" id="toggleAddPwBtn" type="button" title="Show/hide password">👁️</button>
+                  </div>
+                </label>
+              </div>
+              <div class="modal-security-note">
+                <span>🔒</span>
+                <span>Credentials are saved locally in <code>config/accounts.json</code> and never transmitted to external cloud servers.</span>
+              </div>
+              <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+                <button class="primary" id="modalAddSubmitBtn" type="submit" style="min-height:34px;padding:6px 16px;font-size:12.5px;">+ Add Account</button>
+              </div>
+            </form>
+          </div>
+
+          <div id="bulkImportPanel" hidden>
+            <form class="modal-add-form" id="modalBulkImportForm" style="border-style:solid;">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                <span style="font-size:12px;font-weight:700;color:var(--text);">Step 1: Prepare your sheet</span>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <a class="btn-xs" href="/api/accounts/import-template?format=xlsx" download="justax_accounts_template.xlsx" style="text-decoration:none;display:inline-flex;align-items:center;gap:4px;">⬇ .xlsx Template</a>
+                  <a class="btn-xs" href="/api/accounts/import-template?format=csv" download="justax_accounts_template.csv" style="text-decoration:none;display:inline-flex;align-items:center;gap:4px;">⬇ .csv Template</a>
                 </div>
+              </div>
+              <div style="font-size:11.5px;color:var(--text-muted);line-height:1.45;">
+                Required columns: <code>username</code> and <code>password</code> (extra columns like Client Name or GSTIN are safely ignored).
+              </div>
+
+              <div class="modal-bulk-dropzone" id="bulkAccountDropZone" tabindex="0" role="button" aria-label="Choose Excel or CSV file to upload">
+                <div style="font-size:20px;margin-bottom:3px;">📊</div>
+                <div id="bulkAccountDropText" style="font-size:12.5px;font-weight:600;color:var(--text);">
+                  Drag &amp; drop <code>.xlsx</code> or <code>.csv</code> here, or <span style="color:var(--accent);text-decoration:underline;">browse file</span>
+                </div>
+                <div id="bulkAccountFileMeta" style="font-size:11px;color:var(--text-muted);margin-top:3px;">Supports Excel (.xlsx) and CSV (.csv) up to 5 MB</div>
+                <input type="file" id="bulkAccountFileInput" accept=".xlsx,.csv" hidden>
+              </div>
+
+              <label style="display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--text);cursor:pointer;user-select:none;">
+                <input type="checkbox" id="bulkOverwriteCheckbox" style="width:16px;height:16px;min-height:16px;padding:0;cursor:pointer;accent-color:var(--accent);">
+                <span>Overwrite password if username already exists</span>
               </label>
-            </div>
-            <div class="modal-security-note">
-              <span>🔒</span>
-              <span>Credentials are saved locally in <code>config/accounts.json</code> and never transmitted to external cloud servers.</span>
-            </div>
-            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
-              <button class="primary" id="modalAddSubmitBtn" type="submit" style="min-height:34px;padding:6px 16px;font-size:12.5px;">+ Add Account</button>
-            </div>
-          </form>
+
+              <div class="modal-security-note">
+                <span>🔒</span>
+                <span>Imported locally into <code>config/accounts.json</code>. Delete your spreadsheet after uploading so plaintext passwords don't stay on disk.</span>
+              </div>
+
+              <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:2px;">
+                <button class="secondary" id="bulkImportResetBtn" type="button" style="min-height:34px;padding:6px 12px;font-size:12px;" hidden>Clear</button>
+                <button class="primary" id="bulkImportSubmitBtn" type="submit" style="min-height:34px;padding:6px 16px;font-size:12.5px;" disabled>📤 Import Accounts</button>
+              </div>
+
+              <div class="modal-bulk-result" id="bulkImportResult" hidden></div>
+            </form>
+          </div>
         </div>
       </div>
     </div>
@@ -2917,6 +3020,14 @@
           </div>
         </div>
 
+        <!-- Portal Case Evolution & Audit Trail -->
+        <div id="journeyAuditTrailSection" hidden style="margin-top:14px;border-top:1px solid var(--border-color);padding-top:14px;">
+          <h4 style="margin:0 0 10px;font-size:13.5px;color:var(--text-primary);display:flex;align-items:center;gap:6px;">
+            <span>📜</span> Case Evolution & Portal Audit Trail
+          </h4>
+          <div id="journeyAuditEventsList" style="display:flex;flex-direction:column;gap:8px;font-size:12px;"></div>
+        </div>
+
         <!-- Footer Actions -->
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding-top:12px;border-top:1px solid var(--line);">
           <div style="display:flex;gap:10px;">
@@ -2962,6 +3073,149 @@
     </div>
   </div>
 
+  <!-- WEB-MODAL CAPTCHA DIALOG -->
+  <div class="modal-backdrop" id="captchaModalBackdrop" hidden style="z-index: 10000;">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="captchaModalTitle" style="max-width: 440px; box-shadow: 0 24px 48px rgba(0,0,0,0.38); border: 1px solid var(--border-color);">
+      <div class="modal-header" style="padding: 16px 20px 14px; border-bottom: 1px solid var(--border-color);">
+        <div class="modal-title-stack">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span style="font-size:20px;">🔐</span>
+            <h3 class="modal-title" id="captchaModalTitle" style="font-size:16px;">Portal Security Verification</h3>
+          </div>
+          <p class="modal-subtitle" style="font-size:12px; margin-top:3px; color:var(--text-muted);">
+            Autonomous login requested manual verification. Enter the 6 digits to proceed.
+          </p>
+        </div>
+        <button class="modal-close" id="closeCaptchaModalBtn" type="button" aria-label="Close modal">×</button>
+      </div>
+
+      <div class="modal-body" style="padding: 18px 20px 20px; display:flex; flex-direction:column; gap:16px;">
+        <!-- CAPTCHA Display Card -->
+        <div style="background:var(--bg-panel-subtle, rgba(0,0,0,0.02)); border:1px solid var(--border-color); border-radius:10px; padding:16px; display:flex; flex-direction:column; align-items:center; gap:12px;">
+          <div style="display:flex; align-items:center; justify-content:center; gap:12px; width:100%;">
+            <div id="captchaImgContainer" style="background:#ffffff; padding:6px 14px; border-radius:8px; border:2px solid #cbd5e1; box-shadow:0 2px 6px rgba(0,0,0,0.06); display:flex; align-items:center; min-height:56px;">
+              <img id="captchaModalImg" src="" alt="GST Portal CAPTCHA" style="max-height:48px; min-height:40px; min-width:140px; object-fit:contain; display:block;">
+            </div>
+            <button id="reloadCaptchaModalBtn" type="button" title="Reload fresh CAPTCHA from portal" class="secondary" style="min-height:44px; width:44px; padding:0; display:flex; align-items:center; justify-content:center; border-radius:8px; font-size:18px; cursor:pointer;" aria-label="Reload CAPTCHA">
+              <span id="reloadCaptchaSpinner">🔄</span>
+            </button>
+          </div>
+          <div style="display:flex; justify-content:space-between; width:100%; font-size:11.5px; color:var(--text-muted); padding:0 4px;">
+            <span>GST Portal format: <strong>6 digits</strong></span>
+            <span id="captchaCountdownText" style="font-weight:600; color:var(--accent);">⏳ 180s left</span>
+          </div>
+        </div>
+
+        <!-- CAPTCHA Form -->
+        <form id="captchaModalForm" onsubmit="return false;" style="display:flex; flex-direction:column; gap:12px;">
+          <div>
+            <label for="captchaModalInput" style="font-size:12.5px; font-weight:600; display:block; margin-bottom:6px; color:var(--text-primary);">
+              Enter Numbers Shown Above:
+            </label>
+            <input id="captchaModalInput" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="0 0 0 0 0 0" autocomplete="off" style="font-size:24px; font-weight:700; letter-spacing:8px; text-align:center; height:50px; border-radius:8px; width:100%; border:2px solid var(--border-color); font-family:monospace;" required>
+            <div id="captchaModalError" style="color:var(--danger, #ef4444); font-size:12px; font-weight:600; margin-top:6px; display:none;"></div>
+          </div>
+
+          <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:4px;">
+            <button id="cancelCaptchaBtn" type="button" class="secondary" style="min-height:36px; padding:0 14px; font-size:12.5px;">
+              Dismiss
+            </button>
+            <button id="submitCaptchaBtn" type="submit" class="primary" style="min-height:36px; padding:0 18px; font-weight:600; font-size:12.5px; display:flex; align-items:center; gap:6px;">
+              <span id="submitCaptchaBtnText">Verify & Resume</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ANNUAL RETURN AUDIT VAULT & WORKING PAPERS MODAL -->
+  <div class="modal-backdrop" id="annualReturnVaultModalBackdrop" hidden>
+    <div class="modal-box modal-box-large" role="dialog" aria-modal="true" aria-labelledby="arVaultModalTitle" style="max-width:860px; max-height:90vh; display:flex; flex-direction:column; overflow:hidden;">
+      <div class="modal-header" style="flex-shrink:0;">
+        <div class="modal-title-stack">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <h3 class="modal-title" id="arVaultModalTitle" style="display:flex;align-items:center;gap:8px;">
+              <span>📁</span> Audit Vault &amp; Working Papers
+            </h3>
+            <span class="tag" id="arVaultFyTag" style="font-weight:700;font-family:ui-monospace, monospace;background:rgba(37,99,235,0.12);color:var(--accent);">FY 2024-25</span>
+            <span class="tag" id="arVaultAccountTag" style="font-weight:600;">SRS_Exports17</span>
+            <span id="arVaultLockBadge" class="status-pill neutral" style="display:none;font-size:11px;">🔒 Locked</span>
+          </div>
+          <p class="modal-subtitle">
+            Upload &amp; archive reconciliation Excel sheets, signed balance sheets, DRC-03 receipts, and CA audit notes for this Financial Year.
+          </p>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button class="primary" id="arVaultExportZipBtn" type="button" style="min-height:34px;padding:4px 14px;font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:6px;">
+            <span>📦</span> Export Audit Binder (ZIP)
+          </button>
+          <button class="modal-close" id="closeArVaultModalBtn" type="button" aria-label="Close modal">✕</button>
+        </div>
+      </div>
+
+      <div class="modal-body" style="padding:16px 20px; display:flex; flex-direction:column; gap:16px; overflow-y:auto;">
+        <!-- Upload Zone -->
+        <div id="arVaultUploadSection" style="background:var(--surface-subtle); border:1px dashed var(--line); border-radius:10px; padding:16px 18px; transition:border-color 0.2s;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:12px;">
+            <div style="font-size:13px; font-weight:700; color:var(--text); display:flex; align-items:center; gap:6px;">
+              <span>📤</span> Upload Supporting Working Paper
+            </div>
+            <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; flex:1; justify-content:flex-end;">
+              <div style="display:flex; align-items:center; gap:6px;">
+                <label for="arVaultCategorySelect" style="font-size:11.5px; font-weight:600; color:var(--text-muted); white-space:nowrap;">Category:</label>
+                <select id="arVaultCategorySelect" style="font-size:12px; padding:3px 8px; min-height:30px; height:30px; border-radius:6px; border:1px solid var(--line); background:var(--surface); color:var(--text);">
+                  <option value="Reconciliation">📊 Reconciliation (GSTR-1/3B/2B)</option>
+                  <option value="Financials">📑 Audited Financial Statements</option>
+                  <option value="DRC-03 Challan">🧾 DRC-03 Payment Proof</option>
+                  <option value="CA Notes">📝 CA Working Notes &amp; MRL</option>
+                  <option value="General">📁 General Working Papers</option>
+                </select>
+              </div>
+              <div style="display:flex; align-items:center; gap:6px; min-width:240px; flex:1; max-width:420px;">
+                <label for="arVaultDescriptionInput" style="font-size:11.5px; font-weight:600; color:var(--text-muted); white-space:nowrap;">Note / Comment:</label>
+                <input type="text" id="arVaultDescriptionInput" placeholder="e.g. Audited balance sheet signed, Table 8A diff..." style="font-size:12px; padding:3px 10px; min-height:30px; height:30px; border-radius:6px; border:1px solid var(--line); background:var(--surface); color:var(--text); width:100%; box-sizing:border-box;">
+              </div>
+            </div>
+          </div>
+
+          <div id="arVaultDropZone" style="border:2px dashed var(--accent, #2563eb); border-radius:8px; padding:18px; text-align:center; background:rgba(37,99,235,0.06); cursor:pointer;">
+            <div style="font-size:24px; margin-bottom:4px;">☁️</div>
+            <div style="font-size:13px; font-weight:600; color:var(--text);">Drag &amp; drop file here, or <span style="color:var(--accent); text-decoration:underline;">browse computer</span></div>
+            <div style="font-size:11px; color:var(--text-muted); margin-top:4px;">Supports Excel (.xlsx, .xls), CSV (.csv), PDF (.pdf), Word (.docx, .doc), Images (.png, .jpg) &amp; ZIP</div>
+            <input type="file" id="arVaultFileInput" style="display:none;" multiple accept=".xlsx,.xls,.csv,.pdf,.doc,.docx,.txt,.png,.jpg,.jpeg,.zip">
+          </div>
+          <div id="arVaultUploadProgress" style="display:none; font-size:12px; font-weight:600; color:var(--accent); margin-top:8px; text-align:center;">
+            Uploading file... please wait.
+          </div>
+        </div>
+
+        <!-- Files List Section -->
+        <div style="background:var(--surface-subtle); border:1px solid var(--line); border-radius:10px; padding:14px 16px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+            <div style="font-size:13px; font-weight:700; color:var(--text); display:flex; align-items:center; gap:8px;">
+              <span>📁</span> Attached Working Papers &amp; Evidence
+              <span id="arVaultFileCountPill" class="status-pill info" style="font-size:11px; padding:1px 7px;">0 Files</span>
+            </div>
+            <div id="arVaultTotalSize" style="font-size:11.5px; color:var(--text-muted); font-family:ui-monospace, monospace;">0 KB total</div>
+          </div>
+
+          <div id="arVaultFileListContainer">
+            <!-- Dynamically populated -->
+          </div>
+        </div>
+
+
+      </div>
+
+      <div class="modal-footer" style="padding:10px 20px; border-top:1px solid var(--line); display:flex; justify-content:center; align-items:center; flex-shrink:0; background:var(--surface);">
+        <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
+          <span>🔒</span> All files are stored 100% offline on local disk in <code>downloads/</code>.
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script>
@@ -2991,7 +3245,7 @@
     const caseAccountTitle = document.getElementById('caseAccountTitle');
     const caseCategoryFilter = document.getElementById('caseCategoryFilter');
     const caseYearFilter = document.getElementById('caseYearFilter');
-    const journeyYearFilter = document.getElementById('journeyYearFilter');
+    const journeyTaxPeriodFilter = document.getElementById('journeyTaxPeriodFilter');
     const caseSearchInput = document.getElementById('caseSearchInput');
     const caseCardsContainer = document.getElementById('caseCardsContainer');
     const caseCountBadge = document.getElementById('caseCountBadge');
@@ -3721,7 +3975,14 @@
         const job = await response.json();
         if (!response.ok) throw new Error(job.detail || 'Could not read portal job status.');
         renderPortalJob(job);
+        if (job.waiting_for_captcha && job.captcha_image) {
+          openCaptchaModal(jobId, job);
+        } else if (captchaModalJobId === jobId) {
+          closeCaptchaModal();
+        }
+
         if (terminalJobStatuses.has(job.status)) {
+          closeCaptchaModal();
           await loadState();
           showToast(job.message);
           return;
@@ -4213,14 +4474,255 @@
       }
     });
 
+    // --- Web-Modal CAPTCHA Logic ---
+    let captchaModalJobId = '';
+    let captchaCountdownInterval = null;
+    let captchaSecondsRemaining = 180;
+
+    const captchaModalBackdrop = document.getElementById('captchaModalBackdrop');
+    const closeCaptchaModalBtn = document.getElementById('closeCaptchaModalBtn');
+    const cancelCaptchaBtn = document.getElementById('cancelCaptchaBtn');
+    const captchaModalImg = document.getElementById('captchaModalImg');
+    const reloadCaptchaModalBtn = document.getElementById('reloadCaptchaModalBtn');
+    const reloadCaptchaSpinner = document.getElementById('reloadCaptchaSpinner');
+    const captchaModalInput = document.getElementById('captchaModalInput');
+    const captchaModalError = document.getElementById('captchaModalError');
+    const captchaModalForm = document.getElementById('captchaModalForm');
+    const submitCaptchaBtn = document.getElementById('submitCaptchaBtn');
+    const submitCaptchaBtnText = document.getElementById('submitCaptchaBtnText');
+    const captchaCountdownText = document.getElementById('captchaCountdownText');
+
+    function openCaptchaModal(jobId, job) {
+      if (!captchaModalBackdrop) return;
+      const isNewJob = captchaModalJobId !== jobId;
+      captchaModalJobId = jobId;
+
+      if (job.captcha_image && captchaModalImg.src !== job.captcha_image) {
+        captchaModalImg.src = job.captcha_image;
+      }
+
+      if (job.captcha_error) {
+        captchaModalError.textContent = job.captcha_error;
+        captchaModalError.style.display = 'block';
+      } else if (isNewJob) {
+        captchaModalError.textContent = '';
+        captchaModalError.style.display = 'none';
+      }
+
+      if (typeof job.captcha_seconds_left === 'number') {
+        captchaSecondsRemaining = job.captcha_seconds_left;
+      }
+
+      updateCaptchaCountdownDisplay();
+      if (!captchaCountdownInterval) {
+        captchaCountdownInterval = setInterval(() => {
+          captchaSecondsRemaining = Math.max(0, captchaSecondsRemaining - 1);
+          updateCaptchaCountdownDisplay();
+          if (captchaSecondsRemaining <= 0) {
+            clearInterval(captchaCountdownInterval);
+            captchaCountdownInterval = null;
+            if (captchaModalError) {
+              captchaModalError.textContent = 'Verification challenge expired. Please rerun.';
+              captchaModalError.style.display = 'block';
+            }
+          }
+        }, 1000);
+      }
+
+      if (captchaModalBackdrop.hidden) {
+        captchaModalBackdrop.hidden = false;
+        captchaModalInput.value = '';
+        submitCaptchaBtn.disabled = false;
+        submitCaptchaBtnText.textContent = 'Verify & Resume';
+        setTimeout(() => captchaModalInput?.focus(), 80);
+      }
+    }
+
+    function updateCaptchaCountdownDisplay() {
+      if (captchaCountdownText) {
+        captchaCountdownText.textContent = `⏳ ${captchaSecondsRemaining}s left`;
+      }
+    }
+
+    function closeCaptchaModal() {
+      if (!captchaModalBackdrop) return;
+      captchaModalBackdrop.hidden = true;
+      captchaModalJobId = '';
+      if (captchaCountdownInterval) {
+        clearInterval(captchaCountdownInterval);
+        captchaCountdownInterval = null;
+      }
+      if (captchaModalError) {
+        captchaModalError.textContent = '';
+        captchaModalError.style.display = 'none';
+      }
+      if (captchaModalInput) {
+        captchaModalInput.value = '';
+      }
+      if (submitCaptchaBtn) {
+        submitCaptchaBtn.disabled = false;
+        submitCaptchaBtnText.textContent = 'Verify & Resume';
+      }
+    }
+
+    if (closeCaptchaModalBtn) closeCaptchaModalBtn.addEventListener('click', closeCaptchaModal);
+    if (cancelCaptchaBtn) cancelCaptchaBtn.addEventListener('click', closeCaptchaModal);
+
+    if (captchaModalInput) {
+      captchaModalInput.addEventListener('input', () => {
+        captchaModalInput.value = captchaModalInput.value.replace(/[^0-9]/g, '');
+        if (captchaModalError && captchaModalError.style.display !== 'none') {
+          captchaModalError.style.display = 'none';
+        }
+      });
+    }
+
+    if (captchaModalForm) {
+      captchaModalForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!captchaModalJobId) return;
+        const solution = (captchaModalInput.value || '').trim();
+        if (!solution || solution.length < 6) {
+          captchaModalError.textContent = 'Please enter all 6 digits of the CAPTCHA.';
+          captchaModalError.style.display = 'block';
+          captchaModalInput.focus();
+          return;
+        }
+
+        submitCaptchaBtn.disabled = true;
+        submitCaptchaBtnText.textContent = 'Verifying...';
+        captchaModalError.style.display = 'none';
+
+        try {
+          const resp = await fetch(`/api/portal-jobs/${encodeURIComponent(captchaModalJobId)}/solve-captcha`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ solution })
+          });
+          const result = await resp.json();
+          if (!resp.ok) {
+            throw new Error(result.detail || 'Could not verify CAPTCHA with portal.');
+          }
+
+          if (result.success) {
+            showToast('✅ Login verified! Resuming extraction...');
+            closeCaptchaModal();
+          } else {
+            submitCaptchaBtn.disabled = false;
+            submitCaptchaBtnText.textContent = 'Verify & Resume';
+            captchaModalError.textContent = result.error || 'Incorrect CAPTCHA code. New code loaded.';
+            captchaModalError.style.display = 'block';
+            if (result.captcha_image) {
+              captchaModalImg.src = result.captcha_image;
+            }
+            captchaModalInput.value = '';
+            captchaModalInput.focus();
+          }
+        } catch (err) {
+          submitCaptchaBtn.disabled = false;
+          submitCaptchaBtnText.textContent = 'Verify & Resume';
+          captchaModalError.textContent = err.message || 'Failed to submit CAPTCHA.';
+          captchaModalError.style.display = 'block';
+        }
+      });
+    }
+
+    if (reloadCaptchaModalBtn) {
+      reloadCaptchaModalBtn.addEventListener('click', async () => {
+        if (!captchaModalJobId) return;
+        reloadCaptchaModalBtn.disabled = true;
+        try {
+          const resp = await fetch(`/api/portal-jobs/${encodeURIComponent(captchaModalJobId)}/reload-captcha`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' }
+          });
+          const result = await resp.json();
+          if (!resp.ok) throw new Error(result.detail || 'Could not reload CAPTCHA.');
+
+          if (result.captcha_image) {
+            captchaModalImg.src = result.captcha_image;
+          }
+          captchaModalInput.value = '';
+          captchaModalInput.focus();
+          captchaModalError.style.display = 'none';
+        } catch (err) {
+          showToast(err.message || 'Failed to reload CAPTCHA.');
+        } finally {
+          reloadCaptchaModalBtn.disabled = false;
+        }
+      });
+    }
+
     // Account Management Modal Logic
     const accountModalBackdrop = document.getElementById('accountModalBackdrop');
     const closeAccountModalBtn = document.getElementById('closeAccountModalBtn');
     const modalAccountList = document.getElementById('modalAccountList');
     const modalAccountCount = document.getElementById('modalAccountCount');
+    const modalAccountSearch = document.getElementById('modalAccountSearch');
     const modalAddAccountForm = document.getElementById('modalAddAccountForm');
     const toggleAddPwBtn = document.getElementById('toggleAddPwBtn');
     const modalAddPassword = document.getElementById('modalAddPassword');
+    const tabSingleAccountBtn = document.getElementById('tabSingleAccountBtn');
+    const tabBulkImportBtn = document.getElementById('tabBulkImportBtn');
+    const singleAccountPanel = document.getElementById('singleAccountPanel');
+    const bulkImportPanel = document.getElementById('bulkImportPanel');
+    const modalBulkImportForm = document.getElementById('modalBulkImportForm');
+    const bulkAccountDropZone = document.getElementById('bulkAccountDropZone');
+    const bulkAccountFileInput = document.getElementById('bulkAccountFileInput');
+    const bulkAccountDropText = document.getElementById('bulkAccountDropText');
+    const bulkAccountFileMeta = document.getElementById('bulkAccountFileMeta');
+    const bulkOverwriteCheckbox = document.getElementById('bulkOverwriteCheckbox');
+    const bulkImportSubmitBtn = document.getElementById('bulkImportSubmitBtn');
+    const bulkImportResetBtn = document.getElementById('bulkImportResetBtn');
+    const bulkImportResult = document.getElementById('bulkImportResult');
+    let cachedModalAccounts = [];
+    let selectedBulkAccountFile = null;
+
+    function switchAccountModalTab(mode) {
+      const isBulk = mode === 'bulk';
+      if (tabSingleAccountBtn) {
+        tabSingleAccountBtn.classList.toggle('active', !isBulk);
+        tabSingleAccountBtn.setAttribute('aria-selected', String(!isBulk));
+      }
+      if (tabBulkImportBtn) {
+        tabBulkImportBtn.classList.toggle('active', isBulk);
+        tabBulkImportBtn.setAttribute('aria-selected', String(isBulk));
+      }
+      if (singleAccountPanel) singleAccountPanel.hidden = isBulk;
+      if (bulkImportPanel) bulkImportPanel.hidden = !isBulk;
+    }
+
+    function setSelectedBulkFile(file) {
+      if (!file) {
+        selectedBulkAccountFile = null;
+        if (bulkAccountFileInput) bulkAccountFileInput.value = '';
+        if (bulkAccountDropText) {
+          bulkAccountDropText.innerHTML = 'Drag &amp; drop <code>.xlsx</code> or <code>.csv</code> here, or <span style="color:var(--accent);text-decoration:underline;">browse file</span>';
+        }
+        if (bulkAccountFileMeta) {
+          bulkAccountFileMeta.textContent = 'Supports Excel (.xlsx) and CSV (.csv) up to 5 MB';
+        }
+        if (bulkImportSubmitBtn) bulkImportSubmitBtn.disabled = true;
+        if (bulkImportResetBtn) bulkImportResetBtn.hidden = true;
+        return;
+      }
+      const lower = (file.name || '').toLowerCase();
+      if (!lower.endsWith('.xlsx') && !lower.endsWith('.csv')) {
+        showToast('Please choose an Excel (.xlsx) or CSV (.csv) file.');
+        return;
+      }
+      selectedBulkAccountFile = file;
+      const kb = Math.max(0.1, file.size / 1024).toFixed(1);
+      if (bulkAccountDropText) {
+        bulkAccountDropText.innerHTML = `Selected: <strong>${escapeHtml(file.name)}</strong>`;
+      }
+      if (bulkAccountFileMeta) {
+        bulkAccountFileMeta.textContent = `${kb} KB • Ready to import`;
+      }
+      if (bulkImportSubmitBtn) bulkImportSubmitBtn.disabled = false;
+      if (bulkImportResetBtn) bulkImportResetBtn.hidden = false;
+      if (bulkImportResult) bulkImportResult.hidden = true;
+    }
 
     function openAccountModal() {
       accountModalBackdrop.hidden = false;
@@ -4233,7 +4735,18 @@
       modalAddAccountForm.reset();
       if (modalAddPassword) modalAddPassword.type = 'password';
       if (toggleAddPwBtn) toggleAddPwBtn.textContent = '👁️';
+      if (modalAccountSearch) modalAccountSearch.value = '';
+      setSelectedBulkFile(null);
+      if (bulkOverwriteCheckbox) bulkOverwriteCheckbox.checked = false;
+      if (bulkImportResult) {
+        bulkImportResult.hidden = true;
+        bulkImportResult.innerHTML = '';
+      }
+      switchAccountModalTab('single');
     }
+
+    if (tabSingleAccountBtn) tabSingleAccountBtn.addEventListener('click', () => switchAccountModalTab('single'));
+    if (tabBulkImportBtn) tabBulkImportBtn.addEventListener('click', () => switchAccountModalTab('bulk'));
 
     closeAccountModalBtn.addEventListener('click', closeAccountModal);
 
@@ -4246,6 +4759,7 @@
         if (pdfPreviewModalBackdrop && !pdfPreviewModalBackdrop.hidden) closePdfPreviewModal();
         if (caseJourneyModalBackdrop && !caseJourneyModalBackdrop.hidden) closeCaseJourneyModal();
         if (accountModalBackdrop && !accountModalBackdrop.hidden) closeAccountModal();
+        if (captchaModalBackdrop && !captchaModalBackdrop.hidden) closeCaptchaModal();
       }
     });
 
@@ -4255,6 +4769,64 @@
         modalAddPassword.type = isPassword ? 'text' : 'password';
         toggleAddPwBtn.textContent = isPassword ? '🔒' : '👁️';
       });
+    }
+
+    function renderModalAccountList() {
+      const q = (modalAccountSearch?.value || '').trim().toLowerCase();
+      if (modalAccountSearch) {
+        modalAccountSearch.hidden = cachedModalAccounts.length === 0;
+      }
+      const filtered = q
+        ? cachedModalAccounts.filter(acc =>
+            String(acc.username || '').toLowerCase().includes(q) ||
+            String(acc.account_id || '').toLowerCase().includes(q)
+          )
+        : cachedModalAccounts;
+
+      modalAccountCount.textContent = q
+        ? `${filtered.length} of ${cachedModalAccounts.length} saved`
+        : `${cachedModalAccounts.length} saved`;
+
+      if (!cachedModalAccounts.length) {
+        modalAccountList.innerHTML = '<div style="font-size:12.5px;color:var(--text-muted);padding:8px 0;">No accounts configured yet. Add your first account below.</div>';
+        return;
+      }
+      if (!filtered.length) {
+        modalAccountList.innerHTML = `<div style="font-size:12.5px;color:var(--text-muted);padding:8px 0;">No saved accounts match "${escapeHtml(modalAccountSearch?.value || '')}".</div>`;
+        return;
+      }
+
+      modalAccountList.innerHTML = filtered.map(acc => {
+        const initial = escapeHtml((acc.username || acc.account_id || 'G')[0].toUpperCase());
+        const name = escapeHtml(acc.username || acc.account_id);
+        const accId = escapeHtml(acc.account_id);
+        return `
+          <div class="modal-account-row" data-account-card="${accId}">
+            <div class="modal-account-main">
+              <div class="modal-account-info">
+                <div class="modal-account-avatar">${initial}</div>
+                <div>
+                  <div class="modal-account-name">${name}</div>
+                  <span class="modal-badge-saved">● Saved locally</span>
+                </div>
+              </div>
+              <div class="modal-account-actions">
+                <button class="btn-xs" type="button" data-modal-edit-pw="${accId}">🔑 Change Password</button>
+                <button class="btn-xs btn-xs-danger" type="button" data-modal-del-account="${accId}">🗑️ Remove</button>
+              </div>
+            </div>
+            <div class="modal-inline-edit" id="editPwWrap_${accId}" hidden>
+              <input type="password" id="inputNewPw_${accId}" placeholder="Enter new password" autocomplete="new-password">
+              <button class="primary" type="button" style="min-height:34px;padding:4px 12px;font-size:12px;" data-modal-save-pw="${accId}">Save</button>
+              <button class="secondary" type="button" style="min-height:34px;padding:4px 10px;font-size:12px;" data-modal-cancel-pw="${accId}">Cancel</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    if (modalAccountSearch) {
+      modalAccountSearch.addEventListener('input', renderModalAccountList);
     }
 
     async function loadModalAccounts() {
@@ -4279,42 +4851,120 @@
             throw new Error('Please restart the dashboard server to activate new account endpoints.');
           }
         }
-        modalAccountCount.textContent = `${accounts.length} saved`;
-        if (!accounts.length) {
-          modalAccountList.innerHTML = '<div style="font-size:12.5px;color:var(--text-muted);padding:8px 0;">No accounts configured yet. Add your first account below.</div>';
-          return;
-        }
-
-        modalAccountList.innerHTML = accounts.map(acc => {
-          const initial = escapeHtml((acc.username || acc.account_id || 'G')[0].toUpperCase());
-          const name = escapeHtml(acc.username || acc.account_id);
-          const accId = escapeHtml(acc.account_id);
-          return `
-            <div class="modal-account-row" data-account-card="${accId}">
-              <div class="modal-account-main">
-                <div class="modal-account-info">
-                  <div class="modal-account-avatar">${initial}</div>
-                  <div>
-                    <div class="modal-account-name">${name}</div>
-                    <span class="modal-badge-saved">● Saved locally</span>
-                  </div>
-                </div>
-                <div class="modal-account-actions">
-                  <button class="btn-xs" type="button" data-modal-edit-pw="${accId}">🔑 Change Password</button>
-                  <button class="btn-xs btn-xs-danger" type="button" data-modal-del-account="${accId}">🗑️ Remove</button>
-                </div>
-              </div>
-              <div class="modal-inline-edit" id="editPwWrap_${accId}" hidden>
-                <input type="password" id="inputNewPw_${accId}" placeholder="Enter new password" autocomplete="new-password">
-                <button class="primary" type="button" style="min-height:34px;padding:4px 12px;font-size:12px;" data-modal-save-pw="${accId}">Save</button>
-                <button class="secondary" type="button" style="min-height:34px;padding:4px 10px;font-size:12px;" data-modal-cancel-pw="${accId}">Cancel</button>
-              </div>
-            </div>
-          `;
-        }).join('');
+        cachedModalAccounts = accounts;
+        renderModalAccountList();
       } catch (error) {
+        cachedModalAccounts = [];
         modalAccountList.innerHTML = `<div style="font-size:12.5px;color:var(--red);padding:8px 0;">${escapeHtml(error.message || 'Could not load accounts.')}</div>`;
       }
+    }
+
+    if (bulkAccountDropZone && bulkAccountFileInput) {
+      bulkAccountDropZone.addEventListener('click', () => bulkAccountFileInput.click());
+      bulkAccountDropZone.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          bulkAccountFileInput.click();
+        }
+      });
+      bulkAccountFileInput.addEventListener('change', e => {
+        if (e.target.files && e.target.files.length > 0) {
+          setSelectedBulkFile(e.target.files[0]);
+        }
+      });
+      ['dragenter', 'dragover'].forEach(evt => {
+        bulkAccountDropZone.addEventListener(evt, e => {
+          e.preventDefault();
+          e.stopPropagation();
+          bulkAccountDropZone.classList.add('dragover');
+        });
+      });
+      ['dragleave', 'drop'].forEach(evt => {
+        bulkAccountDropZone.addEventListener(evt, e => {
+          e.preventDefault();
+          e.stopPropagation();
+          bulkAccountDropZone.classList.remove('dragover');
+        });
+      });
+      bulkAccountDropZone.addEventListener('drop', e => {
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          setSelectedBulkFile(e.dataTransfer.files[0]);
+        }
+      });
+    }
+
+    if (bulkImportResetBtn) {
+      bulkImportResetBtn.addEventListener('click', () => {
+        setSelectedBulkFile(null);
+        if (bulkImportResult) {
+          bulkImportResult.hidden = true;
+          bulkImportResult.innerHTML = '';
+        }
+      });
+    }
+
+    if (modalBulkImportForm) {
+      modalBulkImportForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (!selectedBulkAccountFile) {
+          showToast('Choose a .xlsx or .csv file first.');
+          return;
+        }
+        const formData = new FormData();
+        formData.append('file', selectedBulkAccountFile);
+        formData.append('on_duplicate', bulkOverwriteCheckbox?.checked ? 'overwrite' : 'skip');
+
+        bulkImportSubmitBtn.disabled = true;
+        bulkImportSubmitBtn.textContent = 'Importing...';
+        try {
+          const response = await fetch('/api/accounts/bulk-import', {
+            method: 'POST',
+            body: formData,
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.detail || 'Could not import accounts.');
+
+          const added = Number(result.added_count || 0);
+          const updated = Number(result.updated_count || 0);
+          const skipped = Number(result.skipped_count || 0);
+          const errors = Number(result.error_count || 0);
+
+          const detailLines = [
+            ...(result.error_rows || []).map(r => `❌ Row ${r.row}${r.username ? ` (${escapeHtml(r.username)})` : ''}: ${escapeHtml(r.reason)}`),
+            ...(result.skipped_rows || []).map(r => `⏭️ Row ${r.row} (${escapeHtml(r.username)}): ${escapeHtml(r.reason)}`),
+          ];
+
+          if (bulkImportResult) {
+            bulkImportResult.innerHTML = `
+              <div style="font-weight:700;color:var(--text);">Import complete (${escapeHtml(result.filename || '')})</div>
+              <div class="modal-bulk-stats">
+                <span class="status-pill ok" style="font-size:11px;">+ ${added} Added</span>
+                ${updated ? `<span class="status-pill info" style="font-size:11px;">🔑 ${updated} Updated</span>` : ''}
+                ${skipped ? `<span class="status-pill neutral" style="font-size:11px;">⏭️ ${skipped} Skipped</span>` : ''}
+                ${errors ? `<span class="status-pill danger" style="font-size:11px;">⚠️ ${errors} Errors</span>` : ''}
+              </div>
+              ${detailLines.length ? `<div class="modal-bulk-details">${detailLines.slice(0, 50).map(l => `<div>${l}</div>`).join('')}${detailLines.length > 50 ? `<div>...and ${detailLines.length - 50} more</div>` : ''}</div>` : ''}
+            `;
+            bulkImportResult.hidden = false;
+          }
+
+          setSelectedBulkFile(null);
+          if (added > 0 || updated > 0) {
+            await loadModalAccounts();
+            await loadState();
+          }
+          showToast(`Imported ${added} new account(s)${updated ? `, updated ${updated}` : ''}${skipped ? `, skipped ${skipped}` : ''}.`);
+        } catch (error) {
+          showToast(error.message || 'Bulk import failed.');
+          if (bulkImportResult) {
+            bulkImportResult.innerHTML = `<div style="color:var(--red);font-weight:600;">${escapeHtml(error.message || 'Bulk import failed.')}</div>`;
+            bulkImportResult.hidden = false;
+          }
+        } finally {
+          bulkImportSubmitBtn.textContent = '📤 Import Accounts';
+          bulkImportSubmitBtn.disabled = !selectedBulkAccountFile;
+        }
+      });
     }
 
     modalAccountList.addEventListener('click', async event => {
@@ -4733,6 +5383,45 @@
           appealAlertBox.hidden = true;
         }
         renderDocPills(document.getElementById('journeyAppealDocsList'), a.documents || []);
+
+        // Audit Trail & Event History
+        const auditSection = document.getElementById('journeyAuditTrailSection');
+        const auditList = document.getElementById('journeyAuditEventsList');
+        if (auditSection && auditList) {
+          const events = data.case_events || [];
+          if (events.length > 0) {
+            auditSection.hidden = false;
+            auditList.innerHTML = events.map(ev => {
+              let icon = '🔄';
+              let badgeStyle = 'background:rgba(59,130,246,0.1);color:#2563eb;';
+              if (ev.event_type === 'STATUS_CHANGE') {
+                icon = '🔴';
+                badgeStyle = 'background:rgba(239,68,68,0.1);color:#dc2626;';
+              } else if (ev.event_type === 'DATE_CHANGE') {
+                icon = '🟡';
+                badgeStyle = 'background:rgba(245,158,11,0.1);color:#d97706;';
+              } else if (ev.event_type === 'ORDER_ISSUED') {
+                icon = '⚖️';
+                badgeStyle = 'background:rgba(16,185,129,0.1);color:#059669;';
+              }
+              const timeStr = ev.created_at ? ev.created_at.replace('T', ' ') : '';
+              return `
+                <div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:6px;border:1px solid var(--border-color);background:var(--bg-panel-subtle, rgba(0,0,0,0.02));">
+                  <span style="font-size:16px;">${icon}</span>
+                  <div style="flex:1;">
+                    <div style="font-weight:600;color:var(--text-primary);display:flex;align-items:center;gap:6px;">
+                      <span style="padding:2px 6px;border-radius:4px;font-size:10px;font-weight:700;${badgeStyle}">${escapeHtml(ev.event_type.replace('_', ' '))}</span>
+                      <span>${escapeHtml(ev.field_name)}: <span style="text-decoration:line-through;color:var(--danger, #ef4444);">${escapeHtml(ev.old_value || '(None)')}</span> ➔ <span style="color:var(--success, #16a34a);">${escapeHtml(ev.new_value)}</span></span>
+                    </div>
+                  </div>
+                  <span style="font-size:11px;color:var(--text-muted);font-family:monospace;">${escapeHtml(timeStr)}</span>
+                </div>
+              `;
+            }).join('');
+          } else {
+            auditSection.hidden = true;
+          }
+        }
 
         // Dossier Download URL
         const dossierBtn = document.getElementById('journeyDownloadDossierBtn');
@@ -5240,51 +5929,73 @@
         const closedCountLabel = document.getElementById('journeyClosedCountLabel');
         if (closedCountLabel) closedCountLabel.textContent = totalClosed;
 
-        if (journeyYearFilter) {
-          const curJYear = journeyYearFilter.value;
-          const jYears = new Set();
+        if (journeyTaxPeriodFilter) {
+          const curTaxPeriod = journeyTaxPeriodFilter.value;
+          const taxPeriods = new Set();
+          let hasEmptyPeriod = false;
           [...rawJourneyIntimationsData, ...rawJourneyNoticesData, ...rawJourneyOrdersData].forEach(item => {
-            const dates = [item.issue_date, item.order_date, item.due_date];
-            dates.forEach(d => {
-              if (!d) return;
-              const s = String(d).split('|')[0].trim();
-              if (s.includes('/')) {
-                const y = s.split('/').pop().trim();
-                if (y.length === 4 && !isNaN(y)) jYears.add(y);
-              } else if (s.includes('-')) {
-                const p = s.split('-');
-                if (p[0].length === 4 && !isNaN(p[0])) jYears.add(p[0]);
-                else if (p[2] && p[2].length === 4 && !isNaN(p[2])) jYears.add(p[2]);
-              }
-            });
+            const tp = (item.tax_period || '').trim();
+            if (tp) {
+              taxPeriods.add(tp);
+            } else {
+              hasEmptyPeriod = true;
+            }
           });
-          const sortedJYears = Array.from(jYears).sort().reverse();
-          const currentJOptions = Array.from(journeyYearFilter.options).map(o => o.value).filter(Boolean);
-          if (JSON.stringify(currentJOptions) !== JSON.stringify(sortedJYears)) {
-            journeyYearFilter.innerHTML = '<option value="">All years</option>' + sortedJYears.map(y => `<option value="${escapeHtml(y)}">${escapeHtml(y)}</option>`).join('');
-            journeyYearFilter.value = sortedJYears.includes(curJYear) ? curJYear : '';
+
+          const parseTpYear = (str) => {
+            const matches = String(str || '').match(/\b(20\d\d)\b/g);
+            if (matches && matches.length) {
+              return Math.max(...matches.map(Number));
+            }
+            return 0;
+          };
+
+          const sortedTaxPeriods = Array.from(taxPeriods).sort((a, b) => {
+            const yA = parseTpYear(a);
+            const yB = parseTpYear(b);
+            if (yA !== yB) return yB - yA;
+            return a.localeCompare(b);
+          });
+
+          const currentOptions = Array.from(journeyTaxPeriodFilter.options).map(o => o.value).filter(Boolean);
+          const newValues = [...sortedTaxPeriods, ...(hasEmptyPeriod ? ['__empty__'] : [])];
+          if (JSON.stringify(currentOptions) !== JSON.stringify(newValues)) {
+            let optsHtml = '<option value="">All Tax Periods</option>';
+            optsHtml += sortedTaxPeriods.map(tp => `<option value="${escapeHtml(tp)}">${escapeHtml(tp)}</option>`).join('');
+            if (hasEmptyPeriod) {
+              optsHtml += '<option value="__empty__">Unspecified / Ad-hoc</option>';
+            }
+            journeyTaxPeriodFilter.innerHTML = optsHtml;
+            journeyTaxPeriodFilter.value = newValues.includes(curTaxPeriod) ? curTaxPeriod : '';
           }
-          if (!journeyYearFilter.dataset.bound) {
-            journeyYearFilter.dataset.bound = 'true';
-            journeyYearFilter.addEventListener('change', renderJourneyTables);
+          if (!journeyTaxPeriodFilter.dataset.bound) {
+            journeyTaxPeriodFilter.dataset.bound = 'true';
+            journeyTaxPeriodFilter.addEventListener('change', renderJourneyTables);
           }
         }
 
         function renderJourneyTables() {
           const includeClosed = Boolean(document.getElementById('journeyIncludeClosedToggle')?.checked);
-          const selectedJYear = journeyYearFilter ? journeyYearFilter.value : '';
-          const matchJYear = (item) => {
-            if (!selectedJYear) return true;
-            const dates = [item.issue_date, item.order_date, item.due_date];
-            return dates.some(d => {
-              if (!d) return false;
-              const s = String(d).split('|')[0].trim();
-              return s.endsWith('/' + selectedJYear) || s.startsWith(selectedJYear + '-') || s.endsWith('-' + selectedJYear);
-            });
+          const selectedTaxPeriod = journeyTaxPeriodFilter ? journeyTaxPeriodFilter.value : '';
+          const matchTaxPeriod = (item) => {
+            if (!selectedTaxPeriod) return true;
+            if (selectedTaxPeriod === '__empty__') return !item.tax_period;
+            return (item.tax_period || '').trim().toLowerCase() === selectedTaxPeriod.trim().toLowerCase();
           };
-          journeyIntimationsData = (includeClosed ? rawJourneyIntimationsData : rawJourneyIntimationsData.filter(i => !i.is_closed)).filter(matchJYear);
-          journeyNoticesData = (includeClosed ? rawJourneyNoticesData : rawJourneyNoticesData.filter(n => !n.is_closed)).filter(matchJYear);
-          journeyOrdersData = (includeClosed ? rawJourneyOrdersData : rawJourneyOrdersData.filter(o => !o.is_closed)).filter(matchJYear);
+          journeyIntimationsData = (includeClosed ? rawJourneyIntimationsData : rawJourneyIntimationsData.filter(i => !i.is_closed)).filter(matchTaxPeriod);
+          journeyNoticesData = (includeClosed ? rawJourneyNoticesData : rawJourneyNoticesData.filter(n => !n.is_closed)).filter(matchTaxPeriod);
+          journeyOrdersData = (includeClosed ? rawJourneyOrdersData : rawJourneyOrdersData.filter(o => !o.is_closed)).filter(matchTaxPeriod);
+
+          // Update Concluded / Dropped badge count for active Tax Period
+          const closedCountLabel = document.getElementById('journeyClosedCountLabel');
+          if (closedCountLabel) {
+            const closedInFilter = (
+              rawJourneyIntimationsData.filter(i => i.is_closed && matchTaxPeriod(i)).length +
+              rawJourneyNoticesData.filter(n => n.is_closed && matchTaxPeriod(n)).length +
+              rawJourneyOrdersData.filter(o => o.is_closed && matchTaxPeriod(o)).length
+            );
+            closedCountLabel.textContent = closedInFilter;
+          }
 
           // Update Card 0: Intimations stats
           const cardIntimationPill = document.getElementById('cardIntimationPill');
@@ -5293,9 +6004,9 @@
           const cardIntimationPending = document.getElementById('cardIntimationPending');
           const intimationBadge = document.getElementById('journeyIntimationCountBadge');
 
-          const totalIntimations = includeClosed ? (summary.total_intimations ?? rawJourneyIntimationsData.length) : (summary.active_intimations ?? journeyIntimationsData.length);
-          const settledIntimations = summary.settled_intimations ?? 0;
-          const pendingIntimations = summary.pending_intimations ?? 0;
+          const totalIntimations = journeyIntimationsData.length;
+          const settledIntimations = journeyIntimationsData.filter(i => i.is_closed || ['Settled', 'Replied', 'Dropped', 'Proceedings Dropped'].includes(i.status)).length;
+          const pendingIntimations = journeyIntimationsData.filter(i => !i.is_closed && ['Active', 'Urgent', 'Upcoming', 'Overdue'].includes(i.status)).length;
 
           if (cardIntimationPill) cardIntimationPill.textContent = `${totalIntimations} Intimations`;
           if (cardIntimationTotal) cardIntimationTotal.textContent = totalIntimations;
@@ -5310,9 +6021,9 @@
           const cardNoticePending = document.getElementById('cardNoticePending');
           const noticeBadge = document.getElementById('journeyNoticeCountBadge');
 
-          const totalNotices = includeClosed ? (summary.total_notices ?? rawJourneyNoticesData.length) : (summary.active_notices ?? journeyNoticesData.length);
-          const repliedNotices = summary.replied_notices ?? 0;
-          const pendingNotices = summary.pending_notices ?? 0;
+          const totalNotices = journeyNoticesData.length;
+          const repliedNotices = journeyNoticesData.filter(n => n.reply_date && n.reply_date !== '-').length;
+          const pendingNotices = journeyNoticesData.filter(n => (!n.reply_date || n.reply_date === '-') && !n.is_closed).length;
 
           if (cardNoticePill) cardNoticePill.textContent = `${totalNotices} Notices`;
           if (cardNoticeTotal) cardNoticeTotal.textContent = totalNotices;
@@ -5326,8 +6037,8 @@
           const cardOrderActiveAppeals = document.getElementById('cardOrderActiveAppeals');
           const orderBadge = document.getElementById('journeyOrderCountBadge');
 
-          const totalOrders = includeClosed ? (summary.total_orders ?? rawJourneyOrdersData.length) : (summary.active_orders ?? journeyOrdersData.length);
-          const activeAppeals = summary.active_appeals ?? 0;
+          const totalOrders = journeyOrdersData.length;
+          const activeAppeals = journeyOrdersData.filter(o => !o.is_closed && o.days_left !== null && o.days_left >= 0 && o.days_left <= 90).length;
 
           if (cardOrderPill) cardOrderPill.textContent = `${totalOrders} Orders`;
           if (cardOrderTotal) cardOrderTotal.textContent = totalOrders;
@@ -5357,6 +6068,7 @@
                   <td>
                     <div style="font-weight:600;color:var(--text);">${escapeHtml(item.intimation_type || 'Intimation')}</div>
                     <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(item.account_id)} &bull; ${escapeHtml(item.case_type)}</div>
+                    ${item.tax_period ? `<div style="font-size:11px;color:var(--primary);font-weight:500;margin-top:2px;">📅 ${escapeHtml(item.tax_period)}</div>` : ''}
                   </td>
                   <td>${escapeHtml(cleanDateStr(item.issue_date) || '-')}</td>
                   <td><strong>${escapeHtml(cleanDateStr(item.due_date) || '-')}</strong></td>
@@ -5395,6 +6107,7 @@
                   <td>
                     <div style="font-weight:600;color:var(--text);">${escapeHtml(item.notice_type || 'Notice')}</div>
                     <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(item.account_id)} &bull; ${escapeHtml(item.case_type)}</div>
+                    ${item.tax_period ? `<div style="font-size:11px;color:var(--primary);font-weight:500;margin-top:2px;">📅 ${escapeHtml(item.tax_period)}</div>` : ''}
                   </td>
                   <td>${escapeHtml(cleanDateStr(item.issue_date) || '-')}</td>
                   <td><strong>${escapeHtml(cleanDateStr(item.due_date) || '-')}</strong></td>
@@ -5434,6 +6147,7 @@
                   <td>
                     <div style="font-weight:600;color:var(--text);">${escapeHtml(item.order_type || 'Order')}</div>
                     <div style="font-size:11px;color:var(--text-muted);">${escapeHtml(item.account_id)} &bull; ${escapeHtml(item.case_type)}</div>
+                    ${item.tax_period ? `<div style="font-size:11px;color:var(--primary);font-weight:500;margin-top:2px;">📅 ${escapeHtml(item.tax_period)}</div>` : ''}
                   </td>
                   <td>${escapeHtml(cleanDateStr(item.order_date) || '-')}</td>
                   <td><strong style="color:${item.is_closed ? 'var(--text-muted)' : 'var(--primary)'};">${escapeHtml(cleanDateStr(item.appeal_due_date) || '-')}</strong></td>
@@ -5548,9 +6262,16 @@
             financial_year: fy,
             gstr9: null,
             gstr9c: null,
-            due_date: item.due_date || ''
+            due_date: item.due_date || '',
+            attachment_count: item.attachment_count || 0,
+            is_locked: !!item.is_locked,
+            has_notes: !!item.has_notes
           });
         }
+        const curEntry = groupedMap.get(key);
+        if (item.attachment_count) curEntry.attachment_count = Math.max(curEntry.attachment_count, item.attachment_count);
+        if (item.is_locked) curEntry.is_locked = true;
+        if (item.has_notes) curEntry.has_notes = true;
         const entry = groupedMap.get(key);
         const rType = (item.return_type || '').toUpperCase();
         if (rType.includes('9C') || rType === 'GSTR-9C') {
@@ -5668,12 +6389,27 @@
           ? `<span style="font-weight:600;color:var(--amber, #d97706);font-size:12px;">Due: ${escapeHtml(row.due_date)}</span>`
           : '<span style="color:var(--green, #15803d);font-size:12px;font-weight:500;">Completed on Portal</span>';
 
+        const count = row.attachment_count || 0;
+        const countBadge = count > 0
+          ? `<span class="status-pill success" style="padding:2px 8px;font-size:11px;font-weight:600;"><span class="status-dot">●</span><span>📁 ${count} File${count === 1 ? '' : 's'}</span></span>`
+          : `<span class="status-pill neutral" style="padding:2px 8px;font-size:11px;color:var(--text-muted);"><span class="status-dot">○</span><span>📁 0 Files</span></span>`;
+
+        const vaultCell = `
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            ${countBadge}
+            <button class="table-action" type="button" onclick="openAnnualReturnVault('${escapeHtml(row.account_id)}', '${escapeHtml(row.financial_year)}')" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;padding:2px 8px;height:24px;">
+              <span>📤</span> Vault
+            </button>
+          </div>
+        `;
+
         return `
           <tr>
             <td><strong style="font-family:ui-monospace, monospace;font-size:13.5px;color:var(--accent);">${escapeHtml(row.financial_year || '—')}</strong></td>
             <td><strong>${escapeHtml(row.account_id || '—')}</strong></td>
             <td>${g9Cell}</td>
             <td>${g9cCell}</td>
+            <td>${vaultCell}</td>
             <td>${dueOrRemarks}</td>
           </tr>
         `;
@@ -5808,7 +6544,14 @@
           jobStats.textContent = `${job.processed_cases || 0} / ${job.total_cases} Years`;
         }
 
+        if (job.waiting_for_captcha && job.captcha_image) {
+          openCaptchaModal(jobId, job);
+        } else if (captchaModalJobId === jobId) {
+          closeCaptchaModal();
+        }
+
         if (terminalJobStatuses.has(job.status)) {
+          closeCaptchaModal();
           if (checkBtn) {
             checkBtn.disabled = false;
             checkBtn.innerHTML = '<span>⚡</span> Check Annual Returns';
@@ -5835,6 +6578,322 @@
       } catch (err) {
         setTimeout(() => pollAnnualReturnJob(jobId, account), 2500);
       }
+    }
+
+    // -------------------------------------------------------------
+    // Annual Return Working Papers & Audit Vault Modal Logic
+    // -------------------------------------------------------------
+    let currentVaultAccount = '';
+    let currentVaultFy = '';
+    let currentVaultData = null;
+
+    window.openAnnualReturnVault = async function(accountId, financialYear) {
+      currentVaultAccount = accountId;
+      currentVaultFy = financialYear;
+
+      const backdrop = document.getElementById('annualReturnVaultModalBackdrop');
+      const titleTag = document.getElementById('arVaultAccountTag');
+      const fyTag = document.getElementById('arVaultFyTag');
+      const lockBadge = document.getElementById('arVaultLockBadge');
+
+      if (titleTag) titleTag.textContent = accountId;
+      if (fyTag) fyTag.textContent = `FY ${financialYear}`;
+      if (lockBadge) lockBadge.style.display = 'none';
+
+      if (backdrop) {
+        backdrop.hidden = false;
+        backdrop.style.display = 'flex';
+      }
+
+      await loadVaultData(accountId, financialYear);
+    };
+
+    window.closeAnnualReturnVault = function() {
+      const backdrop = document.getElementById('annualReturnVaultModalBackdrop');
+      if (backdrop) {
+        backdrop.hidden = true;
+        backdrop.style.display = 'none';
+      }
+      currentVaultAccount = '';
+      currentVaultFy = '';
+      currentVaultData = null;
+    };
+
+    async function loadVaultData(accountId, financialYear) {
+      const container = document.getElementById('arVaultFileListContainer');
+      const countPill = document.getElementById('arVaultFileCountPill');
+      const sizePill = document.getElementById('arVaultTotalSize');
+      const uploadSec = document.getElementById('arVaultUploadSection');
+
+      if (container) {
+        container.innerHTML = '<div style="padding:16px;text-align:center;font-size:12.5px;color:var(--text-muted);">Loading vault documents...</div>';
+      }
+
+      try {
+        const res = await fetch(`/api/annual-returns/${encodeURIComponent(accountId)}/${encodeURIComponent(financialYear)}/files`, { cache: 'no-store' });
+        if (!res.ok) throw new Error('Could not load vault records.');
+        const data = await res.json();
+        currentVaultData = data;
+
+        const files = data.files || [];
+        const isLocked = !!data.is_locked;
+
+        if (countPill) countPill.textContent = `${files.length} File${files.length === 1 ? '' : 's'}`;
+        if (sizePill) sizePill.textContent = formatBytes(data.total_size || 0);
+
+        renderVaultFilesList(files, false);
+      } catch (err) {
+        if (container) {
+          container.innerHTML = `<div style="padding:16px;text-align:center;color:var(--danger);font-size:12.5px;">${escapeHtml(err.message)}</div>`;
+        }
+      }
+    }
+
+    function formatBytes(bytes) {
+      if (!bytes || bytes === 0) return '0 KB';
+      const k = 1024;
+      const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+      const i = Math.floor(Math.log(bytes) / Math.log(k));
+      return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+    }
+
+    function getVaultFileIcon(filename) {
+      const ext = (filename.split('.').pop() || '').toLowerCase();
+      if (['xlsx', 'xls', 'csv'].includes(ext)) return '📊';
+      if (['pdf'].includes(ext)) return '📑';
+      if (['doc', 'docx'].includes(ext)) return '📄';
+      if (['png', 'jpg', 'jpeg'].includes(ext)) return '🖼️';
+      if (['zip', 'rar', '7z'].includes(ext)) return '📦';
+      return '📁';
+    }
+
+    function renderVaultFilesList(files, isLocked) {
+      const container = document.getElementById('arVaultFileListContainer');
+      if (!container) return;
+
+      if (!files || files.length === 0) {
+        container.innerHTML = `
+          <div style="padding:24px 16px; text-align:center; color:var(--text-muted); font-size:12.5px; border:1px dashed var(--line); border-radius:8px; background:var(--surface);">
+            <div style="font-size:24px; margin-bottom:4px;">📭</div>
+            <strong>No supporting working papers uploaded yet.</strong>
+            <div style="font-size:11.5px; margin-top:3px;">Drag &amp; drop reconciliation Excel sheets or audit reports above to build this audit binder.</div>
+          </div>
+        `;
+        return;
+      }
+
+      const rowsHtml = files.map((f, idx) => {
+        const icon = getVaultFileIcon(f.filename);
+        const sizeStr = formatBytes(f.file_size);
+        const catBadge = `<span class="tag" style="font-size:10.5px;padding:1px 6px;">${escapeHtml(f.category || 'General')}</span>`;
+        const lockBadge = f.is_locked
+          ? '<span class="status-pill neutral" style="font-size:10px;padding:1px 6px;display:inline-flex;align-items:center;gap:3px;" title="This file is locked and protected from deletion">🔒 Locked</span>'
+          : '';
+
+        let actionsHtml = '';
+        if (isLocked) {
+          actionsHtml = `
+            <a href="/api/annual-returns/${encodeURIComponent(f.account_id)}/${encodeURIComponent(f.financial_year)}/download/${f.id}" class="download-button" download style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;padding:2px 8px;height:26px;">
+              ⬇ Download
+            </a>
+          `;
+        } else {
+          const lockBtn = `
+            <button type="button" class="btn-xs" onclick="toggleVaultFileLock(${f.id})" title="${f.is_locked ? 'Unlock this file to allow changes/deletion' : 'Lock this file to protect from deletion'}" style="height:26px;padding:0 8px;font-size:11px;display:inline-flex;align-items:center;gap:3px;">
+              ${f.is_locked ? '🔓 Unlock' : '🔒 Lock'}
+            </button>
+          `;
+          const delBtn = f.is_locked ? '' : `
+            <button type="button" class="btn-xs btn-xs-danger" onclick="deleteVaultFile(${f.id})" title="Delete file" style="height:26px;padding:0 8px;">
+              🗑 Delete
+            </button>
+          `;
+          actionsHtml = `
+            <a href="/api/annual-returns/${encodeURIComponent(f.account_id)}/${encodeURIComponent(f.financial_year)}/download/${f.id}" class="download-button" download style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;padding:2px 8px;height:26px;">
+              ⬇ Download
+            </a>
+            ${lockBtn}
+            ${delBtn}
+          `;
+        }
+
+        const borderBtm = idx === files.length - 1 ? '' : 'border-bottom:1px solid var(--line);';
+
+        const descHtml = f.description
+          ? `<div style="font-size:11.5px; color:var(--text-muted); margin-top:3px; display:flex; align-items:flex-start; gap:5px;">
+               <span>💬</span>
+               <span style="font-style:italic; word-break:break-word;">${escapeHtml(f.description)}</span>
+             </div>`
+          : '';
+
+        return `
+          <div style="display:flex; align-items:center; justify-content:space-between; padding:10px 14px; ${borderBtm} gap:12px; flex-wrap:wrap; background:var(--surface);">
+            <div style="display:flex; align-items:flex-start; gap:10px; min-width:220px; flex:1;">
+              <span style="font-size:20px; margin-top:2px;">${icon}</span>
+              <div style="flex:1;">
+                <div style="font-size:13px; font-weight:600; color:var(--text); word-break:break-all; display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <span>${escapeHtml(f.filename)}</span>
+                  ${lockBadge}
+                </div>
+                ${descHtml}
+                <div style="display:flex; align-items:center; gap:8px; font-size:11px; color:var(--text-muted); margin-top:3px;">
+                  <span>${sizeStr}</span>
+                  <span>•</span>
+                  ${catBadge}
+                  <span>•</span>
+                  <span>${escapeHtml((f.uploaded_at || '').slice(0, 10))}</span>
+                </div>
+              </div>
+            </div>
+            <div style="display:flex; align-items:center; gap:6px;">
+              ${actionsHtml}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      container.innerHTML = `<div style="border:1px solid var(--line); border-radius:8px; overflow:hidden; background:var(--surface);">${rowsHtml}</div>`;
+    }
+
+    async function handleVaultUpload(fileList) {
+      if (!currentVaultAccount || !currentVaultFy || !fileList || fileList.length === 0) return;
+
+      const prog = document.getElementById('arVaultUploadProgress');
+      const catSelect = document.getElementById('arVaultCategorySelect');
+      const descInput = document.getElementById('arVaultDescriptionInput');
+      const category = catSelect ? catSelect.value : 'General';
+      const description = descInput ? descInput.value.trim() : '';
+
+      if (prog) {
+        prog.style.display = 'block';
+        prog.textContent = `Uploading ${fileList.length} file(s)...`;
+      }
+
+      let successCount = 0;
+      let errorMsg = '';
+
+      for (const file of fileList) {
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('category', category);
+        formData.append('description', description);
+
+        try {
+          const res = await fetch(`/api/annual-returns/${encodeURIComponent(currentVaultAccount)}/${encodeURIComponent(currentVaultFy)}/upload`, {
+            method: 'POST',
+            body: formData,
+          });
+          if (res.ok) {
+            successCount++;
+          } else {
+            const errJson = await res.json().catch(() => ({}));
+            errorMsg = errJson.detail || 'Upload failed.';
+          }
+        } catch (e) {
+          errorMsg = e.message;
+        }
+      }
+
+      if (prog) prog.style.display = 'none';
+
+      if (successCount > 0) {
+        showToast(`Successfully uploaded ${successCount} file(s).`);
+        if (descInput) descInput.value = '';
+        await loadVaultData(currentVaultAccount, currentVaultFy);
+        await loadAnnualReturns();
+      } else {
+        showToast(`Upload failed: ${errorMsg}`);
+      }
+    }
+
+    window.toggleVaultFileLock = async function(fileId) {
+      if (!currentVaultAccount || !currentVaultFy) return;
+      try {
+        const res = await fetch(`/api/annual-returns/${encodeURIComponent(currentVaultAccount)}/${encodeURIComponent(currentVaultFy)}/files/${fileId}/toggle-lock`, {
+          method: 'POST',
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          showToast(data.message || (data.is_locked ? 'File locked' : 'File unlocked'));
+          await loadVaultData(currentVaultAccount, currentVaultFy);
+        } else {
+          showToast(`Could not update lock: ${data.detail || 'Error'}`);
+        }
+      } catch (err) {
+        showToast(`Error updating file lock: ${err.message}`);
+      }
+    };
+
+    window.deleteVaultFile = async function(fileId) {
+      if (!confirm('Are you sure you want to delete this working paper?')) return;
+      try {
+        const res = await fetch(`/api/annual-returns/${encodeURIComponent(currentVaultAccount)}/${encodeURIComponent(currentVaultFy)}/files/${fileId}`, {
+          method: 'DELETE',
+        });
+        if (res.ok) {
+          showToast('File deleted successfully.');
+          await loadVaultData(currentVaultAccount, currentVaultFy);
+          await loadAnnualReturns();
+        } else {
+          const errJson = await res.json().catch(() => ({}));
+          showToast(`Could not delete file: ${errJson.detail || 'Error'}`);
+        }
+      } catch (err) {
+        showToast(`Error deleting file: ${err.message}`);
+      }
+    };
+
+
+
+    const closeVaultBtn = document.getElementById('closeArVaultModalBtn');
+    if (closeVaultBtn) closeVaultBtn.addEventListener('click', closeAnnualReturnVault);
+
+
+    const vaultDropZone = document.getElementById('arVaultDropZone');
+    const vaultFileInput = document.getElementById('arVaultFileInput');
+
+    if (vaultDropZone && vaultFileInput) {
+      vaultDropZone.addEventListener('click', () => vaultFileInput.click());
+      vaultFileInput.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files.length > 0) {
+          handleVaultUpload(e.target.files);
+          vaultFileInput.value = '';
+        }
+      });
+
+      ['dragenter', 'dragover'].forEach(eventName => {
+        vaultDropZone.addEventListener(eventName, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          vaultDropZone.style.borderColor = 'var(--accent)';
+          vaultDropZone.style.background = 'rgba(37,99,235,0.08)';
+        });
+      });
+
+      ['dragleave', 'drop'].forEach(eventName => {
+        vaultDropZone.addEventListener(eventName, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          vaultDropZone.style.borderColor = 'var(--accent, #2563eb)';
+          vaultDropZone.style.background = 'rgba(37,99,235,0.03)';
+        });
+      });
+
+      vaultDropZone.addEventListener('drop', (e) => {
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          handleVaultUpload(e.dataTransfer.files);
+        }
+      });
+    }
+
+
+
+    const exportZipBtn = document.getElementById('arVaultExportZipBtn');
+    if (exportZipBtn) {
+      exportZipBtn.addEventListener('click', () => {
+        if (!currentVaultAccount || !currentVaultFy) return;
+        window.location.href = `/api/annual-returns/${encodeURIComponent(currentVaultAccount)}/${encodeURIComponent(currentVaultFy)}/export-zip`;
+      });
     }
 
     const initialView = location.hash.slice(1);
