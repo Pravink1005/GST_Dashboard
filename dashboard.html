@@ -1136,6 +1136,52 @@
     }
     .modal-account-list {
       display: flex; flex-direction: column; gap: 8px;
+      max-height: 230px; overflow-y: auto; padding-right: 4px;
+    }
+    .modal-account-search {
+      width: 100%; height: 34px; box-sizing: border-box;
+      border: 1px solid var(--line); border-radius: 8px;
+      padding: 0 11px; font-size: 12.5px;
+      background: var(--surface); color: var(--text);
+    }
+    .modal-account-search:focus { outline: 2px solid var(--accent); }
+    .modal-mode-tabs {
+      display: flex; gap: 6px; padding: 4px;
+      background: var(--surface-subtle); border: 1px solid var(--line);
+      border-radius: 9px;
+    }
+    .modal-mode-tab {
+      flex: 1; padding: 7px 10px; font-size: 12px; font-weight: 700;
+      border: none; border-radius: 6px; cursor: pointer;
+      background: transparent; color: var(--text-muted);
+      transition: all 0.15s ease;
+    }
+    .modal-mode-tab.active {
+      background: var(--surface); color: var(--accent);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+      border: 1px solid var(--line);
+    }
+    .modal-bulk-dropzone {
+      border: 2px dashed var(--accent, #2563eb);
+      border-radius: 8px; padding: 16px 14px; text-align: center;
+      background: rgba(37, 99, 235, 0.05); cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .modal-bulk-dropzone:hover, .modal-bulk-dropzone.dragover {
+      background: rgba(37, 99, 235, 0.1);
+    }
+    .modal-bulk-result {
+      padding: 12px 14px; border-radius: 8px;
+      background: var(--surface); border: 1px solid var(--line);
+      font-size: 12px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .modal-bulk-stats {
+      display: flex; flex-wrap: wrap; gap: 6px;
+    }
+    .modal-bulk-details {
+      max-height: 110px; overflow-y: auto; font-size: 11.5px;
+      color: var(--text-muted); border-top: 1px solid var(--line);
+      padding-top: 6px; display: flex; flex-direction: column; gap: 3px;
     }
     .modal-account-row {
       display: flex; flex-direction: column; gap: 10px;
@@ -2603,6 +2649,7 @@
             <span>Configured Accounts</span>
             <span id="modalAccountCount" style="color:var(--accent);font-weight:700;">0 saved</span>
           </div>
+          <input id="modalAccountSearch" class="modal-account-search" type="search" placeholder="Search saved accounts..." aria-label="Search configured GST accounts" autocomplete="off" hidden>
           <div class="modal-account-list" id="modalAccountList">
             <div style="font-size:12.5px;color:var(--text-muted);padding:8px 0;">Loading accounts...</div>
           </div>
@@ -2611,30 +2658,78 @@
         <!-- Add Account Section -->
         <div class="modal-section">
           <div class="modal-section-title">
-            <span>Add New GST Account</span>
+            <span>Add GST Accounts</span>
           </div>
-          <form class="modal-add-form" id="modalAddAccountForm">
-            <div class="modal-form-grid">
-              <label class="modal-form-field">
-                GST Username / GSTIN
-                <input id="modalAddUsername" name="username" type="text" placeholder="e.g. MyGSTUsername" maxlength="120" required autocomplete="username">
-              </label>
-              <label class="modal-form-field">
-                GST Password
-                <div class="modal-pw-wrap">
-                  <input id="modalAddPassword" name="password" type="password" placeholder="Enter password" maxlength="512" required autocomplete="new-password">
-                  <button class="modal-pw-toggle" id="toggleAddPwBtn" type="button" title="Show/hide password">👁️</button>
+          <div class="modal-mode-tabs" role="tablist" aria-label="Account addition mode">
+            <button type="button" class="modal-mode-tab active" id="tabSingleAccountBtn" role="tab" aria-selected="true">+ Single Account</button>
+            <button type="button" class="modal-mode-tab" id="tabBulkImportBtn" role="tab" aria-selected="false">📥 Bulk Import (.xlsx / .csv)</button>
+          </div>
+
+          <div id="singleAccountPanel">
+            <form class="modal-add-form" id="modalAddAccountForm">
+              <div class="modal-form-grid">
+                <label class="modal-form-field">
+                  GST Username / GSTIN
+                  <input id="modalAddUsername" name="username" type="text" placeholder="e.g. MyGSTUsername" maxlength="120" required autocomplete="username">
+                </label>
+                <label class="modal-form-field">
+                  GST Password
+                  <div class="modal-pw-wrap">
+                    <input id="modalAddPassword" name="password" type="password" placeholder="Enter password" maxlength="512" required autocomplete="new-password">
+                    <button class="modal-pw-toggle" id="toggleAddPwBtn" type="button" title="Show/hide password">👁️</button>
+                  </div>
+                </label>
+              </div>
+              <div class="modal-security-note">
+                <span>🔒</span>
+                <span>Credentials are saved locally in <code>config/accounts.json</code> and never transmitted to external cloud servers.</span>
+              </div>
+              <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+                <button class="primary" id="modalAddSubmitBtn" type="submit" style="min-height:34px;padding:6px 16px;font-size:12.5px;">+ Add Account</button>
+              </div>
+            </form>
+          </div>
+
+          <div id="bulkImportPanel" hidden>
+            <form class="modal-add-form" id="modalBulkImportForm" style="border-style:solid;">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                <span style="font-size:12px;font-weight:700;color:var(--text);">Step 1: Prepare your sheet</span>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <a class="btn-xs" href="/api/accounts/import-template?format=xlsx" download="justax_accounts_template.xlsx" style="text-decoration:none;display:inline-flex;align-items:center;gap:4px;">⬇ .xlsx Template</a>
+                  <a class="btn-xs" href="/api/accounts/import-template?format=csv" download="justax_accounts_template.csv" style="text-decoration:none;display:inline-flex;align-items:center;gap:4px;">⬇ .csv Template</a>
                 </div>
+              </div>
+              <div style="font-size:11.5px;color:var(--text-muted);line-height:1.45;">
+                Required columns: <code>username</code> and <code>password</code> (extra columns like Client Name or GSTIN are safely ignored).
+              </div>
+
+              <div class="modal-bulk-dropzone" id="bulkAccountDropZone" tabindex="0" role="button" aria-label="Choose Excel or CSV file to upload">
+                <div style="font-size:20px;margin-bottom:3px;">📊</div>
+                <div id="bulkAccountDropText" style="font-size:12.5px;font-weight:600;color:var(--text);">
+                  Drag &amp; drop <code>.xlsx</code> or <code>.csv</code> here, or <span style="color:var(--accent);text-decoration:underline;">browse file</span>
+                </div>
+                <div id="bulkAccountFileMeta" style="font-size:11px;color:var(--text-muted);margin-top:3px;">Supports Excel (.xlsx) and CSV (.csv) up to 5 MB</div>
+                <input type="file" id="bulkAccountFileInput" accept=".xlsx,.csv" hidden>
+              </div>
+
+              <label style="display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--text);cursor:pointer;user-select:none;">
+                <input type="checkbox" id="bulkOverwriteCheckbox" style="width:16px;height:16px;min-height:16px;padding:0;cursor:pointer;accent-color:var(--accent);">
+                <span>Overwrite password if username already exists</span>
               </label>
-            </div>
-            <div class="modal-security-note">
-              <span>🔒</span>
-              <span>Credentials are saved locally in <code>config/accounts.json</code> and never transmitted to external cloud servers.</span>
-            </div>
-            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
-              <button class="primary" id="modalAddSubmitBtn" type="submit" style="min-height:34px;padding:6px 16px;font-size:12.5px;">+ Add Account</button>
-            </div>
-          </form>
+
+              <div class="modal-security-note">
+                <span>🔒</span>
+                <span>Imported locally into <code>config/accounts.json</code>. Delete your spreadsheet after uploading so plaintext passwords don't stay on disk.</span>
+              </div>
+
+              <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:2px;">
+                <button class="secondary" id="bulkImportResetBtn" type="button" style="min-height:34px;padding:6px 12px;font-size:12px;" hidden>Clear</button>
+                <button class="primary" id="bulkImportSubmitBtn" type="submit" style="min-height:34px;padding:6px 16px;font-size:12.5px;" disabled>📤 Import Accounts</button>
+              </div>
+
+              <div class="modal-bulk-result" id="bulkImportResult" hidden></div>
+            </form>
+          </div>
         </div>
       </div>
     </div>
@@ -4563,9 +4658,71 @@
     const closeAccountModalBtn = document.getElementById('closeAccountModalBtn');
     const modalAccountList = document.getElementById('modalAccountList');
     const modalAccountCount = document.getElementById('modalAccountCount');
+    const modalAccountSearch = document.getElementById('modalAccountSearch');
     const modalAddAccountForm = document.getElementById('modalAddAccountForm');
     const toggleAddPwBtn = document.getElementById('toggleAddPwBtn');
     const modalAddPassword = document.getElementById('modalAddPassword');
+    const tabSingleAccountBtn = document.getElementById('tabSingleAccountBtn');
+    const tabBulkImportBtn = document.getElementById('tabBulkImportBtn');
+    const singleAccountPanel = document.getElementById('singleAccountPanel');
+    const bulkImportPanel = document.getElementById('bulkImportPanel');
+    const modalBulkImportForm = document.getElementById('modalBulkImportForm');
+    const bulkAccountDropZone = document.getElementById('bulkAccountDropZone');
+    const bulkAccountFileInput = document.getElementById('bulkAccountFileInput');
+    const bulkAccountDropText = document.getElementById('bulkAccountDropText');
+    const bulkAccountFileMeta = document.getElementById('bulkAccountFileMeta');
+    const bulkOverwriteCheckbox = document.getElementById('bulkOverwriteCheckbox');
+    const bulkImportSubmitBtn = document.getElementById('bulkImportSubmitBtn');
+    const bulkImportResetBtn = document.getElementById('bulkImportResetBtn');
+    const bulkImportResult = document.getElementById('bulkImportResult');
+    let cachedModalAccounts = [];
+    let selectedBulkAccountFile = null;
+
+    function switchAccountModalTab(mode) {
+      const isBulk = mode === 'bulk';
+      if (tabSingleAccountBtn) {
+        tabSingleAccountBtn.classList.toggle('active', !isBulk);
+        tabSingleAccountBtn.setAttribute('aria-selected', String(!isBulk));
+      }
+      if (tabBulkImportBtn) {
+        tabBulkImportBtn.classList.toggle('active', isBulk);
+        tabBulkImportBtn.setAttribute('aria-selected', String(isBulk));
+      }
+      if (singleAccountPanel) singleAccountPanel.hidden = isBulk;
+      if (bulkImportPanel) bulkImportPanel.hidden = !isBulk;
+    }
+
+    function setSelectedBulkFile(file) {
+      if (!file) {
+        selectedBulkAccountFile = null;
+        if (bulkAccountFileInput) bulkAccountFileInput.value = '';
+        if (bulkAccountDropText) {
+          bulkAccountDropText.innerHTML = 'Drag &amp; drop <code>.xlsx</code> or <code>.csv</code> here, or <span style="color:var(--accent);text-decoration:underline;">browse file</span>';
+        }
+        if (bulkAccountFileMeta) {
+          bulkAccountFileMeta.textContent = 'Supports Excel (.xlsx) and CSV (.csv) up to 5 MB';
+        }
+        if (bulkImportSubmitBtn) bulkImportSubmitBtn.disabled = true;
+        if (bulkImportResetBtn) bulkImportResetBtn.hidden = true;
+        return;
+      }
+      const lower = (file.name || '').toLowerCase();
+      if (!lower.endsWith('.xlsx') && !lower.endsWith('.csv')) {
+        showToast('Please choose an Excel (.xlsx) or CSV (.csv) file.');
+        return;
+      }
+      selectedBulkAccountFile = file;
+      const kb = Math.max(0.1, file.size / 1024).toFixed(1);
+      if (bulkAccountDropText) {
+        bulkAccountDropText.innerHTML = `Selected: <strong>${escapeHtml(file.name)}</strong>`;
+      }
+      if (bulkAccountFileMeta) {
+        bulkAccountFileMeta.textContent = `${kb} KB • Ready to import`;
+      }
+      if (bulkImportSubmitBtn) bulkImportSubmitBtn.disabled = false;
+      if (bulkImportResetBtn) bulkImportResetBtn.hidden = false;
+      if (bulkImportResult) bulkImportResult.hidden = true;
+    }
 
     function openAccountModal() {
       accountModalBackdrop.hidden = false;
@@ -4578,7 +4735,18 @@
       modalAddAccountForm.reset();
       if (modalAddPassword) modalAddPassword.type = 'password';
       if (toggleAddPwBtn) toggleAddPwBtn.textContent = '👁️';
+      if (modalAccountSearch) modalAccountSearch.value = '';
+      setSelectedBulkFile(null);
+      if (bulkOverwriteCheckbox) bulkOverwriteCheckbox.checked = false;
+      if (bulkImportResult) {
+        bulkImportResult.hidden = true;
+        bulkImportResult.innerHTML = '';
+      }
+      switchAccountModalTab('single');
     }
+
+    if (tabSingleAccountBtn) tabSingleAccountBtn.addEventListener('click', () => switchAccountModalTab('single'));
+    if (tabBulkImportBtn) tabBulkImportBtn.addEventListener('click', () => switchAccountModalTab('bulk'));
 
     closeAccountModalBtn.addEventListener('click', closeAccountModal);
 
@@ -4603,6 +4771,64 @@
       });
     }
 
+    function renderModalAccountList() {
+      const q = (modalAccountSearch?.value || '').trim().toLowerCase();
+      if (modalAccountSearch) {
+        modalAccountSearch.hidden = cachedModalAccounts.length === 0;
+      }
+      const filtered = q
+        ? cachedModalAccounts.filter(acc =>
+            String(acc.username || '').toLowerCase().includes(q) ||
+            String(acc.account_id || '').toLowerCase().includes(q)
+          )
+        : cachedModalAccounts;
+
+      modalAccountCount.textContent = q
+        ? `${filtered.length} of ${cachedModalAccounts.length} saved`
+        : `${cachedModalAccounts.length} saved`;
+
+      if (!cachedModalAccounts.length) {
+        modalAccountList.innerHTML = '<div style="font-size:12.5px;color:var(--text-muted);padding:8px 0;">No accounts configured yet. Add your first account below.</div>';
+        return;
+      }
+      if (!filtered.length) {
+        modalAccountList.innerHTML = `<div style="font-size:12.5px;color:var(--text-muted);padding:8px 0;">No saved accounts match "${escapeHtml(modalAccountSearch?.value || '')}".</div>`;
+        return;
+      }
+
+      modalAccountList.innerHTML = filtered.map(acc => {
+        const initial = escapeHtml((acc.username || acc.account_id || 'G')[0].toUpperCase());
+        const name = escapeHtml(acc.username || acc.account_id);
+        const accId = escapeHtml(acc.account_id);
+        return `
+          <div class="modal-account-row" data-account-card="${accId}">
+            <div class="modal-account-main">
+              <div class="modal-account-info">
+                <div class="modal-account-avatar">${initial}</div>
+                <div>
+                  <div class="modal-account-name">${name}</div>
+                  <span class="modal-badge-saved">● Saved locally</span>
+                </div>
+              </div>
+              <div class="modal-account-actions">
+                <button class="btn-xs" type="button" data-modal-edit-pw="${accId}">🔑 Change Password</button>
+                <button class="btn-xs btn-xs-danger" type="button" data-modal-del-account="${accId}">🗑️ Remove</button>
+              </div>
+            </div>
+            <div class="modal-inline-edit" id="editPwWrap_${accId}" hidden>
+              <input type="password" id="inputNewPw_${accId}" placeholder="Enter new password" autocomplete="new-password">
+              <button class="primary" type="button" style="min-height:34px;padding:4px 12px;font-size:12px;" data-modal-save-pw="${accId}">Save</button>
+              <button class="secondary" type="button" style="min-height:34px;padding:4px 10px;font-size:12px;" data-modal-cancel-pw="${accId}">Cancel</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    if (modalAccountSearch) {
+      modalAccountSearch.addEventListener('input', renderModalAccountList);
+    }
+
     async function loadModalAccounts() {
       modalAccountList.innerHTML = '<div style="font-size:12.5px;color:var(--text-muted);padding:8px 0;">Loading accounts...</div>';
       try {
@@ -4625,42 +4851,120 @@
             throw new Error('Please restart the dashboard server to activate new account endpoints.');
           }
         }
-        modalAccountCount.textContent = `${accounts.length} saved`;
-        if (!accounts.length) {
-          modalAccountList.innerHTML = '<div style="font-size:12.5px;color:var(--text-muted);padding:8px 0;">No accounts configured yet. Add your first account below.</div>';
-          return;
-        }
-
-        modalAccountList.innerHTML = accounts.map(acc => {
-          const initial = escapeHtml((acc.username || acc.account_id || 'G')[0].toUpperCase());
-          const name = escapeHtml(acc.username || acc.account_id);
-          const accId = escapeHtml(acc.account_id);
-          return `
-            <div class="modal-account-row" data-account-card="${accId}">
-              <div class="modal-account-main">
-                <div class="modal-account-info">
-                  <div class="modal-account-avatar">${initial}</div>
-                  <div>
-                    <div class="modal-account-name">${name}</div>
-                    <span class="modal-badge-saved">● Saved locally</span>
-                  </div>
-                </div>
-                <div class="modal-account-actions">
-                  <button class="btn-xs" type="button" data-modal-edit-pw="${accId}">🔑 Change Password</button>
-                  <button class="btn-xs btn-xs-danger" type="button" data-modal-del-account="${accId}">🗑️ Remove</button>
-                </div>
-              </div>
-              <div class="modal-inline-edit" id="editPwWrap_${accId}" hidden>
-                <input type="password" id="inputNewPw_${accId}" placeholder="Enter new password" autocomplete="new-password">
-                <button class="primary" type="button" style="min-height:34px;padding:4px 12px;font-size:12px;" data-modal-save-pw="${accId}">Save</button>
-                <button class="secondary" type="button" style="min-height:34px;padding:4px 10px;font-size:12px;" data-modal-cancel-pw="${accId}">Cancel</button>
-              </div>
-            </div>
-          `;
-        }).join('');
+        cachedModalAccounts = accounts;
+        renderModalAccountList();
       } catch (error) {
+        cachedModalAccounts = [];
         modalAccountList.innerHTML = `<div style="font-size:12.5px;color:var(--red);padding:8px 0;">${escapeHtml(error.message || 'Could not load accounts.')}</div>`;
       }
+    }
+
+    if (bulkAccountDropZone && bulkAccountFileInput) {
+      bulkAccountDropZone.addEventListener('click', () => bulkAccountFileInput.click());
+      bulkAccountDropZone.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          bulkAccountFileInput.click();
+        }
+      });
+      bulkAccountFileInput.addEventListener('change', e => {
+        if (e.target.files && e.target.files.length > 0) {
+          setSelectedBulkFile(e.target.files[0]);
+        }
+      });
+      ['dragenter', 'dragover'].forEach(evt => {
+        bulkAccountDropZone.addEventListener(evt, e => {
+          e.preventDefault();
+          e.stopPropagation();
+          bulkAccountDropZone.classList.add('dragover');
+        });
+      });
+      ['dragleave', 'drop'].forEach(evt => {
+        bulkAccountDropZone.addEventListener(evt, e => {
+          e.preventDefault();
+          e.stopPropagation();
+          bulkAccountDropZone.classList.remove('dragover');
+        });
+      });
+      bulkAccountDropZone.addEventListener('drop', e => {
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          setSelectedBulkFile(e.dataTransfer.files[0]);
+        }
+      });
+    }
+
+    if (bulkImportResetBtn) {
+      bulkImportResetBtn.addEventListener('click', () => {
+        setSelectedBulkFile(null);
+        if (bulkImportResult) {
+          bulkImportResult.hidden = true;
+          bulkImportResult.innerHTML = '';
+        }
+      });
+    }
+
+    if (modalBulkImportForm) {
+      modalBulkImportForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (!selectedBulkAccountFile) {
+          showToast('Choose a .xlsx or .csv file first.');
+          return;
+        }
+        const formData = new FormData();
+        formData.append('file', selectedBulkAccountFile);
+        formData.append('on_duplicate', bulkOverwriteCheckbox?.checked ? 'overwrite' : 'skip');
+
+        bulkImportSubmitBtn.disabled = true;
+        bulkImportSubmitBtn.textContent = 'Importing...';
+        try {
+          const response = await fetch('/api/accounts/bulk-import', {
+            method: 'POST',
+            body: formData,
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.detail || 'Could not import accounts.');
+
+          const added = Number(result.added_count || 0);
+          const updated = Number(result.updated_count || 0);
+          const skipped = Number(result.skipped_count || 0);
+          const errors = Number(result.error_count || 0);
+
+          const detailLines = [
+            ...(result.error_rows || []).map(r => `❌ Row ${r.row}${r.username ? ` (${escapeHtml(r.username)})` : ''}: ${escapeHtml(r.reason)}`),
+            ...(result.skipped_rows || []).map(r => `⏭️ Row ${r.row} (${escapeHtml(r.username)}): ${escapeHtml(r.reason)}`),
+          ];
+
+          if (bulkImportResult) {
+            bulkImportResult.innerHTML = `
+              <div style="font-weight:700;color:var(--text);">Import complete (${escapeHtml(result.filename || '')})</div>
+              <div class="modal-bulk-stats">
+                <span class="status-pill ok" style="font-size:11px;">+ ${added} Added</span>
+                ${updated ? `<span class="status-pill info" style="font-size:11px;">🔑 ${updated} Updated</span>` : ''}
+                ${skipped ? `<span class="status-pill neutral" style="font-size:11px;">⏭️ ${skipped} Skipped</span>` : ''}
+                ${errors ? `<span class="status-pill danger" style="font-size:11px;">⚠️ ${errors} Errors</span>` : ''}
+              </div>
+              ${detailLines.length ? `<div class="modal-bulk-details">${detailLines.slice(0, 50).map(l => `<div>${l}</div>`).join('')}${detailLines.length > 50 ? `<div>...and ${detailLines.length - 50} more</div>` : ''}</div>` : ''}
+            `;
+            bulkImportResult.hidden = false;
+          }
+
+          setSelectedBulkFile(null);
+          if (added > 0 || updated > 0) {
+            await loadModalAccounts();
+            await loadState();
+          }
+          showToast(`Imported ${added} new account(s)${updated ? `, updated ${updated}` : ''}${skipped ? `, skipped ${skipped}` : ''}.`);
+        } catch (error) {
+          showToast(error.message || 'Bulk import failed.');
+          if (bulkImportResult) {
+            bulkImportResult.innerHTML = `<div style="color:var(--red);font-weight:600;">${escapeHtml(error.message || 'Bulk import failed.')}</div>`;
+            bulkImportResult.hidden = false;
+          }
+        } finally {
+          bulkImportSubmitBtn.textContent = '📤 Import Accounts';
+          bulkImportSubmitBtn.disabled = !selectedBulkAccountFile;
+        }
+      });
     }
 
     modalAccountList.addEventListener('click', async event => {

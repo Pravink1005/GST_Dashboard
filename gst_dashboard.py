@@ -3,22 +3,25 @@
 from __future__ import annotations
 
 import csv
+import io
 import json
 import os
 import re
 import shutil
 import sqlite3
 import tempfile
+import xml.etree.ElementTree as ET
 import zipfile
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
+from xml.sax.saxutils import escape as xml_escape
 
 import hashlib
 import time
 from fastapi import FastAPI, HTTPException, File, UploadFile, Form
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
@@ -1571,6 +1574,22 @@ def api_state(q: str = "", account: str = "", case_type: str = "", year: str = "
     )
 
 
+def _normalize_account_id(username: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]", "_", str(username or "").strip()).strip("._")
+
+
+def _load_account_config(config_path: Path) -> dict[str, Any]:
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+    except (OSError, json.JSONDecodeError) as error:
+        raise HTTPException(status_code=500, detail="Could not read account configuration.") from error
+    if not isinstance(config, dict) or not isinstance(config.get("accounts", []), list):
+        raise HTTPException(status_code=500, detail="Account configuration has an invalid format.")
+    if "accounts" not in config:
+        config["accounts"] = []
+    return config
+
+
 def _save_account_config(config_path: Path, config: dict[str, Any]) -> None:
     config_path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
@@ -1586,6 +1605,302 @@ def _save_account_config(config_path: Path, config: dict[str, Any]) -> None:
     os.replace(temporary_path, config_path)
 
 
+def _xml_local_tag(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _col_letters_to_index(cell_ref: str) -> int | None:
+    match = re.match(r"^\s*([A-Za-z]+)", str(cell_ref or ""))
+    if not match:
+        return None
+    idx = 0
+    for ch in match.group(1).upper():
+        idx = idx * 26 + (ord(ch) - ord("A") + 1)
+    return idx - 1
+
+
+def _build_accounts_xlsx_template() -> bytes:
+    """Build a minimal, Excel-compatible blank .xlsx template with Text-formatted columns."""
+    content_types_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+        '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
+        "</Types>"
+    )
+    rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+        "</Relationships>"
+    )
+    workbook_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        "<sheets>"
+        '<sheet name="GST Accounts" sheetId="1" r:id="rId1"/>'
+        "</sheets>"
+        "</workbook>"
+    )
+    workbook_rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+        "</Relationships>"
+    )
+    # Style 0: default, Style 1: bold header, Style 2: Text (@) numFmtId=49 to preserve numeric passwords/leading zeros
+    styles_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        '<fonts count="2">'
+        '<font><sz val="11"/><name val="Calibri"/></font>'
+        '<font><b/><sz val="11"/><name val="Calibri"/></font>'
+        "</fonts>"
+        '<fills count="2">'
+        '<fill><patternFill patternType="none"/></fill>'
+        '<fill><patternFill patternType="gray125"/></fill>'
+        "</fills>"
+        '<borders count="1">'
+        "<border><left/><right/><top/><bottom/><diagonal/></border>"
+        "</borders>"
+        '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+        '<cellXfs count="3">'
+        '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+        '<xf numFmtId="49" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyNumberFormat="1"/>'
+        '<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+        "</cellXfs>"
+        "</styleSheet>"
+    )
+    sheet1_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        "<cols>"
+        '<col min="1" max="1" width="28" customWidth="1" style="2"/>'
+        '<col min="2" max="2" width="28" customWidth="1" style="2"/>'
+        "</cols>"
+        "<sheetData>"
+        '<row r="1">'
+        f'<c r="A1" t="inlineStr" s="1"><is><t>{xml_escape("username")}</t></is></c>'
+        f'<c r="B1" t="inlineStr" s="1"><is><t>{xml_escape("password")}</t></is></c>'
+        "</row>"
+        "</sheetData>"
+        "</worksheet>"
+    )
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", content_types_xml)
+        zf.writestr("_rels/.rels", rels_xml)
+        zf.writestr("xl/workbook.xml", workbook_xml)
+        zf.writestr("xl/_rels/workbook.xml.rels", workbook_rels_xml)
+        zf.writestr("xl/styles.xml", styles_xml)
+        zf.writestr("xl/worksheets/sheet1.xml", sheet1_xml)
+    return buffer.getvalue()
+
+
+def _parse_xlsx_sheets(raw_bytes: bytes) -> list[list[list[str]]]:
+    if raw_bytes.startswith(b"\xd0\xcf\x11\xe0"):
+        raise ValueError(
+            "Password-protected Excel files and legacy binary .xls files are not supported. "
+            "Please save the workbook as an unencrypted .xlsx or .csv file."
+        )
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(raw_bytes))
+    except zipfile.BadZipFile as error:
+        raise ValueError("Invalid .xlsx file. Please upload a valid Excel (.xlsx) or CSV (.csv) file.") from error
+
+    with archive:
+        names = set(archive.namelist())
+        shared_strings: list[str] = []
+        if "xl/sharedStrings.xml" in names:
+            try:
+                ss_root = ET.fromstring(archive.read("xl/sharedStrings.xml"))
+                for si in ss_root:
+                    if _xml_local_tag(si.tag) == "si":
+                        shared_strings.append(
+                            "".join(el.text or "" for el in si.iter() if _xml_local_tag(el.tag) == "t")
+                        )
+            except ET.ParseError as error:
+                raise ValueError("Could not parse Excel shared strings XML.") from error
+
+        rels_map: dict[str, str] = {}
+        if "xl/_rels/workbook.xml.rels" in names:
+            try:
+                rels_root = ET.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
+                for rel in rels_root:
+                    if _xml_local_tag(rel.tag) == "Relationship":
+                        rid = rel.attrib.get("Id", "")
+                        target = rel.attrib.get("Target", "")
+                        if rid and target:
+                            norm = target.lstrip("/")
+                            if not norm.startswith("xl/"):
+                                norm = f"xl/{norm}"
+                            rels_map[rid] = norm
+            except ET.ParseError:
+                pass
+
+        sheet_paths: list[str] = []
+        if "xl/workbook.xml" in names and rels_map:
+            try:
+                wb_root = ET.fromstring(archive.read("xl/workbook.xml"))
+                for elem in wb_root.iter():
+                    if _xml_local_tag(elem.tag) == "sheet":
+                        rid = ""
+                        for attr_key, attr_val in elem.attrib.items():
+                            if attr_key == "id" or attr_key.endswith("}id"):
+                                rid = attr_val
+                                break
+                        target = rels_map.get(rid, "")
+                        if target and target in names and target not in sheet_paths:
+                            sheet_paths.append(target)
+            except ET.ParseError:
+                pass
+
+        if not sheet_paths:
+            sheet_paths = sorted(n for n in names if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))
+
+        if not sheet_paths:
+            raise ValueError("No worksheets found inside the uploaded .xlsx file.")
+
+        sheets_data: list[list[list[str]]] = []
+        for sheet_path in sheet_paths:
+            try:
+                ws_root = ET.fromstring(archive.read(sheet_path))
+            except ET.ParseError as error:
+                raise ValueError(f"Could not read worksheet XML ({sheet_path}).") from error
+
+            rows_out: list[list[str]] = []
+            for elem in ws_root.iter():
+                if _xml_local_tag(elem.tag) != "row":
+                    continue
+                row_cells: dict[int, str] = {}
+                next_idx = 0
+                for cell in elem:
+                    if _xml_local_tag(cell.tag) != "c":
+                        continue
+                    col_idx = _col_letters_to_index(cell.attrib.get("r", ""))
+                    if col_idx is None:
+                        col_idx = next_idx
+                    next_idx = col_idx + 1
+
+                    ctype = cell.attrib.get("t", "")
+                    val_text = ""
+                    if ctype == "inlineStr":
+                        for child in cell:
+                            if _xml_local_tag(child.tag) == "is":
+                                val_text = "".join(
+                                    t.text or "" for t in child.iter() if _xml_local_tag(t.tag) == "t"
+                                )
+                                break
+                    else:
+                        raw_v = ""
+                        for child in cell:
+                            if _xml_local_tag(child.tag) == "v":
+                                raw_v = child.text or ""
+                                break
+                        if ctype == "s":
+                            try:
+                                val_text = shared_strings[int(raw_v)]
+                            except (ValueError, IndexError):
+                                val_text = ""
+                        elif ctype == "b":
+                            val_text = "TRUE" if raw_v == "1" else "FALSE"
+                        else:
+                            val_text = raw_v
+                    row_cells[col_idx] = val_text
+
+                if row_cells:
+                    max_col = max(row_cells.keys())
+                    rows_out.append([row_cells.get(i, "") for i in range(max_col + 1)])
+                else:
+                    rows_out.append([])
+            sheets_data.append(rows_out)
+        return sheets_data
+
+
+def _parse_csv_rows(raw_bytes: bytes) -> list[list[str]]:
+    text: str | None = None
+    for encoding in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
+        try:
+            text = raw_bytes.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    if text is None:
+        raise ValueError("Could not decode CSV file. Save it using UTF-8 encoding.")
+
+    sample = "\n".join(line for line in text.splitlines()[:10] if line.strip())
+    delimiter = ","
+    if sample:
+        try:
+            dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
+            delimiter = dialect.delimiter
+        except csv.Error:
+            if ";" in sample.splitlines()[0] and "," not in sample.splitlines()[0]:
+                delimiter = ";"
+    return list(csv.reader(io.StringIO(text), delimiter=delimiter))
+
+
+def _extract_bulk_account_entries(sheets: list[list[list[str]]]) -> list[tuple[int, str, str]]:
+    primary_user_headers = {
+        "username", "gstusername", "gstuserid", "userid", "user",
+        "login", "portalusername", "gstusernamegstin",
+    }
+    fallback_user_headers = {"gstin", "account", "accountid"}
+    password_headers = {"password", "gstpassword", "pass", "pwd", "passcode", "portalpassword"}
+
+    def _norm_header(cell: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", str(cell or "").strip().lower())
+
+    for rows in sheets:
+        header_row_idx: int | None = None
+        user_col: int | None = None
+        pass_col: int | None = None
+
+        non_empty_checked = 0
+        for idx, row in enumerate(rows):
+            if not any(str(c or "").strip() for c in row):
+                continue
+            non_empty_checked += 1
+            norm_cells = [_norm_header(c) for c in row]
+
+            p_col = next((i for i, h in enumerate(norm_cells) if h in password_headers), None)
+            u_col = next((i for i, h in enumerate(norm_cells) if h in primary_user_headers), None)
+            if u_col is None:
+                u_col = next((i for i, h in enumerate(norm_cells) if h in fallback_user_headers), None)
+
+            if u_col is not None and p_col is not None and u_col != p_col:
+                header_row_idx = idx
+                user_col = u_col
+                pass_col = p_col
+                break
+            if non_empty_checked >= 10:
+                break
+
+        if header_row_idx is None or user_col is None or pass_col is None:
+            continue
+
+        entries: list[tuple[int, str, str]] = []
+        for idx in range(header_row_idx + 1, len(rows)):
+            row = rows[idx]
+            if not any(str(c or "").strip() for c in row):
+                continue
+            raw_user = str(row[user_col] if user_col < len(row) else "")
+            raw_pass = str(row[pass_col] if pass_col < len(row) else "")
+            entries.append((idx + 1, raw_user, raw_pass))
+        return entries
+
+    raise ValueError(
+        "Could not find 'username' and 'password' columns in the uploaded sheet. "
+        "Please download the blank template or rename your headers to 'username' and 'password'."
+    )
+
+
 @app.get("/api/accounts/config")
 def api_list_configured_accounts() -> dict[str, Any]:
     config_path = ACCOUNT_CONFIG_PATH
@@ -1599,7 +1914,7 @@ def api_list_configured_accounts() -> dict[str, Any]:
         if isinstance(item, dict):
             uname = str(item.get("username") or "").strip()
             if uname:
-                acc_id = re.sub(r"[^A-Za-z0-9_.-]", "_", uname).strip("._")
+                acc_id = _normalize_account_id(uname)
                 result.append({
                     "username": uname,
                     "account_id": acc_id,
@@ -1608,26 +1923,159 @@ def api_list_configured_accounts() -> dict[str, Any]:
     return {"accounts": result}
 
 
+@app.get("/api/accounts/import-template")
+def api_download_accounts_import_template(format: str = "xlsx") -> Response:
+    fmt = format.strip().lower()
+    if fmt == "csv":
+        return Response(
+            content=b"\xef\xbb\xbfusername,password\r\n",
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="justax_accounts_template.csv"'},
+        )
+    if fmt == "xlsx":
+        return Response(
+            content=_build_accounts_xlsx_template(),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": 'attachment; filename="justax_accounts_template.xlsx"'},
+        )
+    raise HTTPException(status_code=422, detail="Template format must be 'xlsx' or 'csv'.")
+
+
+@app.post("/api/accounts/bulk-import")
+async def api_bulk_import_accounts(
+    file: UploadFile = File(...),
+    on_duplicate: str = Form("skip"),
+) -> dict[str, Any]:
+    filename = Path(file.filename or "accounts").name
+    ext = Path(filename).suffix.lower()
+    if ext == ".xls":
+        raise HTTPException(
+            status_code=422,
+            detail="Legacy .xls format is not supported. Please save your spreadsheet as .xlsx or .csv.",
+        )
+    if ext not in (".xlsx", ".csv"):
+        raise HTTPException(
+            status_code=422,
+            detail="Only .xlsx (Excel) and .csv files are supported for bulk account import.",
+        )
+
+    duplicate_mode = on_duplicate.strip().lower()
+    if duplicate_mode not in ("skip", "overwrite"):
+        raise HTTPException(status_code=422, detail="Invalid duplicate handling mode. Use 'skip' or 'overwrite'.")
+
+    max_bytes = 5 * 1024 * 1024
+    raw_bytes = await file.read(max_bytes + 1)
+    if len(raw_bytes) > max_bytes:
+        raise HTTPException(status_code=413, detail="Uploaded file exceeds the 5 MB limit.")
+    if not raw_bytes.strip():
+        raise HTTPException(status_code=422, detail="Uploaded file is empty.")
+
+    try:
+        if ext == ".xlsx":
+            sheets = _parse_xlsx_sheets(raw_bytes)
+        else:
+            sheets = [_parse_csv_rows(raw_bytes)]
+        entries = _extract_bulk_account_entries(sheets)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+    if not entries:
+        raise HTTPException(status_code=422, detail="No account rows found below the header row.")
+
+    config_path = ACCOUNT_CONFIG_PATH
+    config = _load_account_config(config_path)
+    accounts = list(config.get("accounts", []))
+
+    existing_index_by_id: dict[str, int] = {}
+    for idx, configured in enumerate(accounts):
+        if isinstance(configured, dict):
+            cid = _normalize_account_id(configured.get("username") or "")
+            if cid:
+                existing_index_by_id[cid] = idx
+
+    added_accounts: list[dict[str, str]] = []
+    updated_accounts: list[dict[str, str]] = []
+    skipped_rows: list[dict[str, Any]] = []
+    error_rows: list[dict[str, Any]] = []
+    seen_in_file: set[str] = set()
+
+    for row_num, raw_user, raw_pass in entries:
+        username = raw_user.strip()
+        password = raw_pass
+        account_id = _normalize_account_id(username)
+
+        if not username or not account_id:
+            error_rows.append({"row": row_num, "username": username, "reason": "Missing or invalid GST username."})
+            continue
+        if len(username) > 120:
+            error_rows.append({"row": row_num, "username": username[:40], "reason": "Username exceeds 120 characters."})
+            continue
+        if not password or not password.strip():
+            error_rows.append({"row": row_num, "username": username, "reason": "Password cannot be empty."})
+            continue
+        if len(password) > 512:
+            error_rows.append({"row": row_num, "username": username, "reason": "Password exceeds 512 characters."})
+            continue
+
+        if account_id in seen_in_file:
+            skipped_rows.append({
+                "row": row_num,
+                "username": username,
+                "account_id": account_id,
+                "reason": "Duplicate row inside the uploaded file.",
+            })
+            continue
+        seen_in_file.add(account_id)
+
+        if account_id in existing_index_by_id:
+            if duplicate_mode == "overwrite":
+                target_idx = existing_index_by_id[account_id]
+                accounts[target_idx] = {"username": username, "password": password}
+                updated_accounts.append({"username": username, "account_id": account_id})
+            else:
+                skipped_rows.append({
+                    "row": row_num,
+                    "username": username,
+                    "account_id": account_id,
+                    "reason": "Already configured.",
+                })
+        else:
+            existing_index_by_id[account_id] = len(accounts)
+            accounts.append({"username": username, "password": password})
+            added_accounts.append({"username": username, "account_id": account_id})
+
+    if added_accounts or updated_accounts:
+        config["accounts"] = accounts
+        _save_account_config(config_path, config)
+
+    return {
+        "status": "ok",
+        "filename": filename,
+        "total_rows": len(entries),
+        "added_count": len(added_accounts),
+        "updated_count": len(updated_accounts),
+        "skipped_count": len(skipped_rows),
+        "error_count": len(error_rows),
+        "added_accounts": added_accounts,
+        "updated_accounts": updated_accounts,
+        "skipped_rows": skipped_rows,
+        "error_rows": error_rows,
+    }
+
+
 @app.post("/api/accounts")
 def api_add_account(payload: AccountCredentialsPayload) -> dict[str, str]:
     username = payload.username.strip()
-    account_id = re.sub(r"[^A-Za-z0-9_.-]", "_", username).strip("._")
+    account_id = _normalize_account_id(username)
     if not username or not account_id:
         raise HTTPException(status_code=422, detail="Enter a valid GST username.")
 
     config_path = ACCOUNT_CONFIG_PATH
-    try:
-        config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
-    except (OSError, json.JSONDecodeError) as error:
-        raise HTTPException(status_code=500, detail="Could not read account configuration.") from error
-    if not isinstance(config, dict) or not isinstance(config.get("accounts", []), list):
-        raise HTTPException(status_code=500, detail="Account configuration has an invalid format.")
-
+    config = _load_account_config(config_path)
     accounts = config.get("accounts", [])
     for configured in accounts:
         configured_username = str(configured.get("username") or "").strip() if isinstance(configured, dict) else ""
-        configured_id = re.sub(r"[^A-Za-z0-9_.-]", "_", configured_username).strip("._")
-        if configured_id == account_id:
+        if _normalize_account_id(configured_username) == account_id:
             raise HTTPException(status_code=409, detail="That GST username is already configured.")
 
     config["accounts"] = [*accounts, {"username": username, "password": payload.password}]
@@ -1641,20 +2089,13 @@ def api_update_account(account_id: str, payload: AccountUpdatePayload) -> dict[s
     if not payload.password:
         raise HTTPException(status_code=422, detail="Password cannot be empty.")
     config_path = ACCOUNT_CONFIG_PATH
-    try:
-        config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
-    except (OSError, json.JSONDecodeError) as error:
-        raise HTTPException(status_code=500, detail="Could not read account configuration.") from error
-    if not isinstance(config, dict) or not isinstance(config.get("accounts", []), list):
-        raise HTTPException(status_code=500, detail="Account configuration has an invalid format.")
-
+    config = _load_account_config(config_path)
     accounts = config.get("accounts", [])
     found = False
     for configured in accounts:
         if isinstance(configured, dict):
             configured_username = str(configured.get("username") or "").strip()
-            configured_id = re.sub(r"[^A-Za-z0-9_.-]", "_", configured_username).strip("._")
-            if configured_id == account_id:
+            if _normalize_account_id(configured_username) == account_id:
                 configured["password"] = payload.password
                 found = True
                 break
@@ -1669,21 +2110,14 @@ def api_update_account(account_id: str, payload: AccountUpdatePayload) -> dict[s
 def api_delete_account(account_id: str) -> dict[str, str]:
     account_id = account_id.strip()
     config_path = ACCOUNT_CONFIG_PATH
-    try:
-        config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
-    except (OSError, json.JSONDecodeError) as error:
-        raise HTTPException(status_code=500, detail="Could not read account configuration.") from error
-    if not isinstance(config, dict) or not isinstance(config.get("accounts", []), list):
-        raise HTTPException(status_code=500, detail="Account configuration has an invalid format.")
-
+    config = _load_account_config(config_path)
     accounts = config.get("accounts", [])
     filtered = []
     found = False
     for configured in accounts:
         if isinstance(configured, dict):
             configured_username = str(configured.get("username") or "").strip()
-            configured_id = re.sub(r"[^A-Za-z0-9_.-]", "_", configured_username).strip("._")
-            if configured_id == account_id:
+            if _normalize_account_id(configured_username) == account_id:
                 found = True
                 continue
         filtered.append(configured)

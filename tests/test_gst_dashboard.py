@@ -1,4 +1,5 @@
 import csv
+import io
 import json
 import sqlite3
 import zipfile
@@ -460,6 +461,195 @@ def test_delete_account_removes_entry_from_config(tmp_path, monkeypatch):
     saved = json.loads(config_path.read_text(encoding="utf-8"))
     assert len(saved["accounts"]) == 1
     assert saved["accounts"][0]["username"] == "User_B"
+
+
+def _build_test_xlsx(shared_strings: list[str], sheet_rows_xml: str) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "[Content_Types].xml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+            '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+            '<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>'
+            "</Types>",
+        )
+        zf.writestr(
+            "_rels/.rels",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+            "</Relationships>",
+        )
+        zf.writestr(
+            "xl/workbook.xml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            '<sheets><sheet name="Clients" sheetId="1" r:id="rId1"/></sheets>'
+            "</workbook>",
+        )
+        zf.writestr(
+            "xl/_rels/workbook.xml.rels",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="/xl/worksheets/sheet1.xml"/>'
+            '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="/xl/sharedStrings.xml"/>'
+            "</Relationships>",
+        )
+        si_xml = "".join(f"<si><t>{s}</t></si>" for s in shared_strings)
+        zf.writestr(
+            "xl/sharedStrings.xml",
+            f'<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">{si_xml}</sst>',
+        )
+        zf.writestr(
+            "xl/worksheets/sheet1.xml",
+            f'<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>{sheet_rows_xml}</sheetData></worksheet>',
+        )
+    return buf.getvalue()
+
+
+def test_accounts_import_template_downloads_csv_and_xlsx():
+    from fastapi.testclient import TestClient
+
+    client = TestClient(gst_dashboard.app)
+
+    csv_resp = client.get("/api/accounts/import-template?format=csv")
+    assert csv_resp.status_code == 200
+    assert "justax_accounts_template.csv" in csv_resp.headers["content-disposition"]
+    assert csv_resp.content.decode("utf-8-sig").strip() == "username,password"
+
+    xlsx_resp = client.get("/api/accounts/import-template?format=xlsx")
+    assert xlsx_resp.status_code == 200
+    assert "justax_accounts_template.xlsx" in xlsx_resp.headers["content-disposition"]
+    sheets = gst_dashboard._parse_xlsx_sheets(xlsx_resp.content)
+    assert sheets[0][0] == ["username", "password"]
+
+
+def test_bulk_import_accounts_csv_skip_and_overwrite(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    config_path = tmp_path / "config" / "accounts.json"
+    config_path.parent.mkdir()
+    config_path.write_text(
+        '{"accounts":[{"username":"Existing_User","password":"old_password"}]}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(gst_dashboard, "ACCOUNT_CONFIG_PATH", config_path)
+    client = TestClient(gst_dashboard.app)
+
+    csv_payload = (
+        "\ufeffClient Name,GST Username,GST Password\n"
+        "Alpha Traders,Client_One,Pass@111\n"
+        "Existing Client,Existing_User,NewPass@999\n"
+        "Dup Client,Client_One,Pass@222\n"
+        "Missing Pass,Client_NoPass,\n"
+        ",,\n"
+        "Beta Exports,Client_Two,Secret#222\n"
+    ).encode("utf-8")
+
+    resp = client.post(
+        "/api/accounts/bulk-import",
+        files={"file": ("clients.csv", csv_payload, "text/csv")},
+        data={"on_duplicate": "skip"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["added_count"] == 2
+    assert body["updated_count"] == 0
+    assert body["skipped_count"] == 2
+    assert body["error_count"] == 1
+    assert "Pass@111" not in json.dumps(body)
+    assert "Secret#222" not in json.dumps(body)
+
+    saved = json.loads(config_path.read_text(encoding="utf-8"))
+    assert saved["accounts"] == [
+        {"username": "Existing_User", "password": "old_password"},
+        {"username": "Client_One", "password": "Pass@111"},
+        {"username": "Client_Two", "password": "Secret#222"},
+    ]
+
+    overwrite_resp = client.post(
+        "/api/accounts/bulk-import",
+        files={"file": ("clients.csv", csv_payload, "text/csv")},
+        data={"on_duplicate": "overwrite"},
+    )
+    assert overwrite_resp.status_code == 200
+    assert overwrite_resp.json()["updated_count"] == 3
+    assert overwrite_resp.json()["skipped_count"] == 1
+    assert json.loads(config_path.read_text(encoding="utf-8"))["accounts"][0] == {
+        "username": "Existing_User",
+        "password": "NewPass@999",
+    }
+
+
+def test_bulk_import_accounts_xlsx_shared_strings_sparse_and_numeric(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    config_path = tmp_path / "config" / "accounts.json"
+    monkeypatch.setattr(gst_dashboard, "ACCOUNT_CONFIG_PATH", config_path)
+    client = TestClient(gst_dashboard.app)
+
+    xlsx_bytes = _build_test_xlsx(
+        shared_strings=["Client Name", "Username", "Password", "Firm A", "User_XLSX_1", "Firm B", "User_XLSX_2"],
+        sheet_rows_xml=(
+            '<row r="1">'
+            '<c r="A1" t="s"><v>0</v></c>'
+            '<c r="B1" t="s"><v>1</v></c>'
+            '<c r="C1" t="s"><v>2</v></c>'
+            "</row>"
+            '<row r="2">'
+            '<c r="A2" t="s"><v>3</v></c>'
+            '<c r="B2" t="s"><v>4</v></c>'
+            '<c r="C2"><v>987654</v></c>'
+            "</row>"
+            '<row r="3">'
+            '<c r="B3" t="s"><v>6</v></c>'
+            '<c r="C3" t="inlineStr"><is><t>Inline@Pass!</t></is></c>'
+            "</row>"
+        ),
+    )
+
+    resp = client.post(
+        "/api/accounts/bulk-import",
+        files={"file": ("clients.xlsx", xlsx_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+        data={"on_duplicate": "skip"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["added_count"] == 2
+    assert body["error_count"] == 0
+    assert "987654" not in json.dumps(body)
+    assert "Inline@Pass!" not in json.dumps(body)
+
+    saved = json.loads(config_path.read_text(encoding="utf-8"))
+    assert saved["accounts"] == [
+        {"username": "User_XLSX_1", "password": "987654"},
+        {"username": "User_XLSX_2", "password": "Inline@Pass!"},
+    ]
+
+    bad_xls = client.post(
+        "/api/accounts/bulk-import",
+        files={"file": ("legacy.xls", b"\xd0\xcf\x11\xe0dummy", "application/vnd.ms-excel")},
+        data={"on_duplicate": "skip"},
+    )
+    assert bad_xls.status_code == 422
+    assert "not supported" in bad_xls.json()["detail"].lower()
+
+
+def test_html_contains_bulk_account_import_controls():
+    html = gst_dashboard.DASHBOARD_PATH.read_text(encoding="utf-8")
+    assert 'id="tabBulkImportBtn"' in html
+    assert 'id="bulkAccountDropZone"' in html
+    assert 'id="bulkAccountFileInput"' in html
+    assert 'accept=".xlsx,.csv"' in html
+    assert 'id="modalAccountSearch"' in html
+    assert '/api/accounts/import-template?format=xlsx' in html
+    assert '/api/accounts/import-template?format=csv' in html
+    assert '/api/accounts/bulk-import' in html
 
 
 
